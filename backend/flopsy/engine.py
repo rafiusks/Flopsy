@@ -21,6 +21,13 @@ from flopsy.hardware import SystemProfile, Accelerator, detect_hardware
 
 logger = logging.getLogger(__name__)
 
+# MLX backend availability (only on Apple Silicon with mflux installed)
+try:
+    from flopsy import backend_mlx
+    backend_mlx_available = backend_mlx.is_available()
+except ImportError:
+    backend_mlx_available = False
+
 
 @dataclass
 class GenerationRequest:
@@ -119,9 +126,13 @@ class InferenceEngine:
         """Check if MLX backend should handle this model."""
         if self._device != "mps":
             return False
-        # For now, return False — MLX backend created in Task 10
-        # Will check backend_mlx.MFLUX_MODEL_MAP in Task 11
-        return False
+        if not backend_mlx_available:
+            return False
+        try:
+            from flopsy.backend_mlx import MFLUX_MODEL_MAP
+            return model_id in MFLUX_MODEL_MAP
+        except ImportError:
+            return False
 
     def _detect_pipeline_type(self, model_id: str) -> str:
         """Detect model architecture: "sd", "sdxl", "sd3", "flux"."""
@@ -142,14 +153,12 @@ class InferenceEngine:
             except (json.JSONDecodeError, OSError):
                 pass  # fall through to heuristic
 
-        # 2. Check featured models registry
+        # 2. Check featured models registry (arch field is authoritative)
         try:
             from flopsy.sources import FEATURED_MODELS
             for fm in FEATURED_MODELS:
-                if fm.id == model_id:
-                    # featured models may have an arch field (added in Task 12)
-                    # for now, fall through to heuristic
-                    break
+                if fm.id == model_id and hasattr(fm, "arch") and fm.arch:
+                    return fm.arch
         except ImportError:
             pass
 
@@ -170,26 +179,46 @@ class InferenceEngine:
 
         self.unload()
         model_path = self._resolve_model_path(model_id)
+        fallback_used = False
 
-        # For now, always use Diffusers (MLX dispatch in Task 11)
-        from flopsy import backend_diffusers
+        if self._use_mlx(model_id):
+            try:
+                from flopsy import backend_mlx
+                mflux_name = backend_mlx.MFLUX_MODEL_MAP.get(model_id, "")
+                model_size = backend_mlx.MODEL_SIZES_MB.get(mflux_name, 22500)
+                quantize = backend_mlx.choose_quantization(model_size_mb=model_size)
 
-        pipeline_type = self._detect_pipeline_type(model_id)
-        is_single = backend_diffusers._is_single_file_checkpoint(model_path)
+                if on_progress:
+                    q_label = f" (q{quantize})" if quantize else ""
+                    on_progress({"stage": "loading", "message": f"Loading via MLX{q_label}..."})
 
-        if on_progress:
-            on_progress({"stage": "loading", "message": f"Loading {model_id}..."})
+                self._mlx_state = backend_mlx.load_model(model_id, quantize=quantize)
+                self._active_backend = "mlx"
+            except Exception as e:
+                logger.warning(f"MLX backend failed for {model_id}, falling back to Diffusers: {e}")
+                fallback_used = True
 
-        self._diff_state = backend_diffusers.load_model(
-            model_id=model_id,
-            model_path=model_path,
-            device=self._device,
-            dtype=self._dtype,
-            vram_mb=self.profile.best_vram_mb,
-            pipeline_type=pipeline_type,
-            is_single_file=is_single,
-        )
-        self._active_backend = "diffusers"
+        if not self._use_mlx(model_id) or fallback_used:
+            # Diffusers path
+            from flopsy import backend_diffusers
+
+            pipeline_type = self._detect_pipeline_type(model_id)
+            is_single = backend_diffusers._is_single_file_checkpoint(model_path)
+
+            if on_progress:
+                on_progress({"stage": "loading", "message": f"Loading {model_id}..."})
+
+            self._diff_state = backend_diffusers.load_model(
+                model_id=model_id,
+                model_path=model_path,
+                device=self._device,
+                dtype=self._dtype,
+                vram_mb=self.profile.best_vram_mb,
+                pipeline_type=pipeline_type,
+                is_single_file=is_single,
+            )
+            self._active_backend = "diffusers"
+
         self._current_model_id = model_id
 
         if on_progress:
@@ -209,18 +238,31 @@ class InferenceEngine:
         )
 
         # Dispatch to active backend
-        from flopsy import backend_diffusers
-        image, metrics = backend_diffusers.generate(
-            state=self._diff_state,
-            prompt=request.prompt,
-            negative_prompt=request.negative_prompt,
-            width=request.width,
-            height=request.height,
-            steps=request.steps,
-            guidance_scale=request.guidance_scale,
-            seed=seed,
-            step_callback=step_callback,
-        )
+        if self._active_backend == "mlx":
+            from flopsy import backend_mlx
+            image, metrics = backend_mlx.generate(
+                state=self._mlx_state,
+                prompt=request.prompt,
+                width=request.width,
+                height=request.height,
+                steps=request.steps,
+                seed=seed,
+                guidance_scale=request.guidance_scale,
+                step_callback=step_callback,
+            )
+        else:
+            from flopsy import backend_diffusers
+            image, metrics = backend_diffusers.generate(
+                state=self._diff_state,
+                prompt=request.prompt,
+                negative_prompt=request.negative_prompt,
+                width=request.width,
+                height=request.height,
+                steps=request.steps,
+                guidance_scale=request.guidance_scale,
+                seed=seed,
+                step_callback=step_callback,
+            )
 
         # Save to gallery
         gallery_id = self._save_to_gallery(image, request, seed, metrics)

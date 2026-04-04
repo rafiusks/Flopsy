@@ -107,6 +107,7 @@ export interface RemoteModelInfo {
   preview_url: string;
   download_url: string;
   compatibility: "full" | "compatible" | "tight" | "incompatible" | "unknown";
+  arch: string;
 }
 
 export interface FileProgress {

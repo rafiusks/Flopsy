@@ -321,6 +321,9 @@ export default function ModelBrowser({
                           {model.is_featured && model.featured_badge && (
                             <FeaturedBadge badge={model.featured_badge} />
                           )}
+                          {model.arch === "flux" && (
+                            <span className="mbrowser__badge mbrowser__badge--mlx">MLX</span>
+                          )}
                           {model.is_local && (
                             <span className="mbrowser__local-badge">● Local</span>
                           )}

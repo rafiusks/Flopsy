@@ -361,6 +361,7 @@ class RemoteModelResponse(BaseModel):
     preview_url: str
     download_url: str
     compatibility: str
+    arch: str = "sd"
 
 
 class FileProgressResponse(BaseModel):
@@ -439,6 +440,7 @@ def _model_to_response(m: RemoteModel) -> RemoteModelResponse:
         preview_url=m.preview_url,
         download_url=m.download_url,
         compatibility=compat,
+        arch=m.arch,
     )
 
 

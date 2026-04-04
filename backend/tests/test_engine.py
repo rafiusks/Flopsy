@@ -77,9 +77,36 @@ class TestDispatch:
         assert engine._use_mlx("black-forest-labs/FLUX.1-schnell") is False
 
     def test_use_mlx_returns_false_for_sd_model_on_mps(self, mps_profile):
-        """MLX dispatch not yet implemented — always returns False."""
+        """SD models are not in MFLUX_MODEL_MAP — should return False."""
         engine = InferenceEngine(profile=mps_profile)
         assert engine._use_mlx("runwayml/stable-diffusion-v1-5") is False
+
+
+class TestMLXDispatch:
+    @patch("flopsy.engine.backend_mlx_available", True)
+    def test_use_mlx_true_for_flux_schnell_on_mps(self, mps_profile):
+        engine = InferenceEngine(profile=mps_profile)
+        assert engine._use_mlx("black-forest-labs/FLUX.1-schnell") is True
+
+    @patch("flopsy.engine.backend_mlx_available", True)
+    def test_use_mlx_true_for_flux_dev_on_mps(self, mps_profile):
+        engine = InferenceEngine(profile=mps_profile)
+        assert engine._use_mlx("black-forest-labs/FLUX.1-dev") is True
+
+    @patch("flopsy.engine.backend_mlx_available", True)
+    def test_use_mlx_false_for_sd_on_mps(self, mps_profile):
+        engine = InferenceEngine(profile=mps_profile)
+        assert engine._use_mlx("runwayml/stable-diffusion-v1-5") is False
+
+    @patch("flopsy.engine.backend_mlx_available", True)
+    def test_use_mlx_false_for_flux_on_cuda(self, cuda_profile):
+        engine = InferenceEngine(profile=cuda_profile)
+        assert engine._use_mlx("black-forest-labs/FLUX.1-schnell") is False
+
+    @patch("flopsy.engine.backend_mlx_available", False)
+    def test_use_mlx_false_when_mlx_not_available(self, mps_profile):
+        engine = InferenceEngine(profile=mps_profile)
+        assert engine._use_mlx("black-forest-labs/FLUX.1-schnell") is False
 
 
 # ---------------------------------------------------------------------------
@@ -106,6 +133,14 @@ class TestDetectPipelineType:
     def test_no_false_positive_xl_in_pixel(self, mps_profile):
         engine = InferenceEngine(profile=mps_profile)
         assert engine._detect_pipeline_type("some/pixel-art-model") == "sd"
+
+    def test_detects_arch_from_featured_models(self, mps_profile):
+        """Featured models with arch field should be detected directly."""
+        engine = InferenceEngine(profile=mps_profile)
+        assert engine._detect_pipeline_type("black-forest-labs/FLUX.1-schnell") == "flux"
+        assert engine._detect_pipeline_type("stabilityai/stable-diffusion-xl-base-1.0") == "sdxl"
+        assert engine._detect_pipeline_type("stabilityai/stable-diffusion-3.5-large") == "sd3"
+        assert engine._detect_pipeline_type("runwayml/stable-diffusion-v1-5") == "sd"
 
     def test_detects_flux_from_model_index_json(self, mps_profile, tmp_path):
         """When a local model has model_index.json with FluxPipeline, detect as flux."""
