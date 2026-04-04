@@ -69,7 +69,7 @@ export default function GenerateView({ selectedModel, generating, result, error,
         {!generating && result && (
           <div className="generate-view__result">
             <img
-              src={`data:image/png;base64,${result.image_base64}`}
+              src={`http://127.0.0.1:18423${result.image_url}`}
               alt="Generated image"
               className="generate-view__image"
             />

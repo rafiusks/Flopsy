@@ -47,11 +47,11 @@ export interface GenerateRequest {
 }
 
 export interface GenerateResponse {
-  image_base64: string;
+  gallery_id: string;
+  image_url: string;
   seed_used: number;
   time_seconds: number;
   model_id: string;
-  gallery_id: string;
 }
 
 export interface GalleryEntry {
@@ -146,7 +146,6 @@ export interface DiskUsage {
 export const api = {
   health: () => request<{ status: string; version: string }>("/api/health"),
   getHardware: () => request<HardwareProfile>("/api/hardware"),
-  getModels: () => request<ModelInfo[]>("/api/models"),
   generate: (req: GenerateRequest) =>
     request<GenerateResponse>("/api/generate", {
       method: "POST",

@@ -84,6 +84,8 @@ class RemoteModel:
     preview_url: str = ""
     # For Civitai models, the direct download URL
     download_url: str = ""
+    # Pre-computed variants for featured models (bypasses repo scanning)
+    precomputed_variants: list[dict] | None = None
 
 
 @dataclass
@@ -130,6 +132,25 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=512, default_height=512, default_steps=20,
         size_mb=4200,
         is_featured=True, featured_badge="Beginner Friendly",
+        preview_url="https://huggingface.co/runwayml/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly-thumbnail.png",
+        precomputed_variants=[
+            {
+                "key": "fp16_safetensors",
+                "precision": "fp16",
+                "format": "safetensors",
+                "total_size_mb": 2615,
+                "file_count": 15,
+                "label": "Half precision — smaller, faster, recommended for GPU",
+            },
+            {
+                "key": "fp32_safetensors",
+                "precision": "fp32",
+                "format": "safetensors",
+                "total_size_mb": 5228,
+                "file_count": 15,
+                "label": "Full precision — larger, only needed for training",
+            },
+        ],
     ),
     RemoteModel(
         id="Lykon/dreamshaper-8",
@@ -143,6 +164,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=512, default_height=512, default_steps=25,
         size_mb=2100,
         is_featured=True, featured_badge="Versatile",
+        preview_url="https://huggingface.co/Lykon/dreamshaper-8/resolve/main/image.png",
     ),
     RemoteModel(
         id="Linaqruf/anything-v3.0",
@@ -171,6 +193,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=1024, default_height=1024, default_steps=25,
         size_mb=6900,
         is_featured=True, featured_badge="Staff Pick",
+        preview_url="https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/01.png",
     ),
     RemoteModel(
         id="SG161222/RealVisXL_V4.0",
@@ -225,6 +248,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=1024, default_height=1024, default_steps=4,
         size_mb=23000,
         is_featured=True, featured_badge="Fast",
+        preview_url="https://huggingface.co/black-forest-labs/FLUX.1-schnell/resolve/main/schnell_grid.jpeg",
     ),
     RemoteModel(
         id="black-forest-labs/FLUX.1-dev",
@@ -238,6 +262,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=1024, default_height=1024, default_steps=20,
         size_mb=23000,
         is_featured=True, featured_badge="Best Quality",
+        preview_url="https://huggingface.co/black-forest-labs/FLUX.1-dev/resolve/main/dev_grid.jpg",
     ),
     RemoteModel(
         id="stabilityai/stable-diffusion-3.5-large",
@@ -251,6 +276,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=1024, default_height=1024, default_steps=28,
         size_mb=16000,
         is_featured=True, featured_badge="Latest",
+        preview_url="https://huggingface.co/stabilityai/stable-diffusion-3.5-large/resolve/main/sd3.5_large_demo.png",
     ),
     RemoteModel(
         id="stabilityai/stable-diffusion-3.5-medium",
@@ -264,6 +290,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=1024, default_height=1024, default_steps=28,
         size_mb=10000,
         is_featured=True, featured_badge="Balanced",
+        preview_url="https://huggingface.co/stabilityai/stable-diffusion-3.5-medium/resolve/main/sd3.5_medium_demo.jpg",
     ),
 ]
 
@@ -585,6 +612,11 @@ class DownloadManager:
         Groups weight files by (precision, format), only returns variants
         where every component directory has a matching file.
         """
+        # Check for pre-computed variants on featured models
+        for fm in FEATURED_MODELS:
+            if fm.id == model_id and fm.precomputed_variants:
+                return fm.precomputed_variants
+
         config_files, weights_by_dir = self._get_repo_file_index(model_id)
         if not weights_by_dir:
             return []

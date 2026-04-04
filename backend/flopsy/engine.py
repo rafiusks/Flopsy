@@ -62,6 +62,7 @@ class InferenceEngine:
         self.gallery_dir.mkdir(parents=True, exist_ok=True)
         self._pipeline = None
         self._current_model_id: str | None = None
+        self._pipeline_type: str = "unknown"  # "sd", "sdxl", "flux", "unknown"
         self._device = self._resolve_device()
         self._dtype = self._resolve_dtype()
 
@@ -198,6 +199,16 @@ class InferenceEngine:
 
         self._current_model_id = model_id
 
+        # Detect pipeline type for generation arg adjustments
+        pipeline_class = type(self._pipeline).__name__
+        if "Flux" in pipeline_class:
+            self._pipeline_type = "flux"
+        elif "XL" in pipeline_class or "SDXL" in pipeline_class:
+            self._pipeline_type = "sdxl"
+        else:
+            self._pipeline_type = "sd"
+        logger.info(f"Pipeline type: {self._pipeline_type} ({pipeline_class})")
+
         if on_progress:
             on_progress({"stage": "ready", "message": "Model loaded and ready"})
 
@@ -217,15 +228,25 @@ class InferenceEngine:
 
         start = time.perf_counter()
 
-        result = self._pipeline(
-            prompt=request.prompt,
-            negative_prompt=request.negative_prompt or None,
-            width=request.width,
-            height=request.height,
-            num_inference_steps=request.steps,
-            guidance_scale=request.guidance_scale,
-            generator=generator,
-        )
+        # Build pipeline args based on model type
+        pipe_kwargs = {
+            "prompt": request.prompt,
+            "width": request.width,
+            "height": request.height,
+            "num_inference_steps": request.steps,
+            "generator": generator,
+        }
+
+        if self._pipeline_type == "flux":
+            # FLUX doesn't use negative_prompt or guidance_scale the same way
+            # FLUX.1-schnell uses guidance_scale=0, dev uses 3.5
+            pipe_kwargs["guidance_scale"] = 0.0 if "schnell" in (self._current_model_id or "").lower() else 3.5
+        else:
+            # Standard SD / SDXL
+            pipe_kwargs["negative_prompt"] = request.negative_prompt or None
+            pipe_kwargs["guidance_scale"] = request.guidance_scale
+
+        result = self._pipeline(**pipe_kwargs)
 
         elapsed = time.perf_counter() - start
         image = result.images[0]

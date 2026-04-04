@@ -1727,6 +1727,140 @@ body {
   color: #ef4444;
 }
 
+/* Thumbnail in list items */
+.mbrowser__model-item-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.mbrowser__model-thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--surface, #1e1e2e);
+}
+
+.mbrowser__model-item-content {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Detail panel hero image */
+.mbrowser__detail-author {
+  font-size: 0.8rem;
+  color: var(--text-muted, #555);
+  margin: -4px 0 8px;
+}
+
+.mbrowser__detail-hero {
+  margin: 0 0 12px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface, #1e1e2e);
+  max-height: 280px;
+}
+
+.mbrowser__detail-hero-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Compatibility one-liner */
+.mbrowser__compat-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm, 6px);
+  font-size: 0.85rem;
+  margin: 8px 0;
+}
+
+.mbrowser__compat-summary--full {
+  background: #22c55e12;
+  color: #22c55e;
+}
+
+.mbrowser__compat-summary--compatible {
+  background: #eab30812;
+  color: #eab308;
+}
+
+.mbrowser__compat-summary--tight {
+  background: #f9731612;
+  color: #f97316;
+}
+
+.mbrowser__compat-summary--incompatible {
+  background: #ef444412;
+  color: #ef4444;
+}
+
+.mbrowser__compat-icon {
+  font-size: 1.1rem;
+}
+
+/* Download subtitle */
+.mbrowser__download-subtitle {
+  display: block;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--text-muted, #555);
+  margin-top: 6px;
+}
+
+/* Collapsible sections */
+.mbrowser__collapsible {
+  margin-top: 12px;
+  border: 1px solid var(--border, #333);
+  border-radius: var(--radius-sm, 6px);
+  overflow: hidden;
+}
+
+.mbrowser__collapsible summary {
+  padding: 10px 14px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--text-secondary, #888);
+  font-weight: 600;
+  user-select: none;
+}
+
+.mbrowser__collapsible summary:hover {
+  color: var(--text-primary, #e0e0e0);
+}
+
+.mbrowser__details-content {
+  padding: 0 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mbrowser__detail-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+}
+
+.mbrowser__detail-row span:first-child {
+  color: var(--text-muted, #555);
+}
+
+.mbrowser__detail-row span:last-child {
+  color: var(--text-secondary, #888);
+  text-align: right;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .mbrowser__download-error {
   display: flex;
   flex-direction: column;

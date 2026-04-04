@@ -33,38 +33,39 @@ function formatNumber(n: number): string {
   return String(n);
 }
 
-function CompatBadge({ level, vram, modelVram }: { level: string; vram: number; modelVram: number }) {
-  if (level === "full") {
-    return <span className="mbrowser__badge mbrowser__badge--full">✓ Full GPU Offload</span>;
-  }
-  if (level === "compatible") {
-    return <span className="mbrowser__badge mbrowser__badge--compatible">⚡ Compatible</span>;
-  }
-  if (level === "tight") {
-    return <span className="mbrowser__badge mbrowser__badge--tight">⚠ Tight Fit</span>;
-  }
-  if (level === "incompatible") {
-    return (
-      <span className="mbrowser__badge mbrowser__badge--incompatible">
-        ⛔ Needs {formatMB(modelVram - vram)} more VRAM
-      </span>
-    );
-  }
-  return <span className="mbrowser__badge mbrowser__badge--unknown">? Unknown requirements</span>;
-}
-
 function FeaturedBadge({ badge }: { badge: string }) {
   if (!badge) return null;
   return <span className="mbrowser__featured-badge">{badge}</span>;
 }
 
-function SourceTag({ source }: { source: string }) {
-  const labels: Record<string, string> = {
-    featured: "★ Featured",
-    huggingface: "🤗 HuggingFace",
-    civitai: "🎨 Civitai",
+function CompatSummary({ level, vram, hardware }: {
+  level: string; vram: number; hardware: HardwareProfile | null
+}) {
+  const device = hardware?.gpus?.[0]?.name || "your device";
+  const configs: Record<string, { icon: string; msg: string; cls: string }> = {
+    full: { icon: "✓", msg: `Runs great on ${device}`, cls: "full" },
+    compatible: { icon: "⚡", msg: `Compatible with ${device}`, cls: "compatible" },
+    tight: { icon: "⚠", msg: `Tight fit — may be slow on ${device}`, cls: "tight" },
+    incompatible: { icon: "⛔", msg: `Needs more VRAM than ${device} has (${formatMB(vram)} available)`, cls: "incompatible" },
   };
-  return <span className="mbrowser__source-tag">{labels[source] || source}</span>;
+  const c = configs[level];
+  if (!c) return null;
+  return (
+    <div className={`mbrowser__compat-summary mbrowser__compat-summary--${c.cls}`}>
+      <span className="mbrowser__compat-icon">{c.icon}</span>
+      <span>{c.msg}</span>
+    </div>
+  );
+}
+
+function estimateTime(sizeMb: number): string {
+  if (!sizeMb) return "";
+  const minutes = Math.ceil(sizeMb / 600);
+  if (minutes < 1) return "< 1 min";
+  if (minutes < 60) return `~${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const remaining = minutes % 60;
+  return `~${hours}h ${remaining}m`;
 }
 
 export default function ModelBrowser({
@@ -305,31 +306,42 @@ export default function ModelBrowser({
                   } ${model.compatibility === "incompatible" ? "mbrowser__model-item--disabled" : ""}`}
                   onClick={() => setSelectedDetail(model)}
                 >
-                  <div className="mbrowser__model-item-header">
-                    <span className="mbrowser__model-item-name">{model.name}</span>
-                    <div className="mbrowser__model-item-badges">
-                      {model.is_featured && model.featured_badge && (
-                        <FeaturedBadge badge={model.featured_badge} />
-                      )}
-                      {model.is_local && (
-                        <span className="mbrowser__local-badge">● Local</span>
-                      )}
+                  <div className="mbrowser__model-item-row">
+                    <img
+                      className="mbrowser__model-thumb"
+                      src={`http://127.0.0.1:18423/api/models/preview?model_id=${encodeURIComponent(model.id)}`}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                    />
+                    <div className="mbrowser__model-item-content">
+                      <div className="mbrowser__model-item-header">
+                        <span className="mbrowser__model-item-name">{model.name}</span>
+                        <div className="mbrowser__model-item-badges">
+                          {model.is_featured && model.featured_badge && (
+                            <FeaturedBadge badge={model.featured_badge} />
+                          )}
+                          {model.is_local && (
+                            <span className="mbrowser__local-badge">● Local</span>
+                          )}
+                        </div>
+                      </div>
+                      <p className="mbrowser__model-item-desc">
+                        {model.description.substring(0, 80)}
+                        {model.description.length > 80 ? "..." : ""}
+                      </p>
+                      <div className="mbrowser__model-item-meta">
+                        {model.author && (
+                          <span className="mbrowser__model-item-author">{model.author}</span>
+                        )}
+                        {model.size_mb > 0 && (
+                          <span className="mbrowser__model-item-size">{formatMB(model.size_mb)}</span>
+                        )}
+                        {model.downloads > 0 && (
+                          <span className="mbrowser__model-item-dl">↓ {formatNumber(model.downloads)}</span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  <p className="mbrowser__model-item-desc">
-                    {model.description.substring(0, 80)}
-                    {model.description.length > 80 ? "..." : ""}
-                  </p>
-                  <div className="mbrowser__model-item-meta">
-                    {model.author && (
-                      <span className="mbrowser__model-item-author">{model.author}</span>
-                    )}
-                    {model.size_mb > 0 && (
-                      <span className="mbrowser__model-item-size">{formatMB(model.size_mb)}</span>
-                    )}
-                    {model.downloads > 0 && (
-                      <span className="mbrowser__model-item-dl">↓ {formatNumber(model.downloads)}</span>
-                    )}
                   </div>
                   {/* Download progress bar */}
                   {dl && dl.status === "downloading" && (
@@ -353,213 +365,188 @@ export default function ModelBrowser({
             <button className="mbrowser__close" onClick={onClose}>×</button>
           </div>
 
-          {detail && (
-            <>
-              <p className="mbrowser__detail-id">{detail.id}</p>
-              <p className="mbrowser__detail-desc">{detail.description}</p>
+          {detail && (() => {
+            const selVariant = variants.find((v) => v.key === selectedVariant);
+            const selectModel = () => {
+              onSelect({
+                id: detail.id,
+                name: detail.name,
+                description: detail.description,
+                category: detail.tags[0] || "general",
+                min_vram_mb: detail.min_vram_mb,
+                recommended_vram_mb: detail.recommended_vram_mb,
+                compatibility: detail.compatibility === "unknown" ? "compatible" : detail.compatibility as "full" | "compatible" | "tight" | "incompatible",
+                default_width: detail.default_width,
+                default_height: detail.default_height,
+                default_steps: detail.default_steps,
+              });
+              onClose();
+            };
 
-              {/* Metadata tags */}
-              <div className="mbrowser__meta-tags">
-                <SourceTag source={detail.source} />
-                {detail.default_width > 0 && (
-                  <span className="mbrowser__meta-tag">
-                    {detail.default_width}×{detail.default_height}
-                  </span>
+            return (
+              <>
+                {/* Author */}
+                {detail.author && (
+                  <p className="mbrowser__detail-author">by {detail.author}</p>
                 )}
-                {detail.default_steps > 0 && (
-                  <span className="mbrowser__meta-tag">Steps {detail.default_steps}</span>
-                )}
-                {detail.size_mb > 0 && (
-                  <span className="mbrowser__meta-tag">📦 {formatMB(detail.size_mb)}</span>
-                )}
-                {detail.tags.slice(0, 4).map((t) => (
-                  <span key={t} className="mbrowser__meta-tag">{t}</span>
-                ))}
-              </div>
 
-              {/* Stats row */}
-              {(detail.likes > 0 || detail.downloads > 0) && (
-                <div className="mbrowser__stats-row">
-                  {detail.likes > 0 && <span>♥ {formatNumber(detail.likes)} likes</span>}
-                  {detail.downloads > 0 && <span>↓ {formatNumber(detail.downloads)} downloads</span>}
-                  {detail.author && <span>by {detail.author}</span>}
-                </div>
-              )}
-
-              {/* Hardware compatibility */}
-              {(detail.min_vram_mb > 0 || detail.recommended_vram_mb > 0) && (
-                <div className="mbrowser__compat-section">
-                  <h3>Hardware Compatibility</h3>
-                  <div className="mbrowser__compat-details">
-                    <div className="mbrowser__compat-row">
-                      <span>Minimum VRAM</span>
-                      <span>{formatMB(detail.min_vram_mb)}</span>
-                    </div>
-                    <div className="mbrowser__compat-row">
-                      <span>Recommended VRAM</span>
-                      <span>{formatMB(detail.recommended_vram_mb)}</span>
-                    </div>
-                    {hardware && (
-                      <div className="mbrowser__compat-row">
-                        <span>Your VRAM</span>
-                        <span>{formatMB(vram)}</span>
-                      </div>
-                    )}
-                  </div>
-                  <CompatBadge
-                    level={detail.compatibility}
-                    vram={vram}
-                    modelVram={detail.recommended_vram_mb}
+                {/* Hero preview image */}
+                <div className="mbrowser__detail-hero">
+                  <img
+                    src={`http://127.0.0.1:18423/api/models/preview?model_id=${encodeURIComponent(detail.id)}`}
+                    alt={`${detail.name} sample output`}
+                    className="mbrowser__detail-hero-img"
+                    onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }}
                   />
                 </div>
-              )}
 
-              {/* Action button — download states take priority over is_local */}
-              <div className="mbrowser__actions">
-                {detailDownload?.status === "downloading" ? (
-                  <div className="mbrowser__download-status">
-                    <div className="mbrowser__download-info">
-                      <span>Downloading... {(detailDownload.progress * 100).toFixed(0)}%</span>
-                      {detailDownload.speed_mbps > 0 && (
-                        <span className="mbrowser__download-speed">
-                          {detailDownload.speed_mbps.toFixed(1)} MB/s
-                        </span>
-                      )}
-                    </div>
-                    <div className="mbrowser__dl-progress mbrowser__dl-progress--large">
-                      <div
-                        className="mbrowser__dl-progress-bar"
-                        style={{ width: `${(detailDownload.progress * 100).toFixed(0)}%` }}
-                      />
-                    </div>
-                    {/* File-level progress */}
-                    {detailDownload.files.length > 0 && (
-                      <div className="mbrowser__file-list">
-                        {detailDownload.files.map((f) => (
-                          <div
-                            key={f.filename}
-                            className={`mbrowser__file-row mbrowser__file-row--${f.status}`}
-                          >
-                            <span className="mbrowser__file-status">
-                              {f.status === "completed" ? "✓" : f.status === "downloading" ? "↓" : "·"}
-                            </span>
-                            <span className="mbrowser__file-name">{f.filename}</span>
-                            <span className="mbrowser__file-size">
-                              {f.size_mb >= 1 ? `${f.size_mb.toFixed(0)} MB` : "<1 MB"}
-                            </span>
-                          </div>
-                        ))}
+                {/* Description */}
+                <p className="mbrowser__detail-desc">{detail.description}</p>
+
+                {/* Stats (subtle) */}
+                {(detail.likes > 0 || detail.downloads > 0) && (
+                  <div className="mbrowser__stats-row">
+                    {detail.likes > 0 && <span>♥ {formatNumber(detail.likes)}</span>}
+                    {detail.downloads > 0 && <span>↓ {formatNumber(detail.downloads)}</span>}
+                  </div>
+                )}
+
+                {/* Compatibility one-liner */}
+                <CompatSummary level={detail.compatibility} vram={vram} hardware={hardware} />
+
+                {/* Action area */}
+                <div className="mbrowser__actions">
+                  {detailDownload?.status === "downloading" ? (
+                    <div className="mbrowser__download-status">
+                      <div className="mbrowser__download-info">
+                        <span>Downloading... {(detailDownload.progress * 100).toFixed(0)}%</span>
+                        {detailDownload.speed_mbps > 0 && (
+                          <span className="mbrowser__download-speed">
+                            {detailDownload.speed_mbps.toFixed(1)} MB/s
+                          </span>
+                        )}
                       </div>
-                    )}
-                    <button
-                      className="mbrowser__cancel-btn"
-                      onClick={() => handleCancelDownload(detail.id)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : detailDownload?.status === "failed" ? (
-                  <div className="mbrowser__download-error">
-                    <span className="mbrowser__download-error-msg">
-                      ⛔ {detailDownload.error.includes("gated")
-                        ? "This model requires HuggingFace authentication. Run: huggingface-cli login"
-                        : detailDownload.error.length > 120
-                          ? detailDownload.error.substring(0, 120) + "..."
-                          : detailDownload.error}
-                    </span>
-                    <button
-                      className="mbrowser__download-btn"
-                      onClick={() => handleDownload(detail)}
-                    >
-                      Retry Download
-                    </button>
-                  </div>
-                ) : detailDownload?.status === "completed" || detail.is_local ? (
-                  <button
-                    className="mbrowser__select-btn"
-                    onClick={() => {
-                      onSelect({
-                        id: detail.id,
-                        name: detail.name,
-                        description: detail.description,
-                        category: detail.tags[0] || "general",
-                        min_vram_mb: detail.min_vram_mb,
-                        recommended_vram_mb: detail.recommended_vram_mb,
-                        compatibility: detail.compatibility === "unknown" ? "compatible" : detail.compatibility as any,
-                        default_width: detail.default_width,
-                        default_height: detail.default_height,
-                        default_steps: detail.default_steps,
-                      });
-                      onClose();
-                    }}
-                  >
-                    Load {detail.name}
-                  </button>
-                ) : (
-                  <div className="mbrowser__download-options">
-                    <h3>Download Options</h3>
-                    {variantsLoading ? (
-                      <div className="mbrowser__loading">Loading variants...</div>
-                    ) : variants.length > 0 ? (
-                      <>
-                        <div className="mbrowser__variant-list">
-                          {variants.map((v) => (
-                            <button
-                              key={v.key}
-                              className={`mbrowser__variant-card ${
-                                selectedVariant === v.key ? "mbrowser__variant-card--selected" : ""
-                              }`}
-                              onClick={() => setSelectedVariant(v.key)}
-                            >
-                              <span className={`mbrowser__variant-format mbrowser__variant-format--${v.format}`}>
-                                {v.precision.toUpperCase()}
+                      <div className="mbrowser__dl-progress mbrowser__dl-progress--large">
+                        <div
+                          className="mbrowser__dl-progress-bar"
+                          style={{ width: `${(detailDownload.progress * 100).toFixed(0)}%` }}
+                        />
+                      </div>
+                      {detailDownload.files.length > 0 && (
+                        <div className="mbrowser__file-list">
+                          {detailDownload.files.map((f) => (
+                            <div key={f.filename} className={`mbrowser__file-row mbrowser__file-row--${f.status}`}>
+                              <span className="mbrowser__file-status">
+                                {f.status === "completed" ? "✓" : f.status === "downloading" ? "↓" : "·"}
                               </span>
-                              <span className="mbrowser__variant-label">{v.label}</span>
-                              <span className="mbrowser__variant-size">{formatMB(v.total_size_mb)}</span>
-                              {v.compatibility === "no_space" ? (
-                                <span className="mbrowser__variant-compat mbrowser__variant-compat--no-space">
-                                  Not enough disk space
-                                </span>
-                              ) : v.is_recommended ? (
-                                <span className="mbrowser__variant-compat mbrowser__variant-compat--rec">
-                                  Recommended
-                                </span>
-                              ) : null}
-                            </button>
+                              <span className="mbrowser__file-name">{f.filename}</span>
+                              <span className="mbrowser__file-size">
+                                {f.size_mb >= 1 ? `${f.size_mb.toFixed(0)} MB` : "<1 MB"}
+                              </span>
+                            </div>
                           ))}
                         </div>
-                        <button
-                          className="mbrowser__download-btn"
-                          onClick={() => handleDownload(detail, selectedVariant ?? undefined)}
-                          disabled={
-                            detail.compatibility === "incompatible" ||
-                            !selectedVariant ||
-                            variants.find((v) => v.key === selectedVariant)?.compatibility === "no_space"
-                          }
-                        >
-                          {detail.compatibility === "incompatible"
-                            ? "Not compatible with your hardware"
-                            : `Download ${detail.name}`}
-                        </button>
-                      </>
-                    ) : detail.source === "civitai" ? (
+                      )}
+                      <button className="mbrowser__cancel-btn" onClick={() => handleCancelDownload(detail.id)}>
+                        Cancel
+                      </button>
+                    </div>
+                  ) : detailDownload?.status === "failed" ? (
+                    <div className="mbrowser__download-error">
+                      <span className="mbrowser__download-error-msg">
+                        ⛔ {detailDownload.error.includes("gated")
+                          ? "This model requires HuggingFace authentication. Run: huggingface-cli login"
+                          : detailDownload.error.length > 120
+                            ? detailDownload.error.substring(0, 120) + "..."
+                            : detailDownload.error}
+                      </span>
+                      <button className="mbrowser__download-btn" onClick={() => handleDownload(detail)}>
+                        Retry Download
+                      </button>
+                    </div>
+                  ) : detailDownload?.status === "completed" || detail.is_local ? (
+                    <button className="mbrowser__select-btn" onClick={selectModel}>
+                      Load {detail.name}
+                    </button>
+                  ) : (
+                    <>
+                      {/* Primary download button */}
                       <button
                         className="mbrowser__download-btn"
-                        onClick={() => handleDownload(detail)}
-                        disabled={detail.compatibility === "incompatible"}
+                        onClick={() => handleDownload(detail, selectedVariant ?? undefined)}
+                        disabled={
+                          detail.compatibility === "incompatible" ||
+                          variantsLoading ||
+                          (variants.length > 0 && selVariant?.compatibility === "no_space")
+                        }
                       >
                         {detail.compatibility === "incompatible"
                           ? "Not compatible with your hardware"
-                          : `Download ${detail.name}${detail.size_mb > 0 ? ` (${formatMB(detail.size_mb)})` : ""}`}
+                          : variantsLoading
+                            ? "Checking download options..."
+                            : `Download ${detail.name}`}
                       </button>
-                    ) : (
-                      <div className="mbrowser__loading">No download options available</div>
+                      {selVariant && (
+                        <span className="mbrowser__download-subtitle">
+                          {selVariant.precision.toUpperCase()} · {formatMB(selVariant.total_size_mb)} · {estimateTime(selVariant.total_size_mb)}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {/* Collapsible: Download Options (only if >1 variant) */}
+                {!detail.is_local && !detailDownload && variants.length > 1 && (
+                  <details className="mbrowser__collapsible">
+                    <summary>Download Options</summary>
+                    <div className="mbrowser__variant-list">
+                      {variants.map((v) => (
+                        <button
+                          key={v.key}
+                          className={`mbrowser__variant-card ${selectedVariant === v.key ? "mbrowser__variant-card--selected" : ""}`}
+                          onClick={() => setSelectedVariant(v.key)}
+                        >
+                          <span className={`mbrowser__variant-format mbrowser__variant-format--${v.format}`}>
+                            {v.precision.toUpperCase()}
+                          </span>
+                          <span className="mbrowser__variant-label">{v.label}</span>
+                          <span className="mbrowser__variant-size">{formatMB(v.total_size_mb)}</span>
+                          {v.is_recommended && (
+                            <span className="mbrowser__variant-compat mbrowser__variant-compat--rec">Recommended</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
+
+                {/* Collapsible: Details */}
+                <details className="mbrowser__collapsible">
+                  <summary>Details</summary>
+                  <div className="mbrowser__details-content">
+                    <div className="mbrowser__detail-row"><span>Repo</span><span>{detail.id}</span></div>
+                    <div className="mbrowser__detail-row"><span>Resolution</span><span>{detail.default_width}×{detail.default_height}</span></div>
+                    <div className="mbrowser__detail-row"><span>Steps</span><span>{detail.default_steps}</span></div>
+                    {detail.min_vram_mb > 0 && (
+                      <div className="mbrowser__detail-row"><span>Min VRAM</span><span>{formatMB(detail.min_vram_mb)}</span></div>
+                    )}
+                    {detail.recommended_vram_mb > 0 && (
+                      <div className="mbrowser__detail-row"><span>Rec VRAM</span><span>{formatMB(detail.recommended_vram_mb)}</span></div>
+                    )}
+                    {hardware && (
+                      <div className="mbrowser__detail-row"><span>Your VRAM</span><span>{formatMB(vram)}</span></div>
+                    )}
+                    {detail.tags.length > 0 && (
+                      <div className="mbrowser__detail-row">
+                        <span>Tags</span>
+                        <span>{detail.tags.join(", ")}</span>
+                      </div>
                     )}
                   </div>
-                )}
-              </div>
-            </>
-          )}
+                </details>
+              </>
+            );
+          })()}
         </div>
       </div>
     </div>

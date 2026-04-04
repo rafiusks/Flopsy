@@ -6,18 +6,20 @@ Runs as a sidecar process. The frontend talks to it over localhost HTTP.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import re
 import uvicorn
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+import aiohttp
 from pydantic import BaseModel
 
 from flopsy.hardware import detect_hardware, SystemProfile, GPUInfo, Accelerator
-from flopsy.models import get_compatible_models, CompatibilityLevel
 from flopsy.engine import InferenceEngine, GenerationRequest, GenerationResult
 from flopsy.sources import (
     HuggingFaceSource, CivitaiSource, DownloadManager,
@@ -34,6 +36,7 @@ hw_profile: SystemProfile | None = None
 download_mgr: DownloadManager | None = None
 hf_source: HuggingFaceSource | None = None
 civitai_source: CivitaiSource | None = None
+inference_lock = asyncio.Lock()
 
 
 @asynccontextmanager
@@ -82,19 +85,6 @@ class HardwareResponse(BaseModel):
     best_vram_mb: int
 
 
-class ModelInfo(BaseModel):
-    id: str
-    name: str
-    description: str
-    category: str
-    min_vram_mb: int
-    recommended_vram_mb: int
-    compatibility: str
-    default_width: int
-    default_height: int
-    default_steps: int
-
-
 class GenerateRequest(BaseModel):
     model_id: str
     prompt: str
@@ -107,11 +97,11 @@ class GenerateRequest(BaseModel):
 
 
 class GenerateResponse(BaseModel):
-    image_base64: str
+    gallery_id: str
+    image_url: str
     seed_used: int
     time_seconds: float
     model_id: str
-    gallery_id: str
 
 
 # ── Routes ────────────────────────────────────────────────────────
@@ -143,62 +133,53 @@ async def get_hardware():
     )
 
 
-@app.get("/api/models", response_model=list[ModelInfo])
-async def list_models():
-    """Return all known models with compatibility info for this hardware."""
-    results = get_compatible_models(hw_profile)
-    return [
-        ModelInfo(
-            id=model.id,
-            name=model.name,
-            description=model.description,
-            category=model.category.value,
-            min_vram_mb=model.min_vram_mb,
-            recommended_vram_mb=model.recommended_vram_mb,
-            compatibility=compat.value,
-            default_width=model.default_width,
-            default_height=model.default_height,
-            default_steps=model.default_steps,
-        )
-        for model, compat in results
-    ]
-
-
 @app.post("/api/generate", response_model=GenerateResponse)
 async def generate(req: GenerateRequest):
     """Generate an image. This is the main event."""
-    try:
-        result = engine.generate(GenerationRequest(
-            model_id=req.model_id,
-            prompt=req.prompt,
-            negative_prompt=req.negative_prompt,
-            width=req.width,
-            height=req.height,
-            steps=req.steps,
-            guidance_scale=req.guidance_scale,
-            seed=req.seed,
-        ))
-        return GenerateResponse(
-            image_base64=result.image_base64,
-            seed_used=result.seed_used,
-            time_seconds=result.time_seconds,
-            model_id=result.model_id,
-            gallery_id=result.gallery_id,
-        )
-    except Exception as e:
-        logger.error(f"Generation failed: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+    if req.width < 128 or req.width > 2048 or req.height < 128 or req.height > 2048:
+        raise HTTPException(400, "Width and height must be between 128 and 2048")
+    if req.steps < 1 or req.steps > 150:
+        raise HTTPException(400, "Steps must be between 1 and 150")
+    if req.guidance_scale < 0 or req.guidance_scale > 30:
+        raise HTTPException(400, "Guidance scale must be between 0 and 30")
+
+    async with inference_lock:
+        try:
+            loop = asyncio.get_running_loop()
+            gen_req = GenerationRequest(
+                model_id=req.model_id,
+                prompt=req.prompt,
+                negative_prompt=req.negative_prompt,
+                width=req.width,
+                height=req.height,
+                steps=req.steps,
+                guidance_scale=req.guidance_scale,
+                seed=req.seed,
+            )
+            result = await loop.run_in_executor(None, engine.generate, gen_req)
+            return GenerateResponse(
+                gallery_id=result.gallery_id,
+                image_url=f"/api/gallery/{result.gallery_id}/image",
+                seed_used=result.seed_used,
+                time_seconds=result.time_seconds,
+                model_id=result.model_id,
+            )
+        except Exception as e:
+            logger.error(f"Generation failed: {e}", exc_info=True)
+            raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/model/load")
 async def load_model(model_id: str):
     """Pre-load a model so generation is faster."""
-    try:
-        engine.load_model(model_id)
-        return {"status": "loaded", "model_id": model_id}
-    except Exception as e:
-        logger.error(f"Failed to load model: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+    async with inference_lock:
+        try:
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, engine.load_model, model_id)
+            return {"status": "loaded", "model_id": model_id}
+        except Exception as e:
+            logger.error(f"Failed to load model: {e}", exc_info=True)
+            raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/model/unload")
@@ -321,7 +302,6 @@ async def get_featured_models():
 @app.get("/api/sources/search/hf", response_model=list[RemoteModelResponse])
 async def search_huggingface(q: str, limit: int = 20):
     """Search HuggingFace Hub for text-to-image models."""
-    import asyncio
     loop = asyncio.get_running_loop()
     results = await loop.run_in_executor(None, hf_source.search, q, limit)
     return [_model_to_response(m) for m in results]
@@ -337,7 +317,6 @@ async def search_civitai(q: str, limit: int = 20):
 @app.get("/api/sources/variants", response_model=list[VariantResponse])
 async def get_variants(model_id: str):
     """List available download variants (precision x format) for a HuggingFace model."""
-    import asyncio
     loop = asyncio.get_running_loop()
     variants = await loop.run_in_executor(None, download_mgr.list_variants, model_id)
 
@@ -380,8 +359,6 @@ async def start_download(
     variant: str = "fp16_safetensors",
 ):
     """Start downloading a model."""
-    import asyncio
-
     if model_id in download_mgr.active_downloads:
         existing = download_mgr.active_downloads[model_id]
         if existing.status == DownloadStatus.DOWNLOADING:
@@ -456,9 +433,64 @@ async def delete_local_model(model_id: str):
     raise HTTPException(404, "Model not found locally")
 
 
+# ── Model preview routes ────────────────────────────────────────
+
+PREVIEW_CACHE_DIR = Path.home() / ".flopsy" / "cache" / "previews"
+PREVIEW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+@app.get("/api/models/preview")
+async def get_model_preview(model_id: str):
+    """Return preview image for a model. Caches locally after first fetch."""
+
+    # Check disk cache first
+    safe_name = model_id.replace("/", "--").replace(":", "--")
+    cached = list(PREVIEW_CACHE_DIR.glob(f"{safe_name}.*"))
+    if cached:
+        return FileResponse(cached[0], media_type="image/jpeg")
+
+    # Find preview_url from featured models
+    preview_url = ""
+    for fm in FEATURED_MODELS:
+        if fm.id == model_id:
+            preview_url = fm.preview_url
+            break
+
+    if not preview_url:
+        raise HTTPException(404, "No preview available")
+
+    try:
+        conn = aiohttp.TCPConnector(ssl=False)
+        async with aiohttp.ClientSession(connector=conn) as session:
+            async with session.get(preview_url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                if resp.status != 200:
+                    logger.warning(f"Preview fetch failed for {model_id}: HTTP {resp.status}")
+                    raise HTTPException(502, "Failed to fetch preview")
+                content_type = resp.headers.get("content-type", "image/jpeg")
+                data = await resp.read()
+
+                # Cache to disk
+                ext = ".jpg" if "jpeg" in content_type else ".png" if "png" in content_type else ".jpg"
+                cache_path = PREVIEW_CACHE_DIR / f"{safe_name}{ext}"
+                cache_path.write_bytes(data)
+
+                return Response(content=data, media_type=content_type)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning(f"Preview fetch error for {model_id}: {e}")
+        raise HTTPException(502, "Failed to fetch preview")
+
+
 # ── Gallery routes ───────────────────────────────────────────────
 
 GALLERY_DIR = Path.home() / ".flopsy" / "gallery"
+_GALLERY_ID_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+
+
+def _validate_gallery_id(gallery_id: str) -> None:
+    if not _GALLERY_ID_RE.match(gallery_id):
+        raise HTTPException(400, "Invalid gallery ID")
 
 
 @app.get("/api/gallery")
@@ -480,6 +512,7 @@ async def list_gallery():
 @app.get("/api/gallery/{gallery_id}/image")
 async def get_gallery_image(gallery_id: str):
     """Serve a gallery image as PNG."""
+    _validate_gallery_id(gallery_id)
     img_path = GALLERY_DIR / f"{gallery_id}.png"
     if not img_path.exists():
         raise HTTPException(404, "Image not found")
@@ -489,6 +522,7 @@ async def get_gallery_image(gallery_id: str):
 @app.delete("/api/gallery/{gallery_id}")
 async def delete_gallery_entry(gallery_id: str):
     """Delete a gallery entry (image + metadata)."""
+    _validate_gallery_id(gallery_id)
     img_path = GALLERY_DIR / f"{gallery_id}.png"
     meta_path = GALLERY_DIR / f"{gallery_id}.json"
     if not img_path.exists() and not meta_path.exists():
