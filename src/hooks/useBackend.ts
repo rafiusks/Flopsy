@@ -97,6 +97,11 @@ export function useModels() {
   return { models, loading, error, refresh };
 }
 
+/**
+ * @deprecated Use useGenerate from hooks/useGenerate.ts instead.
+ * This REST-based hook doesn't support progress or cancel.
+ * Kept for backward compatibility with POST /api/generate.
+ */
 export function useGenerate() {
   const [generating, setGenerating] = useState(false);
   const [result, setResult] = useState<GenerateResponse | null>(null);

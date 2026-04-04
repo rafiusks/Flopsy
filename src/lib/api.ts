@@ -52,6 +52,9 @@ export interface GenerateResponse {
   seed_used: number;
   time_seconds: number;
   model_id: string;
+  iterations_per_second: number;  // NEW
+  peak_memory_mb: number;         // NEW
+  backend_name: string;           // NEW
 }
 
 export interface GalleryEntry {

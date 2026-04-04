@@ -6,17 +6,21 @@
  */
 
 import { useState } from "react";
-import { ModelInfo, GenerateResponse } from "../lib/api";
+import { ModelInfo } from "../lib/api";
+import { GenerateResult } from "../hooks/useGenerate";
 
 interface Props {
   selectedModel: ModelInfo | null;
   generating: boolean;
-  result: GenerateResponse | null;
+  result: GenerateResult | null;
   error: string | null;
+  progress: { step: number; total: number };
+  preview: string | null;
   onGenerate: (prompt: string, negativePrompt: string) => void;
+  onCancel: () => void;
 }
 
-export default function GenerateView({ selectedModel, generating, result, error, onGenerate }: Props) {
+export default function GenerateView({ selectedModel, generating, result, error, progress, preview, onGenerate, onCancel }: Props) {
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("ugly, deformed, noisy, blurry, low contrast");
   const [showNegative, setShowNegative] = useState(false);
@@ -57,12 +61,22 @@ export default function GenerateView({ selectedModel, generating, result, error,
         )}
 
         {generating && (
-          <div className="generate-view__loading">
-            <div className="generate-view__spinner" />
-            <p>Generating image...</p>
-            <p className="generate-view__loading-sub">
-              First generation downloads the model and takes longer.
-            </p>
+          <div className="gen__progress">
+            <div className="gen__progress-bar">
+              <div
+                className="gen__progress-fill"
+                style={{ width: `${progress.total > 0 ? (progress.step / progress.total) * 100 : 0}%` }}
+              />
+            </div>
+            <div className="gen__progress-label">
+              Step {progress.step}/{progress.total}
+            </div>
+            {preview && (
+              <img className="gen__preview" src={preview} alt="Generation preview" />
+            )}
+            <button className="gen__cancel-btn" onClick={onCancel}>
+              Cancel
+            </button>
           </div>
         )}
 
@@ -76,7 +90,23 @@ export default function GenerateView({ selectedModel, generating, result, error,
             <div className="generate-view__meta">
               <span>Seed: {result.seed_used}</span>
               <span>{result.time_seconds}s</span>
-              <span>{result.model_id.split("/").pop()}</span>
+              <span>{result.backend_name}</span>
+            </div>
+            <div className="gen__metrics">
+              <span className="gen__metric">{result.time_seconds}s</span>
+              <span className="gen__metric">
+                {result.iterations_per_second.toFixed(1)} it/s
+              </span>
+              {result.peak_memory_mb > 0 && (
+                <span className="gen__metric">
+                  {(result.peak_memory_mb / 1024).toFixed(1)} GB peak
+                </span>
+              )}
+              <span className="gen__metric gen__metric--backend">
+                {result.backend_name.startsWith("mflux") ? "MLX" :
+                 result.backend_name.includes("cuda") ? "CUDA" :
+                 result.backend_name.includes("mps") ? "MPS" : result.backend_name}
+              </span>
             </div>
           </div>
         )}
