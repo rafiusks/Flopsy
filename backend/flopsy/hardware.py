@@ -76,12 +76,12 @@ def detect_mps() -> list[GPUInfo]:
         import torch
         if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
             # MPS doesn't expose VRAM directly — use unified memory as proxy
-            unified_mem = psutil.virtual_memory().total // (1024 * 1024)
-            # Apple Silicon shares RAM with GPU; ~75% is typically available
-            estimated_gpu_mem = int(unified_mem * 0.75)
+            total_mem = psutil.virtual_memory().total // (1024 * 1024)
+            # Apple Silicon unified memory: GPU can access ALL system memory.
+            # Report total — the engine's memory tiers are tuned for unified memory.
             gpus.append(GPUInfo(
                 name=f"Apple Silicon ({platform.processor() or 'M-series'})",
-                vram_mb=estimated_gpu_mem,
+                vram_mb=total_mem,
                 accelerator=Accelerator.MPS,
             ))
     except ImportError:
