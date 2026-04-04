@@ -39,12 +39,26 @@ Backend API base: `http://localhost:18423`
 
 - `src/lib/api.ts` — Frontend API client (all backend communication)
 - `src/hooks/useBackend.ts` — React hook wrapping API calls
+- `src/components/ModelBrowser.tsx` — Model discovery, download variants, progress tracking
+- `src/components/Gallery.tsx` — Past generations grid with metadata
 - `backend/flopsy/hardware.py` — GPU/VRAM detection logic
-- `backend/flopsy/models.py` — Model registry + hardware compatibility checks
 - `backend/flopsy/engine.py` — Diffusers inference with auto memory optimization
 - `backend/flopsy/server.py` — FastAPI routes, entry point (`flopsy-backend` CLI)
-- `backend/flopsy/sources.py` — Model source configuration
+- `backend/flopsy/sources.py` — Model sources (HF/Civitai), download manager, featured models registry
 - `src-tauri/tauri.conf.json` — Tauri config, sidecar setup
+
+## Backend Management
+
+```bash
+# Kill and restart backend (most common operation during dev)
+lsof -ti:18423 | xargs kill -9; sleep 1; backend/.venv/bin/flopsy-backend
+```
+
+## API Contract
+
+TypeScript interfaces in `api.ts` must match Pydantic models in `server.py` exactly.
+Common mismatch: adding a field to the Python response but forgetting the TS interface.
+The `api-contract-checker` agent can verify this.
 
 ## Code Style
 
@@ -54,7 +68,21 @@ Backend API base: `http://localhost:18423`
 
 ## Gotchas
 
+### General
 - Backend must be running for most UI features to work — start it first or use `npm run tauri dev` which manages the sidecar
 - PyTorch install varies by GPU: CUDA index URL for NVIDIA, standard pip for Apple Silicon MPS
 - Python venv lives at `backend/.venv` — always activate before running backend commands
 - Tauri sidecar config in `tauri.conf.json` under `plugins.shell.sidecar`
+
+### Inference
+- `generate()` and `load_model()` run in `run_in_executor` — never call blocking PyTorch code directly in async routes
+- All inference is guarded by `inference_lock` (asyncio.Lock) — one generation at a time
+- Safety checker is disabled (`safety_checker=None`) — many fine-tunes don't include it and it wastes 600MB VRAM
+- FLUX models need different generation args (no negative_prompt, guidance_scale=0 for schnell)
+
+### Downloads & Models
+- Downloaded models live at `~/.flopsy/models/`, gallery at `~/.flopsy/gallery/`, preview cache at `~/.flopsy/cache/previews/`
+- `is_downloaded()` checks for actual model files (model_index.json, *.safetensors), not just directory existence
+- When downloading HF models, must pass `variant="fp16"` to `from_pretrained` if fp16 weight files were downloaded
+- File download filter must not exclude `.txt` files (tokenizer needs `merges.txt`)
+- Featured models with non-standard repo layouts need `precomputed_variants` in sources.py
