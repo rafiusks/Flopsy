@@ -40,6 +40,47 @@ class DiffusersState:
 
 
 # ---------------------------------------------------------------------------
+# TAESD (Tiny AutoEncoder for preview decoding)
+# ---------------------------------------------------------------------------
+
+_taesd = None
+_taesd_pipeline_type = None
+
+
+def _get_taesd_model_id(pipeline_type: str) -> str | None:
+    """Return the TAESD model ID for a given pipeline type, or None if unsupported."""
+    return {
+        "sd": "madebyollin/taesd",
+        "sdxl": "madebyollin/taesdxl",
+    }.get(pipeline_type)
+
+
+def _load_taesd(pipeline_type: str, dtype, device: str):
+    """Load Tiny AutoEncoder for preview decoding."""
+    global _taesd, _taesd_pipeline_type
+
+    taesd_id = _get_taesd_model_id(pipeline_type)
+    if not taesd_id:
+        _taesd = None
+        _taesd_pipeline_type = None
+        return
+
+    if _taesd_pipeline_type == pipeline_type and _taesd is not None:
+        return  # Already loaded
+
+    try:
+        from diffusers import AutoencoderTiny
+        _taesd = AutoencoderTiny.from_pretrained(taesd_id, torch_dtype=dtype)
+        _taesd = _taesd.to(device)
+        _taesd_pipeline_type = pipeline_type
+        logger.info(f"TAESD loaded: {taesd_id}")
+    except Exception as e:
+        logger.warning(f"TAESD load failed (non-fatal): {e}")
+        _taesd = None
+        _taesd_pipeline_type = None
+
+
+# ---------------------------------------------------------------------------
 # Helpers (extracted from engine.py)
 # ---------------------------------------------------------------------------
 
@@ -336,6 +377,9 @@ def load_model(
         _try_compile(pipeline, device)
         _warmup(pipeline, device, dtype)
 
+    # Load TAESD for live preview during generation (SD/SDXL only)
+    _load_taesd(detected_type, dtype, device)
+
     if on_progress:
         on_progress({"stage": "ready", "message": "Model loaded and ready"})
 
@@ -405,7 +449,32 @@ def generate(
         pipe_kwargs["guidance_scale"] = guidance_scale
 
     if step_callback is not None:
-        pipe_kwargs["callback_on_step_end"] = step_callback
+        def _cb(pipe, step_index, timestep, callback_kwargs):
+            preview_image = None
+            if _taesd is not None:
+                try:
+                    latents = callback_kwargs.get("latents")
+                    if latents is not None:
+                        with torch.no_grad():
+                            decoded = _taesd.decode(latents).sample
+                            decoded = (decoded / 2 + 0.5).clamp(0, 1)
+                            from torchvision.transforms.functional import to_pil_image
+                            preview_image = to_pil_image(decoded[0])
+                            # Resize to ~256px max dimension
+                            max_dim = max(preview_image.size)
+                            if max_dim > 256:
+                                scale = 256 / max_dim
+                                preview_image = preview_image.resize(
+                                    (int(preview_image.width * scale),
+                                     int(preview_image.height * scale)),
+                                )
+                except Exception:
+                    pass  # Preview failure is never fatal
+
+            step_callback(step_index, steps, preview_image)
+            return callback_kwargs
+        pipe_kwargs["callback_on_step_end"] = _cb
+        pipe_kwargs["callback_on_step_end_tensor_inputs"] = ["latents"]
 
     result = state.pipeline(**pipe_kwargs)
 
@@ -442,10 +511,14 @@ def unload(state: DiffusersState | None) -> None:
     Handles both CUDA and MPS cache clearing (engine.py was missing MPS).
     Safe to call with None.
     """
+    global _taesd, _taesd_pipeline_type
+
     if state is None:
         return
 
     state.pipeline = None
+    _taesd = None
+    _taesd_pipeline_type = None
 
     if state.device == "cuda":
         torch.cuda.empty_cache()

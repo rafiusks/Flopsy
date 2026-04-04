@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from flopsy.backend_diffusers import DiffusersState, unload, _detect_variant, _is_single_file_checkpoint
+from flopsy.backend_diffusers import DiffusersState, unload, _detect_variant, _is_single_file_checkpoint, _get_taesd_model_id
 from flopsy.engine import BackendMetrics
 
 
@@ -467,3 +467,23 @@ class TestTryCompile:
 
             # Should not raise
             _try_compile(pipeline, "cuda")
+
+
+# ---------------------------------------------------------------------------
+# _get_taesd_model_id()
+# ---------------------------------------------------------------------------
+
+class TestTAESD:
+    """TAESD model ID mapping for preview decoding."""
+
+    def test_taesd_model_id_for_sd(self):
+        assert _get_taesd_model_id("sd") == "madebyollin/taesd"
+
+    def test_taesd_model_id_for_sdxl(self):
+        assert _get_taesd_model_id("sdxl") == "madebyollin/taesdxl"
+
+    def test_taesd_model_id_none_for_flux(self):
+        assert _get_taesd_model_id("flux") is None
+
+    def test_taesd_model_id_none_for_sd3(self):
+        assert _get_taesd_model_id("sd3") is None
