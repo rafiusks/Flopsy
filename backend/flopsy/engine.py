@@ -42,6 +42,15 @@ class GenerationResult:
     gallery_id: str = ""
 
 
+@dataclass
+class BackendMetrics:
+    """Metrics returned by a backend after generation."""
+    time_seconds: float
+    iterations_per_second: float
+    peak_memory_mb: int
+    backend_name: str  # "mflux", "mflux-q4", "diffusers-cuda", "diffusers-mps"
+
+
 class InferenceEngine:
     """
     Manages model loading, memory optimization, and image generation.
