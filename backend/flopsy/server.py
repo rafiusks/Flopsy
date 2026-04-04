@@ -10,10 +10,11 @@ import asyncio
 import json
 import logging
 import re
+import threading
 import uvicorn
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 import aiohttp
@@ -37,6 +38,11 @@ download_mgr: DownloadManager | None = None
 hf_source: HuggingFaceSource | None = None
 civitai_source: CivitaiSource | None = None
 inference_lock = asyncio.Lock()
+
+
+class GenerationCancelled(Exception):
+    """Raised inside step_callback when the client cancels a WebSocket generation."""
+    pass
 
 
 @asynccontextmanager
@@ -173,6 +179,143 @@ async def generate(req: GenerateRequest):
         except Exception as e:
             logger.error(f"Generation failed: {e}", exc_info=True)
             raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.websocket("/ws/generate")
+async def ws_generate(websocket: WebSocket):
+    """WebSocket endpoint for image generation with live progress updates.
+
+    Protocol:
+    - Client sends: {"type": "generate", "model_id": ..., "prompt": ..., ...}
+    - Server sends: {"type": "started", ...}
+    - Server sends: {"type": "step", "step": N, "total_steps": M, "preview": ...} (repeated)
+    - Server sends: {"type": "complete", ...} or {"type": "error", ...} or {"type": "cancelled"}
+    - Client can send: {"type": "cancel"} at any time to abort generation.
+    """
+    await websocket.accept()
+
+    # These will be assigned inside the try block; declare here for finally cleanup
+    listener_task = None
+    sender_task = None
+    send_queue: asyncio.Queue = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+
+    try:
+        data = await websocket.receive_json()
+
+        # Validate request — strip "type" key before constructing Pydantic model
+        req = GenerateRequest(**{k: v for k, v in data.items() if k != "type"})
+
+        if req.width < 128 or req.width > 2048 or req.height < 128 or req.height > 2048:
+            await websocket.send_json({"type": "error", "message": "Width/height must be 128-2048"})
+            return
+        if req.steps < 1 or req.steps > 150:
+            await websocket.send_json({"type": "error", "message": "Steps must be 1-150"})
+            return
+
+        cancel_event = threading.Event()
+
+        # Listener for cancel messages from client
+        async def listen_for_commands():
+            try:
+                while True:
+                    msg = await websocket.receive_json()
+                    if msg.get("type") == "cancel":
+                        cancel_event.set()
+                        break
+            except WebSocketDisconnect:
+                cancel_event.set()
+
+        listener_task = asyncio.create_task(listen_for_commands())
+
+        # Queue-based async bridge for sending from sync thread
+        async def sender():
+            while True:
+                payload = await send_queue.get()
+                if payload is None:
+                    break
+                try:
+                    await websocket.send_json(payload)
+                except Exception:
+                    break
+
+        sender_task = asyncio.create_task(sender())
+
+        # Step callback — runs in sync thread via run_in_executor
+        def step_callback(current_step: int, total_steps: int, preview_image=None):
+            if cancel_event.is_set():
+                raise GenerationCancelled()
+
+            payload = {
+                "type": "step",
+                "step": current_step,
+                "total_steps": total_steps,
+            }
+
+            if preview_image is not None:
+                import io as _io
+                import base64 as _b64
+                buf = _io.BytesIO()
+                preview_image.save(buf, format="JPEG", quality=50)
+                payload["preview"] = _b64.b64encode(buf.getvalue()).decode()
+
+            loop.call_soon_threadsafe(send_queue.put_nowait, payload)
+
+        async with inference_lock:
+            gen_req = GenerationRequest(
+                model_id=req.model_id,
+                prompt=req.prompt,
+                negative_prompt=req.negative_prompt,
+                width=req.width,
+                height=req.height,
+                steps=req.steps,
+                guidance_scale=req.guidance_scale,
+                seed=req.seed,
+            )
+
+            await websocket.send_json({
+                "type": "started",
+                "model_id": req.model_id,
+                "backend_name": engine._active_backend or "unknown",
+            })
+
+            try:
+                result = await loop.run_in_executor(
+                    None, lambda: engine.generate(gen_req, step_callback=step_callback))
+
+                await websocket.send_json({
+                    "type": "complete",
+                    "gallery_id": result.gallery_id,
+                    "image_url": f"/api/gallery/{result.gallery_id}/image",
+                    "seed_used": result.seed_used,
+                    "time_seconds": result.time_seconds,
+                    "iterations_per_second": result.iterations_per_second,
+                    "peak_memory_mb": result.peak_memory_mb,
+                    "backend_name": result.backend_name,
+                })
+            except GenerationCancelled:
+                await websocket.send_json({"type": "cancelled"})
+            except Exception as e:
+                logger.error(f"Generation error: {e}", exc_info=True)
+                await websocket.send_json({"type": "error", "message": str(e)})
+
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        logger.error(f"WebSocket error: {e}", exc_info=True)
+    finally:
+        try:
+            loop.call_soon_threadsafe(send_queue.put_nowait, None)
+            if listener_task is not None:
+                listener_task.cancel()
+            if sender_task is not None:
+                await sender_task
+        except Exception:
+            pass
+        try:
+            await websocket.close()
+        except Exception:
+            pass
 
 
 @app.post("/api/model/load")
