@@ -87,6 +87,149 @@ def _load_single_file(checkpoint_dir: str, dtype: torch.dtype):
 
 
 # ---------------------------------------------------------------------------
+# Optimizations
+# ---------------------------------------------------------------------------
+
+
+def _apply_cuda_optimizations(pipeline) -> None:
+    """
+    CUDA-specific acceleration stack.
+
+    Enables TF32, cuDNN benchmark, channels-last memory format,
+    and the best available attention backend (xformers > SDPA > nothing).
+    """
+    # TF32 for Ampere+ GPUs — huge speedup with negligible precision loss
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    torch.backends.cudnn.benchmark = True
+
+    # Identify the denoiser — "unet" in SD/SDXL, "transformer" in SD3/FLUX
+    denoiser = getattr(pipeline, 'unet', None) or getattr(pipeline, 'transformer', None)
+
+    # Channels-last memory format for better GPU utilization
+    if denoiser is not None:
+        denoiser.to(memory_format=torch.channels_last)
+    if hasattr(pipeline, 'vae') and pipeline.vae is not None:
+        pipeline.vae.to(memory_format=torch.channels_last)
+
+    # Attention backend: xformers first, fall back to SDPA (AttnProcessor2_0)
+    try:
+        pipeline.enable_xformers_memory_efficient_attention()
+        logger.info("CUDA optimization: xformers attention enabled")
+    except Exception:
+        try:
+            from diffusers.models.attention_processor import AttnProcessor2_0
+
+            if denoiser is not None:
+                denoiser.set_attn_processor(AttnProcessor2_0())
+            logger.info("CUDA optimization: SDPA attention enabled (xformers unavailable)")
+        except Exception:
+            logger.info("CUDA optimization: no attention optimization available")
+
+    logger.info("CUDA optimizations applied (TF32, cuDNN benchmark, channels-last)")
+
+
+def _apply_mps_optimizations(pipeline) -> None:
+    """
+    MPS-specific optimizations.
+
+    Sets SDPA attention via AttnProcessor2_0 on the denoiser.
+    MPS is limited — MLX is the real path for Apple Silicon performance.
+    """
+    denoiser = getattr(pipeline, 'unet', None) or getattr(pipeline, 'transformer', None)
+
+    try:
+        from diffusers.models.attention_processor import AttnProcessor2_0
+
+        if denoiser is not None:
+            denoiser.set_attn_processor(AttnProcessor2_0())
+            logger.info("MPS optimization: SDPA attention enabled")
+        else:
+            logger.info("MPS optimization: no denoiser found, skipping attention setup")
+    except Exception:
+        logger.info("MPS optimization: SDPA attention setup failed")
+
+
+def _apply_optimal_scheduler(pipeline) -> None:
+    """
+    Swap scheduler to DPM++ 2M Karras for faster convergence.
+
+    Skip for FLUX models (flow matching scheduler is baked in).
+    Caller is responsible for the FLUX check — this function always swaps.
+    """
+    try:
+        from diffusers import DPMSolverMultistepScheduler
+
+        pipeline.scheduler = DPMSolverMultistepScheduler.from_config(
+            pipeline.scheduler.config,
+            algorithm_type="dpmsolver++",
+            use_karras_sigmas=True,
+        )
+        logger.info("Scheduler swapped to DPM++ 2M Karras")
+    except Exception:
+        logger.warning("Failed to swap scheduler to DPM++ 2M Karras, keeping original")
+
+
+def _try_compile(pipeline, device: str) -> None:
+    """
+    Apply torch.compile on the denoiser and VAE decode.
+
+    CUDA ONLY — torch.compile on MPS causes silent hangs and incorrect outputs.
+    Must be called AFTER all other pipeline modifications (attention, channels-last,
+    scheduler) because compile captures the computation graph.
+    """
+    if device != "cuda":
+        return
+
+    has_unet = hasattr(pipeline, 'unet') and getattr(pipeline, 'unet', None) is not None
+    denoiser_attr = 'unet' if has_unet else 'transformer'
+    denoiser = getattr(pipeline, denoiser_attr, None)
+
+    # Compile denoiser
+    if denoiser is not None:
+        try:
+            compiled = torch.compile(
+                denoiser, mode="reduce-overhead", fullgraph=False,
+            )
+            setattr(pipeline, denoiser_attr, compiled)
+            logger.info(f"torch.compile applied to {denoiser_attr}")
+        except Exception:
+            logger.warning(f"torch.compile failed on {denoiser_attr}, continuing without")
+
+    # Compile VAE decode
+    if hasattr(pipeline, 'vae') and pipeline.vae is not None:
+        try:
+            pipeline.vae.decode = torch.compile(
+                pipeline.vae.decode, mode="reduce-overhead",
+            )
+            logger.info("torch.compile applied to VAE decode")
+        except Exception:
+            logger.warning("torch.compile failed on VAE decode, continuing without")
+
+
+def _warmup(pipeline, device: str, dtype) -> None:
+    """
+    Run a 1-step 256x256 throwaway generation to pay torch.compile cost at load time.
+
+    Uses output_type="latent" to skip VAE decode (warms denoiser only).
+    """
+    try:
+        gen_device = "cpu" if device == "mps" else device
+        generator = torch.Generator(device=gen_device).manual_seed(0)
+        pipeline(
+            prompt="warmup",
+            num_inference_steps=1,
+            width=256,
+            height=256,
+            generator=generator,
+            output_type="latent",
+        )
+        logger.info("Warmup pass complete")
+    except Exception:
+        logger.warning("Warmup pass failed (non-fatal)")
+
+
+# ---------------------------------------------------------------------------
 # Core API
 # ---------------------------------------------------------------------------
 
@@ -160,7 +303,7 @@ def load_model(
         else:
             logger.info("Plenty of VRAM — no memory optimizations needed")
 
-    # Detect pipeline type for generation arg adjustments
+    # Detect pipeline type for generation arg adjustments (needed for optimizer decisions)
     detected_type = pipeline_type
     if detected_type is None:
         pipeline_class = type(pipeline).__name__
@@ -173,6 +316,25 @@ def load_model(
         else:
             detected_type = "sd"
     logger.info(f"Pipeline type: {detected_type} ({type(pipeline).__name__})")
+
+    # --- Optimization order matters! Do NOT reorder. ---
+    # 1. Attention backend must come before torch.compile (compile captures the graph)
+    # 2. channels_last must come before torch.compile
+    # 3. Scheduler swap must come before any forward pass (including warmup)
+    # 4. torch.compile must come after all other pipeline modifications
+    # 5. Warmup must come after torch.compile
+
+    if device == "cuda":
+        _apply_cuda_optimizations(pipeline)
+    elif device == "mps":
+        _apply_mps_optimizations(pipeline)
+
+    if detected_type != "flux":
+        _apply_optimal_scheduler(pipeline)
+
+    if device == "cuda":
+        _try_compile(pipeline, device)
+        _warmup(pipeline, device, dtype)
 
     if on_progress:
         on_progress({"stage": "ready", "message": "Model loaded and ready"})
