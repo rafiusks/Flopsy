@@ -67,6 +67,7 @@ function remoteToModelInfo(r: RemoteModelInfo): ModelInfo {
     name: r.name,
     description: r.description,
     category: r.tags[0] || "general",
+    arch: r.arch || "sd",
     min_vram_mb: r.min_vram_mb,
     recommended_vram_mb: r.recommended_vram_mb,
     compatibility: r.compatibility === "unknown" ? "compatible" : r.compatibility as ModelInfo["compatibility"],
@@ -97,6 +98,11 @@ export function useModels() {
   return { models, loading, error, refresh };
 }
 
+/**
+ * @deprecated Use useGenerate from hooks/useGenerate.ts instead.
+ * This REST-based hook doesn't support progress or cancel.
+ * Kept for backward compatibility with POST /api/generate.
+ */
 export function useGenerate() {
   const [generating, setGenerating] = useState(false);
   const [result, setResult] = useState<GenerateResponse | null>(null);

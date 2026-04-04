@@ -27,6 +27,7 @@ export interface ModelInfo {
   name: string;
   description: string;
   category: string;
+  arch: string;
   min_vram_mb: number;
   recommended_vram_mb: number;
   compatibility: "full" | "compatible" | "tight" | "incompatible";
@@ -52,6 +53,9 @@ export interface GenerateResponse {
   seed_used: number;
   time_seconds: number;
   model_id: string;
+  iterations_per_second: number;  // NEW
+  peak_memory_mb: number;         // NEW
+  backend_name: string;           // NEW
 }
 
 export interface GalleryEntry {
@@ -104,6 +108,7 @@ export interface RemoteModelInfo {
   preview_url: string;
   download_url: string;
   compatibility: "full" | "compatible" | "tight" | "incompatible" | "unknown";
+  arch: string;
 }
 
 export interface FileProgress {
@@ -187,6 +192,9 @@ export const api = {
   // ── Local models ───────────────────────────────────────────
   getLocalModels: () =>
     request<Array<{ id: string; path: string; size_mb: number }>>("/api/models/local"),
+  getModelDiskUsage: (modelId: string) =>
+    request<{ model_id: string; flopsy_mb: number; hf_cache_mb: number; total_mb: number }>(
+      `/api/models/local/usage?model_id=${encodeURIComponent(modelId)}`),
   deleteLocalModel: (modelId: string) =>
     request<{ status: string }>(`/api/models/local?model_id=${encodeURIComponent(modelId)}`, {
       method: "DELETE",

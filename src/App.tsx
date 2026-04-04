@@ -26,14 +26,17 @@ import GenerateView from "./components/GenerateView";
 import ModelBrowser from "./components/ModelBrowser";
 import Gallery from "./components/Gallery";
 import ToastContainer, { ToastData } from "./components/Toast";
-import { useBackendStatus, useHardware, useModels, useGenerate } from "./hooks/useBackend";
+import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
+import { useGenerate } from "./hooks/useGenerate";
 import { ModelInfo, api } from "./lib/api";
 
 export default function App() {
   const { connected, checking } = useBackendStatus();
   const { hardware, refresh: refreshHw } = useHardware();
   const { models, refresh: refreshModels } = useModels();
-  const { generating, result, error, generate } = useGenerate();
+  const { generate, cancel, status, progress, preview, result, error, loadingMessage } = useGenerate();
+  const generating = status === "generating";
+  const modelLoading = status === "loading";
   const [selectedModel, setSelectedModel] = useState<ModelInfo | null>(null);
   const [modelLoaded, setModelLoaded] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(
@@ -224,9 +227,14 @@ export default function App() {
               <GenerateView
                 selectedModel={selectedModel}
                 generating={generating}
+                loading={modelLoading}
+                loadingMessage={loadingMessage}
                 result={result}
                 error={error}
+                progress={progress}
+                preview={preview}
                 onGenerate={handleGenerate}
+                onCancel={cancel}
               />
             </div>
           )}

@@ -5,32 +5,56 @@
  * This component is now focused: canvas on top, prompt at bottom.
  */
 
-import { useState } from "react";
-import { ModelInfo, GenerateResponse } from "../lib/api";
+import { useState, useCallback } from "react";
+import { ModelInfo } from "../lib/api";
+import { GenerateResult } from "../hooks/useGenerate";
 
 interface Props {
   selectedModel: ModelInfo | null;
   generating: boolean;
-  result: GenerateResponse | null;
+  loading: boolean;
+  loadingMessage: string | null;
+  result: GenerateResult | null;
   error: string | null;
+  progress: { step: number; total: number };
+  preview: string | null;
   onGenerate: (prompt: string, negativePrompt: string) => void;
+  onCancel: () => void;
 }
 
-export default function GenerateView({ selectedModel, generating, result, error, onGenerate }: Props) {
+export default function GenerateView({ selectedModel, generating, loading, loadingMessage, result, error, progress, preview, onGenerate, onCancel }: Props) {
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("ugly, deformed, noisy, blurry, low contrast");
   const [showNegative, setShowNegative] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const copyMetadata = useCallback(() => {
+    if (!result) return;
+    const meta = {
+      seed: result.seed_used,
+      model: selectedModel?.id,
+      resolution: `${selectedModel?.default_width ?? "?"}x${selectedModel?.default_height ?? "?"}`,
+      time_seconds: result.time_seconds,
+      iterations_per_second: result.iterations_per_second,
+      peak_memory_mb: result.peak_memory_mb,
+      backend: result.backend_name,
+      gallery_id: result.gallery_id,
+    };
+    navigator.clipboard.writeText(JSON.stringify(meta, null, 2));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, [result, selectedModel]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt.trim() || !selectedModel || generating) return;
+    if (!prompt.trim() || !selectedModel || generating || loading) return;
     onGenerate(prompt, negativePrompt);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      if (prompt.trim() && selectedModel && !generating) {
+      if (prompt.trim() && selectedModel && !generating && !loading) {
         onGenerate(prompt, negativePrompt);
       }
     }
@@ -56,13 +80,30 @@ export default function GenerateView({ selectedModel, generating, result, error,
           </div>
         )}
 
+        {loading && (
+          <div className="gen__loading">
+            <div className="gen__loading-spinner" />
+            <div className="gen__loading-message">{loadingMessage || "Loading model..."}</div>
+          </div>
+        )}
+
         {generating && (
-          <div className="generate-view__loading">
-            <div className="generate-view__spinner" />
-            <p>Generating image...</p>
-            <p className="generate-view__loading-sub">
-              First generation downloads the model and takes longer.
-            </p>
+          <div className="gen__progress">
+            <div className="gen__progress-bar">
+              <div
+                className="gen__progress-fill"
+                style={{ width: `${progress.total > 0 ? (progress.step / progress.total) * 100 : 0}%` }}
+              />
+            </div>
+            <div className="gen__progress-label">
+              Step {progress.step}/{progress.total}
+            </div>
+            {preview && (
+              <img className="gen__preview" src={preview} alt="Generation preview" />
+            )}
+            <button className="gen__cancel-btn" onClick={onCancel}>
+              Cancel
+            </button>
           </div>
         )}
 
@@ -73,10 +114,27 @@ export default function GenerateView({ selectedModel, generating, result, error,
               alt="Generated image"
               className="generate-view__image"
             />
-            <div className="generate-view__meta">
-              <span>Seed: {result.seed_used}</span>
-              <span>{result.time_seconds}s</span>
-              <span>{result.model_id.split("/").pop()}</span>
+            <div className="gen__metrics">
+              <span className="gen__metric">Seed: {result.seed_used}</span>
+              <span className="gen__metric">{result.time_seconds}s</span>
+              <span className="gen__metric">
+                {result.iterations_per_second > 0.1
+                  ? `${result.iterations_per_second.toFixed(1)} it/s`
+                  : `${(result.time_seconds / (result.iterations_per_second > 0 ? result.time_seconds * result.iterations_per_second : 1)).toFixed(1)}s/it`}
+              </span>
+              {result.peak_memory_mb > 0 && (
+                <span className="gen__metric">
+                  {(result.peak_memory_mb / 1024).toFixed(1)} GB peak
+                </span>
+              )}
+              <span className="gen__metric gen__metric--backend">
+                {result.backend_name.startsWith("mflux") ? "MLX" :
+                 result.backend_name.includes("cuda") ? "CUDA" :
+                 result.backend_name.includes("mps") ? "MPS" : result.backend_name}
+              </span>
+              <button className="gen__copy-btn" onClick={copyMetadata} title="Copy metadata">
+                {copied ? "Copied!" : "Copy"}
+              </button>
             </div>
           </div>
         )}

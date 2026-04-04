@@ -40,15 +40,36 @@ function SettingsSection({
   );
 }
 
-const RESOLUTIONS = [
-  { label: "512 × 512", w: 512, h: 512 },
-  { label: "768 × 768", w: 768, h: 768 },
-  { label: "1024 × 1024", w: 1024, h: 1024 },
-  { label: "512 × 768", w: 512, h: 768 },
-  { label: "768 × 512", w: 768, h: 512 },
-  { label: "768 × 1024", w: 768, h: 1024 },
-  { label: "1024 × 768", w: 1024, h: 768 },
-];
+// Resolution presets per architecture.
+// max dimension per arch matches RESOLUTION_LIMITS in engine.py.
+const RESOLUTION_PRESETS: Record<string, { label: string; w: number; h: number }[]> = {
+  sd: [
+    { label: "512 × 512", w: 512, h: 512 },
+    { label: "512 × 768", w: 512, h: 768 },
+    { label: "768 × 512", w: 768, h: 512 },
+    { label: "768 × 768", w: 768, h: 768 },
+  ],
+  sdxl: [
+    { label: "1024 × 1024", w: 1024, h: 1024 },
+    { label: "1024 × 1280", w: 1024, h: 1280 },
+    { label: "1280 × 1024", w: 1280, h: 1024 },
+    { label: "768 × 1024", w: 768, h: 1024 },
+    { label: "1024 × 768", w: 1024, h: 768 },
+  ],
+  sd3: [
+    { label: "1024 × 1024", w: 1024, h: 1024 },
+    { label: "1024 × 1280", w: 1024, h: 1280 },
+    { label: "1280 × 1024", w: 1280, h: 1024 },
+    { label: "768 × 1024", w: 768, h: 1024 },
+    { label: "1024 × 768", w: 1024, h: 768 },
+  ],
+  flux: [
+    { label: "1024 × 1024", w: 1024, h: 1024 },
+    { label: "512 × 512", w: 512, h: 512 },
+    { label: "768 × 1024", w: 768, h: 1024 },
+    { label: "1024 × 768", w: 1024, h: 768 },
+  ],
+};
 
 export default function SettingsPanel({ selectedModel, settings, onSettingsChange }: Props) {
   if (!selectedModel) {
@@ -78,10 +99,10 @@ export default function SettingsPanel({ selectedModel, settings, onSettingsChang
       {/* Resolution */}
       <SettingsSection
         title="Image Size"
-        description="Larger images need more VRAM and take longer to generate."
+        description={`Safe resolutions for ${selectedModel.arch?.toUpperCase() || "SD"} models.`}
       >
         <div className="settings-panel__res-grid">
-          {RESOLUTIONS.map((res) => (
+          {(RESOLUTION_PRESETS[selectedModel.arch] || RESOLUTION_PRESETS.sd).map((res) => (
             <button
               key={res.label}
               className={`settings-panel__res-btn ${

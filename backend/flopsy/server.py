@@ -10,20 +10,21 @@ import asyncio
 import json
 import logging
 import re
+import threading
 import uvicorn
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 import aiohttp
 from pydantic import BaseModel
 
-from flopsy.hardware import detect_hardware, SystemProfile, GPUInfo, Accelerator
-from flopsy.engine import InferenceEngine, GenerationRequest, GenerationResult
+from flopsy.hardware import detect_hardware, SystemProfile
+from flopsy.engine import InferenceEngine, GenerationRequest
 from flopsy.sources import (
     HuggingFaceSource, CivitaiSource, DownloadManager,
-    FEATURED_MODELS, RemoteModel, ModelSource, DownloadStatus,
+    FEATURED_MODELS, RemoteModel, DownloadStatus,
 )
 
 logger = logging.getLogger("flopsy")
@@ -37,6 +38,11 @@ download_mgr: DownloadManager | None = None
 hf_source: HuggingFaceSource | None = None
 civitai_source: CivitaiSource | None = None
 inference_lock = asyncio.Lock()
+
+
+class GenerationCancelled(Exception):
+    """Raised inside step_callback when the client cancels a WebSocket generation."""
+    pass
 
 
 @asynccontextmanager
@@ -102,6 +108,9 @@ class GenerateResponse(BaseModel):
     seed_used: int
     time_seconds: float
     model_id: str
+    iterations_per_second: float = 0.0
+    peak_memory_mb: int = 0
+    backend_name: str = ""
 
 
 # ── Routes ────────────────────────────────────────────────────────
@@ -163,10 +172,172 @@ async def generate(req: GenerateRequest):
                 seed_used=result.seed_used,
                 time_seconds=result.time_seconds,
                 model_id=result.model_id,
+                iterations_per_second=result.iterations_per_second,
+                peak_memory_mb=result.peak_memory_mb,
+                backend_name=result.backend_name,
             )
         except Exception as e:
             logger.error(f"Generation failed: {e}", exc_info=True)
             raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.websocket("/ws/generate")
+async def ws_generate(websocket: WebSocket):
+    """WebSocket endpoint for image generation with live progress updates.
+
+    Protocol:
+    - Client sends: {"type": "generate", "model_id": ..., "prompt": ..., ...}
+    - Server sends: {"type": "started", ...}
+    - Server sends: {"type": "step", "step": N, "total_steps": M, "preview": ...} (repeated)
+    - Server sends: {"type": "complete", ...} or {"type": "error", ...} or {"type": "cancelled"}
+    - Client can send: {"type": "cancel"} at any time to abort generation.
+    """
+    await websocket.accept()
+
+    # These will be assigned inside the try block; declare here for finally cleanup
+    listener_task = None
+    sender_task = None
+    send_queue: asyncio.Queue = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+
+    try:
+        data = await websocket.receive_json()
+
+        # Validate request — strip "type" key before constructing Pydantic model
+        req = GenerateRequest(**{k: v for k, v in data.items() if k != "type"})
+        logger.info(f"WebSocket generate request: model_id={req.model_id}")
+
+        if req.width < 128 or req.width > 2048 or req.height < 128 or req.height > 2048:
+            await websocket.send_json({"type": "error", "message": "Width/height must be 128-2048"})
+            return
+        if req.steps < 1 or req.steps > 150:
+            await websocket.send_json({"type": "error", "message": "Steps must be 1-150"})
+            return
+
+        cancel_event = threading.Event()
+
+        # Listener for cancel messages from client
+        async def listen_for_commands():
+            try:
+                while True:
+                    msg = await websocket.receive_json()
+                    if msg.get("type") == "cancel":
+                        cancel_event.set()
+                        break
+            except WebSocketDisconnect:
+                cancel_event.set()
+
+        listener_task = asyncio.create_task(listen_for_commands())
+
+        # Queue-based async bridge for sending from sync thread
+        async def sender():
+            while True:
+                payload = await send_queue.get()
+                if payload is None:
+                    break
+                try:
+                    await websocket.send_json(payload)
+                except Exception:
+                    break
+
+        sender_task = asyncio.create_task(sender())
+
+        # Step callback — runs in sync thread via run_in_executor
+        def step_callback(current_step: int, total_steps: int, preview_image=None):
+            if cancel_event.is_set():
+                raise GenerationCancelled()
+
+            payload = {
+                "type": "step",
+                "step": current_step,
+                "total_steps": total_steps,
+            }
+
+            if preview_image is not None:
+                import io as _io
+                import base64 as _b64
+                buf = _io.BytesIO()
+                preview_image.save(buf, format="JPEG", quality=50)
+                payload["preview"] = _b64.b64encode(buf.getvalue()).decode()
+
+            loop.call_soon_threadsafe(send_queue.put_nowait, payload)
+
+        async with inference_lock:
+            gen_req = GenerationRequest(
+                model_id=req.model_id,
+                prompt=req.prompt,
+                negative_prompt=req.negative_prompt,
+                width=req.width,
+                height=req.height,
+                steps=req.steps,
+                guidance_scale=req.guidance_scale,
+                seed=req.seed,
+            )
+
+            await websocket.send_json({
+                "type": "started",
+                "model_id": req.model_id,
+                "backend_name": engine._active_backend or "unknown",
+            })
+
+            try:
+                # Pre-load model if needed (sends "loading" status to client)
+                if engine._current_model_id != gen_req.model_id:
+                    await websocket.send_json({
+                        "type": "loading",
+                        "message": f"Loading {gen_req.model_id}...",
+                    })
+                    await loop.run_in_executor(
+                        None, lambda: engine.load_model(gen_req.model_id))
+                await websocket.send_json({
+                    "type": "generating",
+                })
+
+                result = await loop.run_in_executor(
+                    None, lambda: engine.generate(gen_req, step_callback=step_callback))
+
+                try:
+                    await websocket.send_json({
+                        "type": "complete",
+                        "gallery_id": result.gallery_id,
+                        "image_url": f"/api/gallery/{result.gallery_id}/image",
+                        "seed_used": result.seed_used,
+                        "time_seconds": result.time_seconds,
+                        "iterations_per_second": result.iterations_per_second,
+                        "peak_memory_mb": result.peak_memory_mb,
+                        "backend_name": result.backend_name,
+                    })
+                except Exception:
+                    pass  # Client disconnected before we could send result
+            except GenerationCancelled:
+                try:
+                    await websocket.send_json({"type": "cancelled"})
+                except Exception:
+                    pass
+            except Exception as e:
+                logger.error(f"Generation error: {e}", exc_info=True)
+                try:
+                    await websocket.send_json({"type": "error", "message": str(e)})
+                except Exception:
+                    pass
+
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        logger.error(f"WebSocket error: {e}", exc_info=True)
+    finally:
+        try:
+            loop.call_soon_threadsafe(send_queue.put_nowait, None)
+            if listener_task is not None:
+                listener_task.cancel()
+            if sender_task is not None:
+                await sender_task
+        except Exception:
+            pass
+        try:
+            await websocket.close()
+        except Exception:
+            pass
 
 
 @app.post("/api/model/load")
@@ -187,6 +358,14 @@ async def unload_model():
     """Unload current model and free memory."""
     engine.unload()
     return {"status": "unloaded"}
+
+
+@app.get("/api/models/resolution-limits")
+async def get_resolution_limits(model_id: str):
+    """Return safe resolution limits for a model (based on pipeline type)."""
+    limits = engine.get_resolution_limits(model_id)
+    pipeline_type = engine._detect_pipeline_type(model_id)
+    return {"model_id": model_id, "pipeline_type": pipeline_type, **limits}
 
 
 # ── Model sources routes ─────────────────────────────────────────
@@ -212,6 +391,7 @@ class RemoteModelResponse(BaseModel):
     preview_url: str
     download_url: str
     compatibility: str
+    arch: str = "sd"
 
 
 class FileProgressResponse(BaseModel):
@@ -256,15 +436,19 @@ def _model_to_response(m: RemoteModel) -> RemoteModelResponse:
     # Check local status
     is_local = download_mgr.is_downloaded(m.id)
 
-    # Check compatibility
+    # Check compatibility — thresholds match the spec:
+    # full: can run comfortably with headroom (>= 2x recommended)
+    # compatible: meets recommended requirements
+    # tight: meets minimum but below recommended
+    # incompatible: below minimum
     compat = "unknown"
     if m.min_vram_mb > 0 and hw_profile:
         avail = hw_profile.best_vram_mb
-        if avail >= m.recommended_vram_mb:
+        if avail >= m.recommended_vram_mb * 2:
             compat = "full"
-        elif avail >= m.min_vram_mb:
+        elif avail >= m.recommended_vram_mb:
             compat = "compatible"
-        elif avail >= m.min_vram_mb * 0.8:
+        elif avail >= m.min_vram_mb:
             compat = "tight"
         elif avail > 0:
             compat = "incompatible"
@@ -290,6 +474,7 @@ def _model_to_response(m: RemoteModel) -> RemoteModelResponse:
         preview_url=m.preview_url,
         download_url=m.download_url,
         compatibility=compat,
+        arch=m.arch,
     )
 
 
@@ -320,7 +505,6 @@ async def get_variants(model_id: str):
     loop = asyncio.get_running_loop()
     variants = await loop.run_in_executor(None, download_mgr.list_variants, model_id)
 
-    avail_vram = hw_profile.best_vram_mb if hw_profile else 0
     free_disk = download_mgr.disk_usage()["free_disk_mb"]
 
     results = []
@@ -425,9 +609,18 @@ async def list_local_models():
     return download_mgr.get_local_models()
 
 
+@app.get("/api/models/local/usage")
+async def get_model_usage(model_id: str):
+    """Get disk usage for a specific model (flopsy dir + HF cache)."""
+    return download_mgr.model_disk_usage(model_id)
+
+
 @app.delete("/api/models/local")
 async def delete_local_model(model_id: str):
-    """Delete a downloaded model."""
+    """Delete a downloaded model (flopsy dir + HF cache)."""
+    # Unload from engine if currently loaded
+    if engine and engine._current_model_id == model_id:
+        engine.unload()
     if download_mgr.delete_model(model_id):
         return {"status": "deleted", "model_id": model_id}
     raise HTTPException(404, "Model not found locally")
@@ -437,6 +630,25 @@ async def delete_local_model(model_id: str):
 
 PREVIEW_CACHE_DIR = Path.home() / ".flopsy" / "cache" / "previews"
 PREVIEW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+# Preview proxy security
+_PREVIEW_ALLOWED_DOMAINS = {
+    "huggingface.co",
+    "cdn-lfs-us-1.huggingface.co",
+    "cdn-lfs.huggingface.co",
+    "image.civitai.com",
+    "cdn.civitai.com",
+}
+_PREVIEW_MAX_BYTES = 2 * 1024 * 1024  # 2 MB
+_PREVIEW_TIMEOUT = aiohttp.ClientTimeout(total=5)
+_preview_semaphore = asyncio.Semaphore(3)
+
+
+def _is_allowed_preview_url(url: str) -> bool:
+    """Only allow HTTPS URLs from known image hosting domains."""
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    return parsed.scheme == "https" and parsed.hostname in _PREVIEW_ALLOWED_DOMAINS
 
 
 @app.get("/api/models/preview")
@@ -459,22 +671,35 @@ async def get_model_preview(model_id: str):
     if not preview_url:
         raise HTTPException(404, "No preview available")
 
+    if not _is_allowed_preview_url(preview_url):
+        logger.warning(f"Preview URL blocked by allowlist: {preview_url}")
+        raise HTTPException(403, "Preview URL not allowed")
+
     try:
-        conn = aiohttp.TCPConnector(ssl=False)
-        async with aiohttp.ClientSession(connector=conn) as session:
-            async with session.get(preview_url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-                if resp.status != 200:
-                    logger.warning(f"Preview fetch failed for {model_id}: HTTP {resp.status}")
-                    raise HTTPException(502, "Failed to fetch preview")
-                content_type = resp.headers.get("content-type", "image/jpeg")
-                data = await resp.read()
+        async with _preview_semaphore:
+            async with aiohttp.ClientSession(timeout=_PREVIEW_TIMEOUT) as session:
+                async with session.get(preview_url) as resp:
+                    if resp.status != 200:
+                        logger.warning(f"Preview fetch failed for {model_id}: HTTP {resp.status}")
+                        raise HTTPException(502, "Failed to fetch preview")
 
-                # Cache to disk
-                ext = ".jpg" if "jpeg" in content_type else ".png" if "png" in content_type else ".jpg"
-                cache_path = PREVIEW_CACHE_DIR / f"{safe_name}{ext}"
-                cache_path.write_bytes(data)
+                    # Enforce max size
+                    content_length = resp.content_length or 0
+                    if content_length > _PREVIEW_MAX_BYTES:
+                        raise HTTPException(502, "Preview image too large")
 
-                return Response(content=data, media_type=content_type)
+                    data = await resp.content.read(_PREVIEW_MAX_BYTES + 1)
+                    if len(data) > _PREVIEW_MAX_BYTES:
+                        raise HTTPException(502, "Preview image too large")
+
+                    content_type = resp.headers.get("content-type", "image/jpeg")
+
+                    # Cache to disk
+                    ext = ".jpg" if "jpeg" in content_type else ".png" if "png" in content_type else ".jpg"
+                    cache_path = PREVIEW_CACHE_DIR / f"{safe_name}{ext}"
+                    cache_path.write_bytes(data)
+
+                    return Response(content=data, media_type=content_type)
     except HTTPException:
         raise
     except Exception as e:

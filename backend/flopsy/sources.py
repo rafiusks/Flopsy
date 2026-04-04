@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -86,6 +85,8 @@ class RemoteModel:
     download_url: str = ""
     # Pre-computed variants for featured models (bypasses repo scanning)
     precomputed_variants: list[dict] | None = None
+    # Architecture type — used for backend routing ("sd", "sdxl", "sd3", "flux")
+    arch: str = "sd"
 
 
 @dataclass
@@ -133,6 +134,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=4200,
         is_featured=True, featured_badge="Beginner Friendly",
         preview_url="https://huggingface.co/runwayml/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly-thumbnail.png",
+        arch="sd",
         precomputed_variants=[
             {
                 "key": "fp16_safetensors",
@@ -165,6 +167,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=2100,
         is_featured=True, featured_badge="Versatile",
         preview_url="https://huggingface.co/Lykon/dreamshaper-8/resolve/main/image.png",
+        arch="sd",
     ),
     RemoteModel(
         id="Linaqruf/anything-v3.0",
@@ -178,6 +181,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=512, default_height=512, default_steps=20,
         size_mb=4100,
         is_featured=True, featured_badge="Best Anime",
+        arch="sd",
     ),
 
     # --- Mid-range, good quality ---
@@ -194,6 +198,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=6900,
         is_featured=True, featured_badge="Staff Pick",
         preview_url="https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/01.png",
+        arch="sdxl",
     ),
     RemoteModel(
         id="SG161222/RealVisXL_V4.0",
@@ -207,6 +212,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=1024, default_height=1024, default_steps=25,
         size_mb=6900,
         is_featured=True, featured_badge="Best Photo",
+        arch="sdxl",
     ),
     RemoteModel(
         id="Corcelio/mobius",
@@ -220,6 +226,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=1024, default_height=1024, default_steps=30,
         size_mb=6900,
         is_featured=True, featured_badge="Prompt Accurate",
+        arch="sdxl",
     ),
     RemoteModel(
         id="stablediffusionapi/juggernaut-xl-v9",
@@ -233,6 +240,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=1024, default_height=1024, default_steps=30,
         size_mb=6900,
         is_featured=True, featured_badge="Cinematic",
+        arch="sdxl",
     ),
 
     # --- High-end, needs more VRAM ---
@@ -244,11 +252,12 @@ FEATURED_MODELS: list[RemoteModel] = [
         author="Black Forest Labs",
         likes=5000, downloads=1500000,
         tags=["flux", "fast", "high-quality"],
-        min_vram_mb=8000, recommended_vram_mb=12000,
+        min_vram_mb=16000, recommended_vram_mb=32000,
         default_width=1024, default_height=1024, default_steps=4,
         size_mb=23000,
         is_featured=True, featured_badge="Fast",
         preview_url="https://huggingface.co/black-forest-labs/FLUX.1-schnell/resolve/main/schnell_grid.jpeg",
+        arch="flux",
     ),
     RemoteModel(
         id="black-forest-labs/FLUX.1-dev",
@@ -258,11 +267,12 @@ FEATURED_MODELS: list[RemoteModel] = [
         author="Black Forest Labs",
         likes=9000, downloads=2000000,
         tags=["flux", "high-quality", "state-of-art"],
-        min_vram_mb=12000, recommended_vram_mb=16000,
+        min_vram_mb=20000, recommended_vram_mb=32000,
         default_width=1024, default_height=1024, default_steps=20,
         size_mb=23000,
         is_featured=True, featured_badge="Best Quality",
         preview_url="https://huggingface.co/black-forest-labs/FLUX.1-dev/resolve/main/dev_grid.jpg",
+        arch="flux",
     ),
     RemoteModel(
         id="stabilityai/stable-diffusion-3.5-large",
@@ -277,6 +287,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=16000,
         is_featured=True, featured_badge="Latest",
         preview_url="https://huggingface.co/stabilityai/stable-diffusion-3.5-large/resolve/main/sd3.5_large_demo.png",
+        arch="sd3",
     ),
     RemoteModel(
         id="stabilityai/stable-diffusion-3.5-medium",
@@ -291,6 +302,21 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=10000,
         is_featured=True, featured_badge="Balanced",
         preview_url="https://huggingface.co/stabilityai/stable-diffusion-3.5-medium/resolve/main/sd3.5_medium_demo.jpg",
+        arch="sd3",
+    ),
+    RemoteModel(
+        id="black-forest-labs/FLUX.2-klein-4B",
+        name="FLUX.2 Klein 4B",
+        description="Compact FLUX model. Fast generation with good quality at a fraction of the size.",
+        source=ModelSource.FEATURED,
+        author="Black Forest Labs",
+        likes=500, downloads=100000,
+        tags=["flux", "fast", "compact"],
+        min_vram_mb=12000, recommended_vram_mb=24000,
+        default_width=512, default_height=512, default_steps=4,
+        size_mb=8000,
+        is_featured=True, featured_badge="Compact",
+        arch="flux",
     ),
 ]
 
@@ -855,11 +881,45 @@ class DownloadManager:
             return True
         return False
 
+    def model_disk_usage(self, model_id: str) -> dict:
+        """Get disk usage for a specific model (flopsy dir + HF cache)."""
+        safe_name = self._safe_name(model_id)
+        flopsy_path = self.models_dir / safe_name
+        hf_cache_path = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{safe_name}"
+
+        def dir_size_mb(path: Path) -> float:
+            if not path.exists():
+                return 0.0
+            total = sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+            return round(total / (1024 * 1024), 1)
+
+        flopsy_mb = dir_size_mb(flopsy_path)
+        hf_cache_mb = dir_size_mb(hf_cache_path)
+
+        return {
+            "model_id": model_id,
+            "flopsy_mb": flopsy_mb,
+            "hf_cache_mb": hf_cache_mb,
+            "total_mb": round(flopsy_mb + hf_cache_mb, 1),
+        }
+
     def delete_model(self, model_id: str) -> bool:
-        """Delete a downloaded model from disk."""
+        """Delete a downloaded model from disk (flopsy dir + HF cache)."""
+        deleted = False
         model_path = self.models_dir / self._safe_name(model_id)
         if model_path.exists():
             shutil.rmtree(model_path)
-            logger.info(f"Deleted model: {model_id}")
+            logger.info(f"Deleted model from flopsy: {model_id}")
+            deleted = True
+
+        # Also clean HF cache
+        safe_name = self._safe_name(model_id)
+        hf_cache_path = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{safe_name}"
+        if hf_cache_path.exists():
+            shutil.rmtree(hf_cache_path)
+            logger.info(f"Deleted HF cache for: {model_id}")
+            deleted = True
+
+        if deleted:
             return True
         return False
