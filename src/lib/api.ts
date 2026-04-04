@@ -27,6 +27,7 @@ export interface ModelInfo {
   name: string;
   description: string;
   category: string;
+  arch: string;
   min_vram_mb: number;
   recommended_vram_mb: number;
   compatibility: "full" | "compatible" | "tight" | "incompatible";
@@ -191,6 +192,9 @@ export const api = {
   // ── Local models ───────────────────────────────────────────
   getLocalModels: () =>
     request<Array<{ id: string; path: string; size_mb: number }>>("/api/models/local"),
+  getModelDiskUsage: (modelId: string) =>
+    request<{ model_id: string; flopsy_mb: number; hf_cache_mb: number; total_mb: number }>(
+      `/api/models/local/usage?model_id=${encodeURIComponent(modelId)}`),
   deleteLocalModel: (modelId: string) =>
     request<{ status: string }>(`/api/models/local?model_id=${encodeURIComponent(modelId)}`, {
       method: "DELETE",

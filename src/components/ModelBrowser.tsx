@@ -58,15 +58,6 @@ function CompatSummary({ level, vram, hardware }: {
   );
 }
 
-function estimateTime(sizeMb: number): string {
-  if (!sizeMb) return "";
-  const minutes = Math.ceil(sizeMb / 600);
-  if (minutes < 1) return "< 1 min";
-  if (minutes < 60) return `~${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  const remaining = minutes % 60;
-  return `~${hours}h ${remaining}m`;
-}
 
 export default function ModelBrowser({
   hardware,
@@ -86,6 +77,10 @@ export default function ModelBrowser({
   const [variants, setVariants] = useState<DownloadVariant[]>([]);
   const [selectedVariant, setSelectedVariant] = useState<string | null>(null);
   const [variantsLoading, setVariantsLoading] = useState(false);
+  const [diskUsage, setDiskUsage] = useState<{ flopsy_mb: number; hf_cache_mb: number; total_mb: number } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [brokenThumbs, setBrokenThumbs] = useState<Set<string>>(new Set());
+  const [heroImgError, setHeroImgError] = useState(false);
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pollTimer = useRef<ReturnType<typeof setInterval>>(undefined);
 
@@ -107,6 +102,17 @@ export default function ModelBrowser({
       })
       .catch(() => setVariants([]))
       .finally(() => setVariantsLoading(false));
+  }, [selectedDetail?.id, selectedDetail?.is_local]);
+
+  // Fetch disk usage when selecting a local model
+  useEffect(() => {
+    if (!selectedDetail || !selectedDetail.is_local) {
+      setDiskUsage(null);
+      return;
+    }
+    api.getModelDiskUsage(selectedDetail.id)
+      .then(setDiskUsage)
+      .catch(() => setDiskUsage(null));
   }, [selectedDetail?.id, selectedDetail?.is_local]);
 
   // Load featured models on mount
@@ -304,16 +310,19 @@ export default function ModelBrowser({
                   className={`mbrowser__model-item ${
                     detail?.id === model.id ? "mbrowser__model-item--active" : ""
                   } ${model.compatibility === "incompatible" ? "mbrowser__model-item--disabled" : ""}`}
-                  onClick={() => setSelectedDetail(model)}
+                  onClick={() => { setSelectedDetail(model); setHeroImgError(false); }}
                 >
                   <div className="mbrowser__model-item-row">
-                    <img
-                      className="mbrowser__model-thumb"
-                      src={`http://127.0.0.1:18423/api/models/preview?model_id=${encodeURIComponent(model.id)}`}
-                      alt=""
-                      loading="lazy"
-                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                    />
+                    {brokenThumbs.has(model.id)
+                      ? <div className="mbrowser__thumb-placeholder" />
+                      : <img
+                          className="mbrowser__model-thumb"
+                          src={`http://127.0.0.1:18423/api/models/preview?model_id=${encodeURIComponent(model.id)}`}
+                          alt=""
+                          loading="lazy"
+                          onError={() => setBrokenThumbs(prev => new Set(prev).add(model.id))}
+                        />
+                    }
                     <div className="mbrowser__model-item-content">
                       <div className="mbrowser__model-item-header">
                         <span className="mbrowser__model-item-name">{model.name}</span>
@@ -376,6 +385,7 @@ export default function ModelBrowser({
                 name: detail.name,
                 description: detail.description,
                 category: detail.tags[0] || "general",
+                arch: detail.arch || "sd",
                 min_vram_mb: detail.min_vram_mb,
                 recommended_vram_mb: detail.recommended_vram_mb,
                 compatibility: detail.compatibility === "unknown" ? "compatible" : detail.compatibility as "full" | "compatible" | "tight" | "incompatible",
@@ -394,14 +404,16 @@ export default function ModelBrowser({
                 )}
 
                 {/* Hero preview image */}
-                <div className="mbrowser__detail-hero">
-                  <img
-                    src={`http://127.0.0.1:18423/api/models/preview?model_id=${encodeURIComponent(detail.id)}`}
-                    alt={`${detail.name} sample output`}
-                    className="mbrowser__detail-hero-img"
-                    onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }}
-                  />
-                </div>
+                {!heroImgError && (
+                  <div className="mbrowser__detail-hero">
+                    <img
+                      src={`http://127.0.0.1:18423/api/models/preview?model_id=${encodeURIComponent(detail.id)}`}
+                      alt={`${detail.name} sample output`}
+                      className="mbrowser__detail-hero-img"
+                      onError={() => setHeroImgError(true)}
+                    />
+                  </div>
+                )}
 
                 {/* Description */}
                 <p className="mbrowser__detail-desc">{detail.description}</p>
@@ -489,14 +501,55 @@ export default function ModelBrowser({
                             ? "Checking download options..."
                             : `Download ${detail.name}`}
                       </button>
-                      {selVariant && (
+                      {selVariant ? (
                         <span className="mbrowser__download-subtitle">
-                          {selVariant.precision.toUpperCase()} · {formatMB(selVariant.total_size_mb)} · {estimateTime(selVariant.total_size_mb)}
+                          {selVariant.precision.toUpperCase()} · {formatMB(selVariant.total_size_mb)}
+                        </span>
+                      ) : !variantsLoading && variants.length === 0 && (
+                        <span className="mbrowser__download-subtitle">
+                          Default variant (FP16 safetensors)
                         </span>
                       )}
                     </>
                   )}
                 </div>
+
+                {/* Storage info + delete (local models only) */}
+                {detail.is_local && diskUsage && (
+                  <div className="mbrowser__storage">
+                    <div className="mbrowser__storage-row">
+                      <span>Disk usage</span>
+                      <span>{formatMB(diskUsage.total_mb)}</span>
+                    </div>
+                    {diskUsage.hf_cache_mb > 0 && (
+                      <div className="mbrowser__storage-detail">
+                        {formatMB(diskUsage.flopsy_mb)} model + {formatMB(diskUsage.hf_cache_mb)} cache
+                      </div>
+                    )}
+                    <button
+                      className="mbrowser__delete-btn"
+                      disabled={deleting}
+                      onClick={async () => {
+                        if (!confirm(`Delete ${detail.name}? This removes all model files and cache.`)) return;
+                        setDeleting(true);
+                        try {
+                          await api.deleteLocalModel(detail.id);
+                          setSelectedDetail(null);
+                          setDiskUsage(null);
+                          // Refresh featured list
+                          const f = await api.getFeaturedModels();
+                          setFeatured(f);
+                        } catch (e) {
+                          console.error("Delete failed:", e);
+                        } finally {
+                          setDeleting(false);
+                        }
+                      }}
+                    >
+                      {deleting ? "Deleting..." : "Delete Model"}
+                    </button>
+                  </div>
+                )}
 
                 {/* Collapsible: Download Options (only if >1 variant) */}
                 {!detail.is_local && !detailDownload && variants.length > 1 && (

@@ -622,8 +622,84 @@ body {
   font-weight: 600;
   color: var(--text-primary, #ccc);
 }
+.mbrowser__storage {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--surface-2, #1e1e1e);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.mbrowser__storage-row {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-secondary, #888);
+}
+.mbrowser__storage-row span:last-child {
+  color: var(--text-primary, #ccc);
+  font-weight: 500;
+}
+.mbrowser__storage-detail {
+  font-size: 11px;
+  color: var(--text-secondary, #666);
+  margin-top: 4px;
+}
+.mbrowser__delete-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #dc2626;
+  border-radius: 6px;
+  background: transparent;
+  color: #dc2626;
+  cursor: pointer;
+  font-size: 13px;
+}
+.mbrowser__delete-btn:hover {
+  background: rgba(220, 38, 38, 0.1);
+}
+.mbrowser__delete-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.gen__copy-btn {
+  padding: 2px 8px;
+  border: 1px solid var(--border, #444);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary, #888);
+  cursor: pointer;
+  font-size: 11px;
+}
+.gen__copy-btn:hover {
+  border-color: var(--text-primary, #ccc);
+  color: var(--text-primary, #ccc);
+}
 
 /* Generation progress */
+
+.gen__loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px;
+}
+.gen__loading-spinner {
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--surface-2, #333);
+  border-top-color: var(--accent, #7c3aed);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.gen__loading-message {
+  font-size: 13px;
+  color: var(--text-secondary, #888);
+}
 
 .gen__progress {
   display: flex;
@@ -1813,6 +1889,14 @@ body {
   height: 64px;
   border-radius: 8px;
   object-fit: cover;
+  flex-shrink: 0;
+  background: var(--surface, #1e1e2e);
+}
+
+.mbrowser__thumb-placeholder {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
   flex-shrink: 0;
   background: var(--surface, #1e1e2e);
 }

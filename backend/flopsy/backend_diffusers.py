@@ -10,15 +10,15 @@ Functions are module-level: load_model(), generate(), unload().
 
 from __future__ import annotations
 
+import gc
 import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-import torch
-
 if TYPE_CHECKING:
+    import torch
     from PIL import Image
 
 from flopsy.engine import BackendMetrics
@@ -139,6 +139,7 @@ def _apply_cuda_optimizations(pipeline) -> None:
     Enables TF32, cuDNN benchmark, channels-last memory format,
     and the best available attention backend (xformers > SDPA > nothing).
     """
+    import torch
     # TF32 for Ampere+ GPUs — huge speedup with negligible precision loss
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
@@ -174,21 +175,22 @@ def _apply_mps_optimizations(pipeline) -> None:
     """
     MPS-specific optimizations.
 
-    Sets SDPA attention via AttnProcessor2_0 on the denoiser.
-    MPS is limited — MLX is the real path for Apple Silicon performance.
+    Do NOT set AttnProcessor2_0 (SDPA) here — it replaces the sliced-attention
+    processor and on <32GB Macs the full attention matrix exceeds Metal buffer
+    limits → hard crash.
+
+    Instead, keep attention slicing but upcast attention to float32.  Without
+    upcasting, float16 attention on MPS produces NaN → black images.  SDPA
+    handles this internally, but SlicedAttnProcessor needs explicit upcasting.
     """
     denoiser = getattr(pipeline, 'unet', None) or getattr(pipeline, 'transformer', None)
-
-    try:
-        from diffusers.models.attention_processor import AttnProcessor2_0
-
-        if denoiser is not None:
-            denoiser.set_attn_processor(AttnProcessor2_0())
-            logger.info("MPS optimization: SDPA attention enabled")
-        else:
-            logger.info("MPS optimization: no denoiser found, skipping attention setup")
-    except Exception:
-        logger.info("MPS optimization: SDPA attention setup failed")
+    if denoiser is not None:
+        for module in denoiser.modules():
+            if hasattr(module, 'upcast_attention'):
+                module.upcast_attention = True
+        logger.info("MPS optimization: attention slicing + fp32 upcast (SDPA skipped)")
+    else:
+        logger.info("MPS optimization: no denoiser found")
 
 
 def _apply_optimal_scheduler(pipeline) -> None:
@@ -221,6 +223,7 @@ def _try_compile(pipeline, device: str) -> None:
     """
     if device != "cuda":
         return
+    import torch
 
     has_unet = hasattr(pipeline, 'unet') and getattr(pipeline, 'unet', None) is not None
     denoiser_attr = 'unet' if has_unet else 'transformer'
@@ -254,6 +257,7 @@ def _warmup(pipeline, device: str, dtype) -> None:
 
     Uses output_type="latent" to skip VAE decode (warms denoiser only).
     """
+    import torch
     try:
         gen_device = "cpu" if device == "mps" else device
         generator = torch.Generator(device=gen_device).manual_seed(0)
@@ -327,9 +331,25 @@ def load_model(
             model_path, **load_kwargs,
         )
 
-    # Apply memory optimizations based on available VRAM
-    if vram_mb < 4000 or device == "cpu":
-        logger.info("Low VRAM detected — enabling sequential CPU offloading")
+    # Apply memory optimizations based on available VRAM/RAM.
+    # vram_mb is live available memory (psutil) on MPS, dedicated VRAM on CUDA.
+    logger.info(f"Memory optimization: {vram_mb} MB available on {device}")
+
+    if device == "mps":
+        # Unified memory — CPU offloading is pointless (same RAM pool).
+        # Always be aggressive: the "available" number includes memory the
+        # model weights are about to consume.
+        pipeline = pipeline.to(device)
+        # VAE tiling is the key to avoiding Metal buffer allocation crashes.
+        # Without it, decoding a 1024x1024 image allocates one massive buffer
+        # that exceeds Metal limits on <32GB machines.  With tiling, the VAE
+        # decodes in small spatial tiles — slower, but never crashes.
+        pipeline.enable_vae_tiling()
+        pipeline.enable_attention_slicing()
+        pipeline.enable_vae_slicing()
+        logger.info("MPS: enabling VAE tiling + attention slicing + VAE slicing")
+    elif vram_mb < 4000 or device == "cpu":
+        logger.info("Low VRAM — enabling sequential CPU offloading")
         pipeline.enable_sequential_cpu_offload()
     else:
         pipeline = pipeline.to(device)
@@ -377,8 +397,9 @@ def load_model(
         _try_compile(pipeline, device)
         _warmup(pipeline, device, dtype)
 
-    # Load TAESD for live preview during generation (SD/SDXL only)
-    _load_taesd(detected_type, dtype, device)
+    # TAESD live preview disabled for now — causes 16 GB Metal allocation crash
+    # on Apple Silicon with <32 GB RAM. Re-enable with memory guard later.
+    # _load_taesd(detected_type, dtype, device)
 
     if on_progress:
         on_progress({"stage": "ready", "message": "Model loaded and ready"})
@@ -408,6 +429,8 @@ def generate(
     Returns (PIL.Image, BackendMetrics) — does NOT encode to base64 or save
     to gallery. That stays in the engine orchestrator.
     """
+    import torch
+
     if state is None or state.pipeline is None:
         raise RuntimeError("No pipeline loaded — call load_model() first")
 
@@ -458,8 +481,11 @@ def generate(
                         with torch.no_grad():
                             decoded = _taesd.decode(latents).sample
                             decoded = (decoded / 2 + 0.5).clamp(0, 1)
-                            from torchvision.transforms.functional import to_pil_image
-                            preview_image = to_pil_image(decoded[0])
+                            # Convert tensor to PIL without torchvision
+                            import numpy as np
+                            from PIL import Image as PILImage
+                            arr = (decoded[0].permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
+                            preview_image = PILImage.fromarray(arr)
                             # Resize to ~256px max dimension
                             max_dim = max(preview_image.size)
                             if max_dim > 256:
@@ -520,6 +546,10 @@ def unload(state: DiffusersState | None) -> None:
     _taesd = None
     _taesd_pipeline_type = None
 
+    # Break reference cycles before clearing device caches
+    gc.collect()
+
+    import torch
     if state.device == "cuda":
         torch.cuda.empty_cache()
     elif state.device == "mps":

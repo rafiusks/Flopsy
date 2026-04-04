@@ -34,8 +34,9 @@ export default function App() {
   const { connected, checking } = useBackendStatus();
   const { hardware, refresh: refreshHw } = useHardware();
   const { models, refresh: refreshModels } = useModels();
-  const { generate, cancel, status, progress, preview, result, error } = useGenerate();
+  const { generate, cancel, status, progress, preview, result, error, loadingMessage } = useGenerate();
   const generating = status === "generating";
+  const modelLoading = status === "loading";
   const [selectedModel, setSelectedModel] = useState<ModelInfo | null>(null);
   const [modelLoaded, setModelLoaded] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(
@@ -226,6 +227,8 @@ export default function App() {
               <GenerateView
                 selectedModel={selectedModel}
                 generating={generating}
+                loading={modelLoading}
+                loadingMessage={loadingMessage}
                 result={result}
                 error={error}
                 progress={progress}

@@ -67,6 +67,7 @@ function remoteToModelInfo(r: RemoteModelInfo): ModelInfo {
     name: r.name,
     description: r.description,
     category: r.tags[0] || "general",
+    arch: r.arch || "sd",
     min_vram_mb: r.min_vram_mb,
     recommended_vram_mb: r.recommended_vram_mb,
     compatibility: r.compatibility === "unknown" ? "compatible" : r.compatibility as ModelInfo["compatibility"],

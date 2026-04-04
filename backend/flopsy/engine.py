@@ -21,6 +21,16 @@ from flopsy.hardware import SystemProfile, Accelerator, detect_hardware
 
 logger = logging.getLogger(__name__)
 
+# Resolution limits per pipeline type.
+# native = what the model was trained on (best quality).
+# max    = hard ceiling — requesting above this is clamped to prevent OOM.
+RESOLUTION_LIMITS = {
+    "sd":   {"native": 512,  "max": 768},
+    "sdxl": {"native": 1024, "max": 1536},
+    "sd3":  {"native": 1024, "max": 1536},
+    "flux": {"native": 1024, "max": 1536},
+}
+
 # MLX backend availability (only on Apple Silicon with mflux installed)
 try:
     from flopsy import backend_mlx
@@ -122,6 +132,11 @@ class InferenceEngine:
             return str(local_path)
         return model_id
 
+    def get_resolution_limits(self, model_id: str) -> dict:
+        """Return {native, max} resolution limits for a model."""
+        ptype = self._detect_pipeline_type(model_id)
+        return RESOLUTION_LIMITS.get(ptype, RESOLUTION_LIMITS["sd"])
+
     def _use_mlx(self, model_id: str) -> bool:
         """Check if MLX backend should handle this model."""
         if self._device != "mps":
@@ -199,7 +214,12 @@ class InferenceEngine:
                 fallback_used = True
 
         if not self._use_mlx(model_id) or fallback_used:
-            # Diffusers path
+            # Diffusers path — model must be downloaded locally
+            if not Path(model_path).exists():
+                raise ValueError(
+                    f"Model {model_id} is not downloaded. "
+                    f"Expected at: {self.models_dir / model_id.replace('/', '--')}"
+                )
             from flopsy import backend_diffusers
 
             pipeline_type = self._detect_pipeline_type(model_id)
@@ -208,12 +228,19 @@ class InferenceEngine:
             if on_progress:
                 on_progress({"stage": "loading", "message": f"Loading {model_id}..."})
 
+            # Use live available memory, not boot-time profile.
+            # On unified memory (MPS), what's "available" changes with
+            # Chrome tabs, other apps, etc.  Same approach as MLX backend's
+            # choose_quantization().
+            import psutil
+            available_mb = psutil.virtual_memory().available // (1024 * 1024)
+
             self._diff_state = backend_diffusers.load_model(
                 model_id=model_id,
                 model_path=model_path,
                 device=self._device,
                 dtype=self._dtype,
-                vram_mb=self.profile.best_vram_mb,
+                vram_mb=available_mb,
                 pipeline_type=pipeline_type,
                 is_single_file=is_single,
             )
@@ -232,6 +259,21 @@ class InferenceEngine:
 
         if self._current_model_id != request.model_id:
             self.load_model(request.model_id)
+
+        # Clamp resolution to safe limits for this model type
+        limits = self.get_resolution_limits(request.model_id)
+        max_px = limits["max"]
+        clamped = False
+        if request.width > max_px:
+            logger.warning(f"Width {request.width} exceeds max {max_px} for model, clamping")
+            request.width = max_px
+            clamped = True
+        if request.height > max_px:
+            logger.warning(f"Height {request.height} exceeds max {max_px} for model, clamping")
+            request.height = max_px
+            clamped = True
+        if clamped:
+            logger.info(f"Clamped resolution to {request.width}x{request.height}")
 
         seed = request.seed if request.seed is not None else (
             torch.randint(0, 2**32 - 1, (1,)).item()

@@ -10,6 +10,8 @@ import { useState, useRef, useCallback } from "react";
 
 type GenerationEvent =
   | { type: "started"; model_id: string; backend_name: string }
+  | { type: "loading"; message: string }
+  | { type: "generating" }
   | { type: "step"; step: number; total_steps: number; preview?: string }
   | { type: "complete"; gallery_id: string; image_url: string; seed_used: number;
       time_seconds: number; iterations_per_second: number; peak_memory_mb: number;
@@ -40,13 +42,19 @@ export interface GenerateResult {
 
 export function useGenerate() {
   const wsRef = useRef<WebSocket | null>(null);
-  const [status, setStatus] = useState<"idle" | "generating" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | "generating" | "error">("idle");
+  const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
   const [progress, setProgress] = useState({ step: 0, total: 0 });
   const [preview, setPreview] = useState<string | null>(null);
   const [result, setResult] = useState<GenerateResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const generate = useCallback((params: GenerateParams) => {
+    // Prevent duplicate connections
+    if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) {
+      return;
+    }
+
     setError(null);
     setResult(null);
     setPreview(null);
@@ -56,6 +64,7 @@ export function useGenerate() {
 
     ws.onopen = () => {
       setStatus("generating");
+      setLoadingMessage(null);
       setProgress({ step: 0, total: params.steps ?? 20 });
       ws.send(JSON.stringify({ type: "generate", ...params }));
     };
@@ -63,7 +72,19 @@ export function useGenerate() {
     ws.onmessage = (event) => {
       const msg: GenerationEvent = JSON.parse(event.data);
       switch (msg.type) {
+        case "loading":
+          setStatus("loading");
+          setLoadingMessage(msg.message);
+          break;
+        case "started":
+          setLoadingMessage(null);
+          break;
+        case "generating":
+          setStatus("generating");
+          setLoadingMessage(null);
+          break;
         case "step":
+          setStatus("generating");
           setProgress({ step: msg.step, total: msg.total_steps });
           if (msg.preview) setPreview(`data:image/jpeg;base64,${msg.preview}`);
           break;
@@ -102,7 +123,8 @@ export function useGenerate() {
     setError(null);
     setPreview(null);
     setProgress({ step: 0, total: 0 });
+    setLoadingMessage(null);
   }, []);
 
-  return { generate, cancel, reset, status, progress, preview, result, error };
+  return { generate, cancel, reset, status, progress, preview, result, error, loadingMessage };
 }

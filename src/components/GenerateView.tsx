@@ -5,13 +5,15 @@
  * This component is now focused: canvas on top, prompt at bottom.
  */
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { ModelInfo } from "../lib/api";
 import { GenerateResult } from "../hooks/useGenerate";
 
 interface Props {
   selectedModel: ModelInfo | null;
   generating: boolean;
+  loading: boolean;
+  loadingMessage: string | null;
   result: GenerateResult | null;
   error: string | null;
   progress: { step: number; total: number };
@@ -20,21 +22,39 @@ interface Props {
   onCancel: () => void;
 }
 
-export default function GenerateView({ selectedModel, generating, result, error, progress, preview, onGenerate, onCancel }: Props) {
+export default function GenerateView({ selectedModel, generating, loading, loadingMessage, result, error, progress, preview, onGenerate, onCancel }: Props) {
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("ugly, deformed, noisy, blurry, low contrast");
   const [showNegative, setShowNegative] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const copyMetadata = useCallback(() => {
+    if (!result) return;
+    const meta = {
+      seed: result.seed_used,
+      model: selectedModel?.id,
+      resolution: `${selectedModel?.default_width ?? "?"}x${selectedModel?.default_height ?? "?"}`,
+      time_seconds: result.time_seconds,
+      iterations_per_second: result.iterations_per_second,
+      peak_memory_mb: result.peak_memory_mb,
+      backend: result.backend_name,
+      gallery_id: result.gallery_id,
+    };
+    navigator.clipboard.writeText(JSON.stringify(meta, null, 2));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, [result, selectedModel]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt.trim() || !selectedModel || generating) return;
+    if (!prompt.trim() || !selectedModel || generating || loading) return;
     onGenerate(prompt, negativePrompt);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      if (prompt.trim() && selectedModel && !generating) {
+      if (prompt.trim() && selectedModel && !generating && !loading) {
         onGenerate(prompt, negativePrompt);
       }
     }
@@ -57,6 +77,13 @@ export default function GenerateView({ selectedModel, generating, result, error,
             <span className="generate-view__rabbit">🐰</span>
             <p>Type a prompt and hit Generate.</p>
             <span className="generate-view__shortcut">⌘ + Enter</span>
+          </div>
+        )}
+
+        {loading && (
+          <div className="gen__loading">
+            <div className="gen__loading-spinner" />
+            <div className="gen__loading-message">{loadingMessage || "Loading model..."}</div>
           </div>
         )}
 
@@ -87,15 +114,13 @@ export default function GenerateView({ selectedModel, generating, result, error,
               alt="Generated image"
               className="generate-view__image"
             />
-            <div className="generate-view__meta">
-              <span>Seed: {result.seed_used}</span>
-              <span>{result.time_seconds}s</span>
-              <span>{result.backend_name}</span>
-            </div>
             <div className="gen__metrics">
+              <span className="gen__metric">Seed: {result.seed_used}</span>
               <span className="gen__metric">{result.time_seconds}s</span>
               <span className="gen__metric">
-                {result.iterations_per_second.toFixed(1)} it/s
+                {result.iterations_per_second > 0.1
+                  ? `${result.iterations_per_second.toFixed(1)} it/s`
+                  : `${(result.time_seconds / (result.iterations_per_second > 0 ? result.time_seconds * result.iterations_per_second : 1)).toFixed(1)}s/it`}
               </span>
               {result.peak_memory_mb > 0 && (
                 <span className="gen__metric">
@@ -107,6 +132,9 @@ export default function GenerateView({ selectedModel, generating, result, error,
                  result.backend_name.includes("cuda") ? "CUDA" :
                  result.backend_name.includes("mps") ? "MPS" : result.backend_name}
               </span>
+              <button className="gen__copy-btn" onClick={copyMetadata} title="Copy metadata">
+                {copied ? "Copied!" : "Copy"}
+              </button>
             </div>
           </div>
         )}
