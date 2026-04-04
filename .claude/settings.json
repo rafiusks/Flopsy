@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "file=\"$CLAUDE_FILE_PATH\"; if [[ \"$file\" == *.py ]]; then cd /Users/rafael/Code/Flopsy/backend && .venv/bin/ruff check --fix \"$file\" 2>/dev/null; .venv/bin/ruff format \"$file\" 2>/dev/null; fi"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "file=\"$CLAUDE_FILE_PATH\"; case \"$file\" in */package-lock.json|*/Cargo.lock|*/.venv/*|*/node_modules/*) echo 'BLOCKED: Do not edit generated/vendor files' >&2; exit 1;; esac"
+          }
+        ]
+      }
+    ]
+  }
+}

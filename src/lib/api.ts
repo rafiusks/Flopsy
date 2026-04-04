@@ -1,0 +1,205 @@
+/**
+ * API client for the Flopsy Python backend.
+ * All communication goes through localhost HTTP.
+ */
+
+const BASE_URL = "http://127.0.0.1:18423";
+
+export interface GPUInfo {
+  name: string;
+  vram_mb: number;
+  accelerator: string;
+  compute_capability: string | null;
+}
+
+export interface HardwareProfile {
+  os: string;
+  arch: string;
+  ram_mb: number;
+  gpus: GPUInfo[];
+  recommended_accelerator: string;
+  has_gpu: boolean;
+  best_vram_mb: number;
+}
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  min_vram_mb: number;
+  recommended_vram_mb: number;
+  compatibility: "full" | "compatible" | "tight" | "incompatible";
+  default_width: number;
+  default_height: number;
+  default_steps: number;
+}
+
+export interface GenerateRequest {
+  model_id: string;
+  prompt: string;
+  negative_prompt?: string;
+  width?: number;
+  height?: number;
+  steps?: number;
+  guidance_scale?: number;
+  seed?: number | null;
+}
+
+export interface GenerateResponse {
+  image_base64: string;
+  seed_used: number;
+  time_seconds: number;
+  model_id: string;
+  gallery_id: string;
+}
+
+export interface GalleryEntry {
+  id: string;
+  prompt: string;
+  negative_prompt: string;
+  model_id: string;
+  width: number;
+  height: number;
+  steps: number;
+  guidance_scale: number;
+  seed: number;
+  time_seconds: number;
+  created_at: string;
+  has_image: boolean;
+}
+
+async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...options?.headers },
+  });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(detail.detail || `Request failed: ${res.status}`);
+  }
+  return res.json();
+}
+
+// ── Model sources ────────────────────────────────────────────────
+
+export interface RemoteModelInfo {
+  id: string;
+  name: string;
+  description: string;
+  source: "featured" | "huggingface" | "civitai" | "local";
+  author: string;
+  likes: number;
+  downloads: number;
+  tags: string[];
+  min_vram_mb: number;
+  recommended_vram_mb: number;
+  default_width: number;
+  default_height: number;
+  default_steps: number;
+  size_mb: number;
+  is_local: boolean;
+  is_featured: boolean;
+  featured_badge: string;
+  preview_url: string;
+  download_url: string;
+  compatibility: "full" | "compatible" | "tight" | "incompatible" | "unknown";
+}
+
+export interface FileProgress {
+  filename: string;
+  size_mb: number;
+  status: "pending" | "downloading" | "completed";
+}
+
+export interface DownloadTask {
+  model_id: string;
+  model_name: string;
+  source: string;
+  status: "queued" | "downloading" | "completed" | "cancelled" | "failed";
+  progress: number;
+  downloaded_mb: number;
+  total_mb: number;
+  speed_mbps: number;
+  error: string;
+  current_file: string;
+  files: FileProgress[];
+}
+
+export interface DownloadVariant {
+  key: string;
+  precision: "fp16" | "fp32";
+  format: "safetensors" | "bin";
+  total_size_mb: number;
+  file_count: number;
+  label: string;
+  is_recommended: boolean;
+  compatibility: "recommended" | "compatible" | "no_space";
+}
+
+export interface DiskUsage {
+  models_count: number;
+  total_mb: number;
+  free_disk_mb: number;
+}
+
+export const api = {
+  health: () => request<{ status: string; version: string }>("/api/health"),
+  getHardware: () => request<HardwareProfile>("/api/hardware"),
+  getModels: () => request<ModelInfo[]>("/api/models"),
+  generate: (req: GenerateRequest) =>
+    request<GenerateResponse>("/api/generate", {
+      method: "POST",
+      body: JSON.stringify(req),
+    }),
+  loadModel: (modelId: string) =>
+    request<{ status: string }>(`/api/model/load?model_id=${encodeURIComponent(modelId)}`, {
+      method: "POST",
+    }),
+  unloadModel: () =>
+    request<{ status: string }>("/api/model/unload", { method: "POST" }),
+
+  // ── Model sources ──────────────────────────────────────────
+  getFeaturedModels: () =>
+    request<RemoteModelInfo[]>("/api/sources/featured"),
+  searchHuggingFace: (query: string, limit = 20) =>
+    request<RemoteModelInfo[]>(`/api/sources/search/hf?q=${encodeURIComponent(query)}&limit=${limit}`),
+  searchCivitai: (query: string, limit = 20) =>
+    request<RemoteModelInfo[]>(`/api/sources/search/civitai?q=${encodeURIComponent(query)}&limit=${limit}`),
+
+  // ── Variants ───────────────────────────────────────────────
+  getVariants: (modelId: string) =>
+    request<DownloadVariant[]>(`/api/sources/variants?model_id=${encodeURIComponent(modelId)}`),
+
+  // ── Downloads ──────────────────────────────────────────────
+  startDownload: (modelId: string, source = "huggingface", modelName = "", downloadUrl = "", variant = "fp16_safetensors") =>
+    request<{ status: string }>(`/api/downloads/start?model_id=${encodeURIComponent(modelId)}&source=${source}&model_name=${encodeURIComponent(modelName)}&download_url=${encodeURIComponent(downloadUrl)}&variant=${variant}`, {
+      method: "POST",
+    }),
+  getDownloads: () =>
+    request<DownloadTask[]>("/api/downloads"),
+  cancelDownload: (modelId: string) =>
+    request<{ status: string }>(`/api/downloads/cancel?model_id=${encodeURIComponent(modelId)}`, {
+      method: "POST",
+    }),
+  getDiskUsage: () =>
+    request<DiskUsage>("/api/downloads/disk"),
+
+  // ── Local models ───────────────────────────────────────────
+  getLocalModels: () =>
+    request<Array<{ id: string; path: string; size_mb: number }>>("/api/models/local"),
+  deleteLocalModel: (modelId: string) =>
+    request<{ status: string }>(`/api/models/local?model_id=${encodeURIComponent(modelId)}`, {
+      method: "DELETE",
+    }),
+
+  // ── Gallery ───────────────────────────────────────────────
+  getGallery: () =>
+    request<GalleryEntry[]>("/api/gallery"),
+  getGalleryImageUrl: (id: string) =>
+    `${BASE_URL}/api/gallery/${encodeURIComponent(id)}/image`,
+  deleteGalleryEntry: (id: string) =>
+    request<{ status: string }>(`/api/gallery/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+};

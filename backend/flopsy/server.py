@@ -1,0 +1,509 @@
+"""
+FastAPI server — the bridge between the Tauri frontend and the inference engine.
+
+Runs as a sidecar process. The frontend talks to it over localhost HTTP.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import uvicorn
+from contextlib import asynccontextmanager
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from flopsy.hardware import detect_hardware, SystemProfile, GPUInfo, Accelerator
+from flopsy.models import get_compatible_models, CompatibilityLevel
+from flopsy.engine import InferenceEngine, GenerationRequest, GenerationResult
+from flopsy.sources import (
+    HuggingFaceSource, CivitaiSource, DownloadManager,
+    FEATURED_MODELS, RemoteModel, ModelSource, DownloadStatus,
+)
+
+logger = logging.getLogger("flopsy")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
+
+# ── Global state ──────────────────────────────────────────────────
+
+engine: InferenceEngine | None = None
+hw_profile: SystemProfile | None = None
+download_mgr: DownloadManager | None = None
+hf_source: HuggingFaceSource | None = None
+civitai_source: CivitaiSource | None = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Startup: detect hardware, initialize engine."""
+    global engine, hw_profile, download_mgr, hf_source, civitai_source
+    logger.info("Flopsy backend starting up...")
+    hw_profile = detect_hardware()
+    engine = InferenceEngine(profile=hw_profile)
+    download_mgr = DownloadManager()
+    hf_source = HuggingFaceSource()
+    civitai_source = CivitaiSource()
+    logger.info(f"Platform: {hw_profile.os}/{hw_profile.arch}")
+    logger.info(f"RAM: {hw_profile.ram_mb} MB")
+    if hw_profile.has_gpu:
+        for gpu in hw_profile.gpus:
+            logger.info(f"GPU: {gpu.name} ({gpu.vram_mb} MB VRAM) [{gpu.accelerator.value}]")
+    else:
+        logger.info("No GPU detected — will use CPU (slower)")
+    logger.info(f"Recommended accelerator: {hw_profile.recommended_accelerator.value}")
+    yield
+    if engine:
+        engine.unload()
+    logger.info("Flopsy backend shut down.")
+
+
+app = FastAPI(title="Flopsy", version="0.1.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Tauri serves from localhost
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ── Pydantic schemas ─────────────────────────────────────────────
+
+class HardwareResponse(BaseModel):
+    os: str
+    arch: str
+    ram_mb: int
+    gpus: list[dict]
+    recommended_accelerator: str
+    has_gpu: bool
+    best_vram_mb: int
+
+
+class ModelInfo(BaseModel):
+    id: str
+    name: str
+    description: str
+    category: str
+    min_vram_mb: int
+    recommended_vram_mb: int
+    compatibility: str
+    default_width: int
+    default_height: int
+    default_steps: int
+
+
+class GenerateRequest(BaseModel):
+    model_id: str
+    prompt: str
+    negative_prompt: str = ""
+    width: int = 512
+    height: int = 512
+    steps: int = 20
+    guidance_scale: float = 7.5
+    seed: int | None = None
+
+
+class GenerateResponse(BaseModel):
+    image_base64: str
+    seed_used: int
+    time_seconds: float
+    model_id: str
+    gallery_id: str
+
+
+# ── Routes ────────────────────────────────────────────────────────
+
+@app.get("/api/health")
+async def health():
+    return {"status": "ok", "version": "0.1.0"}
+
+
+@app.get("/api/hardware", response_model=HardwareResponse)
+async def get_hardware():
+    """Return detected hardware profile — the frontend uses this everywhere."""
+    return HardwareResponse(
+        os=hw_profile.os,
+        arch=hw_profile.arch,
+        ram_mb=hw_profile.ram_mb,
+        gpus=[
+            {
+                "name": gpu.name,
+                "vram_mb": gpu.vram_mb,
+                "accelerator": gpu.accelerator.value,
+                "compute_capability": gpu.compute_capability,
+            }
+            for gpu in hw_profile.gpus
+        ],
+        recommended_accelerator=hw_profile.recommended_accelerator.value,
+        has_gpu=hw_profile.has_gpu,
+        best_vram_mb=hw_profile.best_vram_mb,
+    )
+
+
+@app.get("/api/models", response_model=list[ModelInfo])
+async def list_models():
+    """Return all known models with compatibility info for this hardware."""
+    results = get_compatible_models(hw_profile)
+    return [
+        ModelInfo(
+            id=model.id,
+            name=model.name,
+            description=model.description,
+            category=model.category.value,
+            min_vram_mb=model.min_vram_mb,
+            recommended_vram_mb=model.recommended_vram_mb,
+            compatibility=compat.value,
+            default_width=model.default_width,
+            default_height=model.default_height,
+            default_steps=model.default_steps,
+        )
+        for model, compat in results
+    ]
+
+
+@app.post("/api/generate", response_model=GenerateResponse)
+async def generate(req: GenerateRequest):
+    """Generate an image. This is the main event."""
+    try:
+        result = engine.generate(GenerationRequest(
+            model_id=req.model_id,
+            prompt=req.prompt,
+            negative_prompt=req.negative_prompt,
+            width=req.width,
+            height=req.height,
+            steps=req.steps,
+            guidance_scale=req.guidance_scale,
+            seed=req.seed,
+        ))
+        return GenerateResponse(
+            image_base64=result.image_base64,
+            seed_used=result.seed_used,
+            time_seconds=result.time_seconds,
+            model_id=result.model_id,
+            gallery_id=result.gallery_id,
+        )
+    except Exception as e:
+        logger.error(f"Generation failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/model/load")
+async def load_model(model_id: str):
+    """Pre-load a model so generation is faster."""
+    try:
+        engine.load_model(model_id)
+        return {"status": "loaded", "model_id": model_id}
+    except Exception as e:
+        logger.error(f"Failed to load model: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/model/unload")
+async def unload_model():
+    """Unload current model and free memory."""
+    engine.unload()
+    return {"status": "unloaded"}
+
+
+# ── Model sources routes ─────────────────────────────────────────
+
+class RemoteModelResponse(BaseModel):
+    id: str
+    name: str
+    description: str
+    source: str
+    author: str
+    likes: int
+    downloads: int
+    tags: list[str]
+    min_vram_mb: int
+    recommended_vram_mb: int
+    default_width: int
+    default_height: int
+    default_steps: int
+    size_mb: int
+    is_local: bool
+    is_featured: bool
+    featured_badge: str
+    preview_url: str
+    download_url: str
+    compatibility: str
+
+
+class FileProgressResponse(BaseModel):
+    filename: str
+    size_mb: float
+    status: str
+
+
+class DownloadTaskResponse(BaseModel):
+    model_id: str
+    model_name: str
+    source: str
+    status: str
+    progress: float
+    downloaded_mb: float
+    total_mb: float
+    speed_mbps: float
+    error: str
+    current_file: str
+    files: list[FileProgressResponse]
+
+
+class DiskUsageResponse(BaseModel):
+    models_count: int
+    total_mb: int
+    free_disk_mb: int
+
+
+class VariantResponse(BaseModel):
+    key: str
+    precision: str
+    format: str
+    total_size_mb: int
+    file_count: int
+    label: str
+    is_recommended: bool
+    compatibility: str  # "recommended", "compatible", "no_space"
+
+
+def _model_to_response(m: RemoteModel) -> RemoteModelResponse:
+    """Convert a RemoteModel to API response, adding compatibility + local status."""
+    # Check local status
+    is_local = download_mgr.is_downloaded(m.id)
+
+    # Check compatibility
+    compat = "unknown"
+    if m.min_vram_mb > 0 and hw_profile:
+        avail = hw_profile.best_vram_mb
+        if avail >= m.recommended_vram_mb:
+            compat = "full"
+        elif avail >= m.min_vram_mb:
+            compat = "compatible"
+        elif avail >= m.min_vram_mb * 0.8:
+            compat = "tight"
+        elif avail > 0:
+            compat = "incompatible"
+
+    return RemoteModelResponse(
+        id=m.id,
+        name=m.name,
+        description=m.description,
+        source=m.source.value,
+        author=m.author,
+        likes=m.likes,
+        downloads=m.downloads,
+        tags=m.tags,
+        min_vram_mb=m.min_vram_mb,
+        recommended_vram_mb=m.recommended_vram_mb,
+        default_width=m.default_width,
+        default_height=m.default_height,
+        default_steps=m.default_steps,
+        size_mb=m.size_mb,
+        is_local=is_local,
+        is_featured=m.is_featured,
+        featured_badge=m.featured_badge,
+        preview_url=m.preview_url,
+        download_url=m.download_url,
+        compatibility=compat,
+    )
+
+
+@app.get("/api/sources/featured", response_model=list[RemoteModelResponse])
+async def get_featured_models():
+    """Return curated featured models with compatibility info."""
+    return [_model_to_response(m) for m in FEATURED_MODELS]
+
+
+@app.get("/api/sources/search/hf", response_model=list[RemoteModelResponse])
+async def search_huggingface(q: str, limit: int = 20):
+    """Search HuggingFace Hub for text-to-image models."""
+    import asyncio
+    loop = asyncio.get_running_loop()
+    results = await loop.run_in_executor(None, hf_source.search, q, limit)
+    return [_model_to_response(m) for m in results]
+
+
+@app.get("/api/sources/search/civitai", response_model=list[RemoteModelResponse])
+async def search_civitai(q: str, limit: int = 20):
+    """Search Civitai for image generation models."""
+    results = await civitai_source.search(q, limit=limit)
+    return [_model_to_response(m) for m in results]
+
+
+@app.get("/api/sources/variants", response_model=list[VariantResponse])
+async def get_variants(model_id: str):
+    """List available download variants (precision x format) for a HuggingFace model."""
+    import asyncio
+    loop = asyncio.get_running_loop()
+    variants = await loop.run_in_executor(None, download_mgr.list_variants, model_id)
+
+    avail_vram = hw_profile.best_vram_mb if hw_profile else 0
+    free_disk = download_mgr.disk_usage()["free_disk_mb"]
+
+    results = []
+    for v in variants:
+        size = v["total_size_mb"]
+        # Best variant: fp16 safetensors (smallest, GPU-optimized)
+        is_rec = v["key"] == "fp16_safetensors"
+
+        if size > free_disk:
+            compat = "no_space"
+        elif is_rec:
+            compat = "recommended"
+        else:
+            compat = "compatible"
+
+        results.append(VariantResponse(
+            key=v["key"],
+            precision=v["precision"],
+            format=v["format"],
+            total_size_mb=size,
+            file_count=v["file_count"],
+            label=v["label"],
+            is_recommended=is_rec,
+            compatibility=compat,
+        ))
+
+    return results
+
+
+@app.post("/api/downloads/start")
+async def start_download(
+    model_id: str,
+    source: str = "huggingface",
+    model_name: str = "",
+    download_url: str = "",
+    variant: str = "fp16_safetensors",
+):
+    """Start downloading a model."""
+    import asyncio
+
+    if model_id in download_mgr.active_downloads:
+        existing = download_mgr.active_downloads[model_id]
+        if existing.status == DownloadStatus.DOWNLOADING:
+            raise HTTPException(400, "Download already in progress")
+
+    if source == "civitai" and download_url:
+        asyncio.create_task(
+            download_mgr.download_civitai_model(model_id, download_url, model_name)
+        )
+    else:
+        asyncio.create_task(
+            download_mgr.download_hf_model(model_id, model_name, variant)
+        )
+
+    return {"status": "started", "model_id": model_id}
+
+
+@app.get("/api/downloads", response_model=list[DownloadTaskResponse])
+async def list_downloads():
+    """List all active/recent downloads."""
+    return [
+        DownloadTaskResponse(
+            model_id=t.model_id,
+            model_name=t.model_name,
+            source=t.source.value,
+            status=t.status.value,
+            progress=t.progress,
+            downloaded_mb=round(t.downloaded_mb, 1),
+            total_mb=round(t.total_mb, 1),
+            speed_mbps=round(t.speed_mbps, 2),
+            error=t.error,
+            current_file=t.current_file,
+            files=[
+                FileProgressResponse(
+                    filename=f.filename,
+                    size_mb=f.size_mb,
+                    status=f.status,
+                )
+                for f in t.files
+            ],
+        )
+        for t in download_mgr.active_downloads.values()
+    ]
+
+
+@app.post("/api/downloads/cancel")
+async def cancel_download(model_id: str):
+    """Cancel an in-progress download."""
+    if download_mgr.cancel_download(model_id):
+        return {"status": "cancelled", "model_id": model_id}
+    raise HTTPException(404, "No active download for this model")
+
+
+@app.get("/api/downloads/disk", response_model=DiskUsageResponse)
+async def get_disk_usage():
+    """Get disk usage info for downloaded models."""
+    usage = download_mgr.disk_usage()
+    return DiskUsageResponse(**usage)
+
+
+@app.get("/api/models/local")
+async def list_local_models():
+    """List all locally downloaded models."""
+    return download_mgr.get_local_models()
+
+
+@app.delete("/api/models/local")
+async def delete_local_model(model_id: str):
+    """Delete a downloaded model."""
+    if download_mgr.delete_model(model_id):
+        return {"status": "deleted", "model_id": model_id}
+    raise HTTPException(404, "Model not found locally")
+
+
+# ── Gallery routes ───────────────────────────────────────────────
+
+GALLERY_DIR = Path.home() / ".flopsy" / "gallery"
+
+
+@app.get("/api/gallery")
+async def list_gallery():
+    """List all gallery entries, newest first."""
+    if not GALLERY_DIR.exists():
+        return []
+    entries = []
+    for meta_file in sorted(GALLERY_DIR.glob("*.json"), reverse=True):
+        try:
+            meta = json.loads(meta_file.read_text())
+            meta["has_image"] = (GALLERY_DIR / f"{meta['id']}.png").exists()
+            entries.append(meta)
+        except Exception:
+            continue
+    return entries
+
+
+@app.get("/api/gallery/{gallery_id}/image")
+async def get_gallery_image(gallery_id: str):
+    """Serve a gallery image as PNG."""
+    img_path = GALLERY_DIR / f"{gallery_id}.png"
+    if not img_path.exists():
+        raise HTTPException(404, "Image not found")
+    return FileResponse(img_path, media_type="image/png")
+
+
+@app.delete("/api/gallery/{gallery_id}")
+async def delete_gallery_entry(gallery_id: str):
+    """Delete a gallery entry (image + metadata)."""
+    img_path = GALLERY_DIR / f"{gallery_id}.png"
+    meta_path = GALLERY_DIR / f"{gallery_id}.json"
+    if not img_path.exists() and not meta_path.exists():
+        raise HTTPException(404, "Gallery entry not found")
+    if img_path.exists():
+        img_path.unlink()
+    if meta_path.exists():
+        meta_path.unlink()
+    return {"status": "deleted", "id": gallery_id}
+
+
+def main():
+    """Entry point when run as sidecar or standalone."""
+    uvicorn.run(app, host="127.0.0.1", port=18423, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

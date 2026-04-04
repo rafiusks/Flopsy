@@ -1,0 +1,833 @@
+"""
+Model sources — discover and download models from HuggingFace + Civitai.
+
+Two tiers:
+  1. Featured: hand-curated list of proven, tested models with Flopsy metadata.
+  2. Search:   live queries against HuggingFace Hub and Civitai APIs.
+
+Download manager handles progress tracking, cancellation, and disk management.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import shutil
+import time
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Callable
+
+from huggingface_hub import (
+    HfApi,
+    hf_hub_download,
+)
+from huggingface_hub.utils import RepositoryNotFoundError
+
+logger = logging.getLogger("flopsy.sources")
+
+
+# ── Data types ───────────────────────────────────────────────────
+
+class ModelSource(str, Enum):
+    FEATURED = "featured"
+    HUGGINGFACE = "huggingface"
+    CIVITAI = "civitai"
+    LOCAL = "local"
+
+
+class DownloadStatus(str, Enum):
+    QUEUED = "queued"
+    DOWNLOADING = "downloading"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    FAILED = "failed"
+
+
+class PipelineType(str, Enum):
+    TEXT2IMG = "text2img"
+    IMG2IMG = "img2img"
+    INPAINT = "inpaint"
+    UNKNOWN = "unknown"
+
+
+@dataclass
+class RemoteModel:
+    """A model discovered from any source (HuggingFace, Civitai, or featured list)."""
+    id: str                             # HuggingFace repo ID or Civitai model ID
+    name: str
+    description: str
+    source: ModelSource
+    author: str = ""
+    likes: int = 0
+    downloads: int = 0
+    tags: list[str] = field(default_factory=list)
+    pipeline_type: PipelineType = PipelineType.TEXT2IMG
+    # VRAM estimates (0 = unknown, frontend will show "unknown")
+    min_vram_mb: int = 0
+    recommended_vram_mb: int = 0
+    # Defaults
+    default_width: int = 512
+    default_height: int = 512
+    default_steps: int = 20
+    # Size on disk
+    size_mb: int = 0
+    # Is this already downloaded locally?
+    is_local: bool = False
+    local_path: str | None = None
+    # Featured models get extra metadata
+    is_featured: bool = False
+    featured_badge: str = ""            # e.g. "Staff Pick", "Fast", "Beginner Friendly"
+    # Preview image URL (Civitai provides these, HF sometimes)
+    preview_url: str = ""
+    # For Civitai models, the direct download URL
+    download_url: str = ""
+
+
+@dataclass
+class FileProgress:
+    """Tracks a single file in a download."""
+    filename: str
+    size_mb: float
+    status: str = "pending"  # "pending", "downloading", "completed"
+
+
+@dataclass
+class DownloadTask:
+    """Tracks an in-progress download."""
+    model_id: str
+    model_name: str
+    source: ModelSource
+    status: DownloadStatus = DownloadStatus.QUEUED
+    progress: float = 0.0               # 0.0 - 1.0
+    downloaded_mb: float = 0.0
+    total_mb: float = 0.0
+    speed_mbps: float = 0.0
+    error: str = ""
+    started_at: float = 0.0
+    completed_at: float = 0.0
+    files: list[FileProgress] = field(default_factory=list)
+    current_file: str = ""
+    _cancel: bool = False
+
+
+# ── Featured models registry ─────────────────────────────────────
+# These are hand-tested models with accurate VRAM numbers and defaults.
+
+FEATURED_MODELS: list[RemoteModel] = [
+    # --- Beginner-friendly, low VRAM ---
+    RemoteModel(
+        id="runwayml/stable-diffusion-v1-5",
+        name="Stable Diffusion 1.5",
+        description="The classic. Lightweight, fast, massive ecosystem of fine-tunes and LoRAs. Perfect starting point.",
+        source=ModelSource.FEATURED,
+        author="Runway ML",
+        likes=15000, downloads=5000000,
+        tags=["sd1.5", "general", "lightweight"],
+        min_vram_mb=3500, recommended_vram_mb=4000,
+        default_width=512, default_height=512, default_steps=20,
+        size_mb=4200,
+        is_featured=True, featured_badge="Beginner Friendly",
+    ),
+    RemoteModel(
+        id="Lykon/dreamshaper-8",
+        name="DreamShaper 8",
+        description="Versatile fine-tune of SD 1.5. Excellent photorealism and artistic style in one model.",
+        source=ModelSource.FEATURED,
+        author="Lykon",
+        likes=3200, downloads=800000,
+        tags=["sd1.5", "general", "photorealistic", "artistic"],
+        min_vram_mb=3500, recommended_vram_mb=4000,
+        default_width=512, default_height=512, default_steps=25,
+        size_mb=2100,
+        is_featured=True, featured_badge="Versatile",
+    ),
+    RemoteModel(
+        id="Linaqruf/anything-v3.0",
+        name="Anything V3",
+        description="The go-to anime/illustration model. Beautiful stylized outputs with minimal prompting.",
+        source=ModelSource.FEATURED,
+        author="Linaqruf",
+        likes=2800, downloads=600000,
+        tags=["sd1.5", "anime", "illustration"],
+        min_vram_mb=3500, recommended_vram_mb=4000,
+        default_width=512, default_height=512, default_steps=20,
+        size_mb=4100,
+        is_featured=True, featured_badge="Best Anime",
+    ),
+
+    # --- Mid-range, good quality ---
+    RemoteModel(
+        id="stabilityai/stable-diffusion-xl-base-1.0",
+        name="Stable Diffusion XL",
+        description="High-quality 1024×1024 generation. The versatile workhorse for serious work.",
+        source=ModelSource.FEATURED,
+        author="Stability AI",
+        likes=8000, downloads=3000000,
+        tags=["sdxl", "general", "high-quality"],
+        min_vram_mb=6000, recommended_vram_mb=8000,
+        default_width=1024, default_height=1024, default_steps=25,
+        size_mb=6900,
+        is_featured=True, featured_badge="Staff Pick",
+    ),
+    RemoteModel(
+        id="SG161222/RealVisXL_V4.0",
+        name="RealVisXL V4",
+        description="Photorealistic SDXL fine-tune. Stunning lifelike images with natural lighting.",
+        source=ModelSource.FEATURED,
+        author="SG161222",
+        likes=1800, downloads=400000,
+        tags=["sdxl", "photorealistic", "realistic"],
+        min_vram_mb=6000, recommended_vram_mb=8000,
+        default_width=1024, default_height=1024, default_steps=25,
+        size_mb=6900,
+        is_featured=True, featured_badge="Best Photo",
+    ),
+    RemoteModel(
+        id="Corcelio/mobius",
+        name="Mobius",
+        description="SDXL fine-tune optimized for prompt adherence. Does exactly what you ask.",
+        source=ModelSource.FEATURED,
+        author="Corcelio",
+        likes=1200, downloads=200000,
+        tags=["sdxl", "general", "prompt-adherent"],
+        min_vram_mb=6000, recommended_vram_mb=8000,
+        default_width=1024, default_height=1024, default_steps=30,
+        size_mb=6900,
+        is_featured=True, featured_badge="Prompt Accurate",
+    ),
+    RemoteModel(
+        id="stablediffusionapi/juggernaut-xl-v9",
+        name="Juggernaut XL v9",
+        description="Top-tier SDXL model for photorealism. Cinematic quality with great faces.",
+        source=ModelSource.FEATURED,
+        author="Juggernaut",
+        likes=2500, downloads=500000,
+        tags=["sdxl", "photorealistic", "cinematic"],
+        min_vram_mb=6000, recommended_vram_mb=8000,
+        default_width=1024, default_height=1024, default_steps=30,
+        size_mb=6900,
+        is_featured=True, featured_badge="Cinematic",
+    ),
+
+    # --- High-end, needs more VRAM ---
+    RemoteModel(
+        id="black-forest-labs/FLUX.1-schnell",
+        name="FLUX.1 Schnell",
+        description="Lightning-fast generation in just 4 steps. Best speed/quality ratio available.",
+        source=ModelSource.FEATURED,
+        author="Black Forest Labs",
+        likes=5000, downloads=1500000,
+        tags=["flux", "fast", "high-quality"],
+        min_vram_mb=8000, recommended_vram_mb=12000,
+        default_width=1024, default_height=1024, default_steps=4,
+        size_mb=23000,
+        is_featured=True, featured_badge="Fast",
+    ),
+    RemoteModel(
+        id="black-forest-labs/FLUX.1-dev",
+        name="FLUX.1 Dev",
+        description="The best open-source image model. Exceptional quality, strong prompt following.",
+        source=ModelSource.FEATURED,
+        author="Black Forest Labs",
+        likes=9000, downloads=2000000,
+        tags=["flux", "high-quality", "state-of-art"],
+        min_vram_mb=12000, recommended_vram_mb=16000,
+        default_width=1024, default_height=1024, default_steps=20,
+        size_mb=23000,
+        is_featured=True, featured_badge="Best Quality",
+    ),
+    RemoteModel(
+        id="stabilityai/stable-diffusion-3.5-large",
+        name="Stable Diffusion 3.5 Large",
+        description="Stability's latest architecture. Great text rendering and composition.",
+        source=ModelSource.FEATURED,
+        author="Stability AI",
+        likes=3000, downloads=800000,
+        tags=["sd3", "high-quality", "text-rendering"],
+        min_vram_mb=10000, recommended_vram_mb=16000,
+        default_width=1024, default_height=1024, default_steps=28,
+        size_mb=16000,
+        is_featured=True, featured_badge="Latest",
+    ),
+    RemoteModel(
+        id="stabilityai/stable-diffusion-3.5-medium",
+        name="Stable Diffusion 3.5 Medium",
+        description="SD3 in a smaller package. Good balance of quality and resource usage.",
+        source=ModelSource.FEATURED,
+        author="Stability AI",
+        likes=2000, downloads=500000,
+        tags=["sd3", "balanced"],
+        min_vram_mb=6000, recommended_vram_mb=8000,
+        default_width=1024, default_height=1024, default_steps=28,
+        size_mb=10000,
+        is_featured=True, featured_badge="Balanced",
+    ),
+]
+
+
+# ── HuggingFace source ───────────────────────────────────────────
+
+class HuggingFaceSource:
+    """Search and download models from HuggingFace Hub."""
+
+    def __init__(self):
+        self.api = HfApi()
+
+    def search(self, query: str, limit: int = 20) -> list[RemoteModel]:
+        """Search HuggingFace for diffusion models."""
+        try:
+            models = self.api.list_models(
+                search=query,
+                pipeline_tag="text-to-image",
+                sort="downloads",
+                direction=-1,
+                limit=limit,
+            )
+            results = []
+            for m in models:
+                results.append(RemoteModel(
+                    id=m.id,
+                    name=m.id.split("/")[-1].replace("-", " ").title(),
+                    description=self._get_short_description(m),
+                    source=ModelSource.HUGGINGFACE,
+                    author=m.id.split("/")[0] if "/" in m.id else "",
+                    likes=getattr(m, "likes", 0) or 0,
+                    downloads=getattr(m, "downloads", 0) or 0,
+                    tags=list(getattr(m, "tags", []) or []),
+                    pipeline_type=PipelineType.TEXT2IMG,
+                    size_mb=self._estimate_size(m),
+                ))
+            return results
+        except Exception as e:
+            logger.error(f"HuggingFace search failed: {e}")
+            return []
+
+    def get_model_info(self, model_id: str) -> RemoteModel | None:
+        """Get detailed info for a specific HuggingFace model."""
+        try:
+            info = self.api.model_info(model_id)
+            return RemoteModel(
+                id=info.id,
+                name=info.id.split("/")[-1].replace("-", " ").title(),
+                description=self._get_short_description(info),
+                source=ModelSource.HUGGINGFACE,
+                author=info.id.split("/")[0] if "/" in info.id else "",
+                likes=getattr(info, "likes", 0) or 0,
+                downloads=getattr(info, "downloads", 0) or 0,
+                tags=list(getattr(info, "tags", []) or []),
+                pipeline_type=PipelineType.TEXT2IMG,
+                size_mb=self._estimate_size(info),
+            )
+        except (RepositoryNotFoundError, Exception) as e:
+            logger.error(f"Failed to get model info for {model_id}: {e}")
+            return None
+
+    def _get_short_description(self, model) -> str:
+        """Extract a short description from model card or tags."""
+        # HF model cards can be huge; just grab key tags
+        tags = list(getattr(model, "tags", []) or [])
+        arch_tags = [t for t in tags if t in (
+            "stable-diffusion", "sdxl", "flux", "sd3",
+            "stable-diffusion-xl", "lora", "controlnet",
+        )]
+        if arch_tags:
+            return f"Architecture: {', '.join(arch_tags)}"
+        return "Text-to-image diffusion model"
+
+    def _estimate_size(self, model) -> int:
+        """Rough size estimate from sibling files. Returns MB."""
+        siblings = getattr(model, "siblings", None)
+        if not siblings:
+            return 0
+        total = sum(getattr(s, "size", 0) or 0 for s in siblings)
+        return int(total / (1024 * 1024))
+
+
+# ── Civitai source ───────────────────────────────────────────────
+
+class CivitaiSource:
+    """Search and download models from Civitai."""
+
+    BASE_URL = "https://civitai.com/api/v1"
+
+    async def search(self, query: str, limit: int = 20) -> list[RemoteModel]:
+        """Search Civitai for image generation models."""
+        import aiohttp
+
+        try:
+            params = {
+                "query": query,
+                "limit": limit,
+                "types": "Checkpoint",
+                "sort": "Most Downloaded",
+            }
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    f"{self.BASE_URL}/models", params=params
+                ) as resp:
+                    if resp.status != 200:
+                        logger.error(f"Civitai API returned {resp.status}")
+                        return []
+                    data = await resp.json()
+
+            results = []
+            for item in data.get("items", []):
+                # Get the latest version
+                versions = item.get("modelVersions", [])
+                if not versions:
+                    continue
+                latest = versions[0]
+                files = latest.get("files", [])
+                primary_file = next(
+                    (f for f in files if f.get("primary")),
+                    files[0] if files else None,
+                )
+
+                # Get preview image
+                images = latest.get("images", [])
+                preview = images[0].get("url", "") if images else ""
+
+                results.append(RemoteModel(
+                    id=f"civitai:{item['id']}",
+                    name=item.get("name", "Unknown"),
+                    description=self._clean_description(
+                        item.get("description", "")
+                    ),
+                    source=ModelSource.CIVITAI,
+                    author=item.get("creator", {}).get("username", ""),
+                    likes=item.get("stats", {}).get("favoriteCount", 0),
+                    downloads=item.get("stats", {}).get("downloadCount", 0),
+                    tags=item.get("tags", []),
+                    pipeline_type=PipelineType.TEXT2IMG,
+                    size_mb=int(
+                        primary_file.get("sizeKB", 0) / 1024
+                    ) if primary_file else 0,
+                    preview_url=preview,
+                    download_url=(
+                        primary_file.get("downloadUrl", "")
+                        if primary_file else ""
+                    ),
+                ))
+            return results
+        except Exception as e:
+            logger.error(f"Civitai search failed: {e}")
+            return []
+
+    def _clean_description(self, html: str) -> str:
+        """Strip HTML tags from Civitai descriptions."""
+        import re
+        clean = re.sub(r"<[^>]+>", "", html)
+        clean = clean.strip()
+        if len(clean) > 200:
+            clean = clean[:197] + "..."
+        return clean
+
+
+# ── Download manager ─────────────────────────────────────────────
+
+class DownloadManager:
+    """Manages model downloads with progress tracking and cancellation."""
+
+    def __init__(self, models_dir: str | Path | None = None):
+        if models_dir is None:
+            # Default: ~/.flopsy/models
+            models_dir = Path.home() / ".flopsy" / "models"
+        self.models_dir = Path(models_dir)
+        self.models_dir.mkdir(parents=True, exist_ok=True)
+        self.active_downloads: dict[str, DownloadTask] = {}
+        self._hf = HuggingFaceSource()
+        self._civitai = CivitaiSource()
+        self._progress_callbacks: list[Callable] = []
+
+    @staticmethod
+    def _safe_name(model_id: str) -> str:
+        """Convert model ID to a safe directory name."""
+        return model_id.replace("/", "--").replace(":", "--")
+
+    def on_progress(self, callback: Callable[[DownloadTask], None]):
+        """Register a progress callback."""
+        self._progress_callbacks.append(callback)
+
+    def _notify(self, task: DownloadTask):
+        for cb in self._progress_callbacks:
+            try:
+                cb(task)
+            except Exception:
+                pass
+
+    def get_local_models(self) -> list[dict]:
+        """List all downloaded models."""
+        models = []
+        if not self.models_dir.exists():
+            return models
+
+        for entry in self.models_dir.iterdir():
+            if entry.is_dir():
+                # Check if it looks like a HF model (has model_index.json or config.json)
+                is_model = (
+                    (entry / "model_index.json").exists()
+                    or (entry / "config.json").exists()
+                    or any(entry.glob("*.safetensors"))
+                )
+                if is_model:
+                    size = sum(
+                        f.stat().st_size for f in entry.rglob("*") if f.is_file()
+                    )
+                    models.append({
+                        "id": entry.name,
+                        "path": str(entry),
+                        "size_mb": int(size / (1024 * 1024)),
+                    })
+        return models
+
+    def is_downloaded(self, model_id: str) -> bool:
+        """Check if a model is fully downloaded locally (has actual model files)."""
+        model_path = self.models_dir / self._safe_name(model_id)
+        if not model_path.exists():
+            return False
+        # Must have actual model files, not just cache/metadata
+        has_pipeline = (model_path / "model_index.json").exists()
+        has_safetensors = any(model_path.glob("*.safetensors"))
+        has_nested_model = any(model_path.glob("*/*.safetensors")) or any(model_path.glob("*/*.bin"))
+        return has_pipeline or has_safetensors or has_nested_model
+
+    def get_model_path(self, model_id: str) -> Path | None:
+        """Get the local path for a downloaded model."""
+        model_path = self.models_dir / self._safe_name(model_id)
+        if model_path.exists():
+            return model_path
+        return None
+
+    def disk_usage(self) -> dict:
+        """Get total disk usage of downloaded models."""
+        total = 0
+        count = 0
+        for entry in self.models_dir.iterdir():
+            if entry.is_dir():
+                size = sum(
+                    f.stat().st_size for f in entry.rglob("*") if f.is_file()
+                )
+                total += size
+                count += 1
+        free = shutil.disk_usage(self.models_dir).free
+        return {
+            "models_count": count,
+            "total_mb": int(total / (1024 * 1024)),
+            "free_disk_mb": int(free / (1024 * 1024)),
+        }
+
+    def _classify_weight_file(self, filename: str) -> tuple[str, str] | None:
+        """Classify a weight file into (precision, format). Returns None if not a weight file."""
+        if "non_ema" in filename or "openvino" in filename:
+            return None
+        if filename.endswith(".fp16.safetensors"):
+            return ("fp16", "safetensors")
+        if filename.endswith(".safetensors"):
+            return ("fp32", "safetensors")
+        if filename.endswith(".fp16.bin"):
+            return ("fp16", "bin")
+        if filename.endswith(".bin"):
+            return ("fp32", "bin")
+        return None
+
+    def _get_repo_file_index(self, model_id: str) -> tuple[list[dict], dict[str, list[dict]]]:
+        """Fetch and classify repo files into config files and weight files grouped by dir.
+
+        Returns: (config_files, weight_files_by_dir)
+        """
+        ignore_exts = {".md", ".png", ".jpg", ".jpeg", ".gif", ".ckpt", ".yaml"}
+        ignore_names = {".gitattributes", "README.md"}
+
+        info = self._hf.api.model_info(model_id, files_metadata=True)
+
+        config_files: list[dict] = []
+        weights_by_dir: dict[str, list[dict]] = {}
+
+        for sibling in getattr(info, "siblings", []):
+            name = sibling.rfilename
+            if name in ignore_names:
+                continue
+            if any(name.endswith(ext) for ext in ignore_exts):
+                continue
+            size = getattr(sibling, "size", 0) or 0
+
+            # Skip root-level single-file checkpoints
+            if "/" not in name and (name.endswith(".safetensors") or name.endswith(".bin")):
+                continue
+            # Skip non-ema and openvino variants
+            if "non_ema" in name or "openvino" in name:
+                continue
+
+            # Classify weight files
+            variant = self._classify_weight_file(name)
+            if variant is None:
+                # Not a weight file — treat as config/metadata (json, txt, etc.)
+                config_files.append({"filename": name, "size": size})
+                continue
+
+            dir_name = name.rsplit("/", 1)[0] if "/" in name else ""
+            precision, fmt = variant
+            weights_by_dir.setdefault(dir_name, []).append({
+                "filename": name,
+                "size": size,
+                "precision": precision,
+                "format": fmt,
+            })
+
+        return config_files, weights_by_dir
+
+    def list_variants(self, model_id: str) -> list[dict]:
+        """List available download variants with total sizes.
+
+        Groups weight files by (precision, format), only returns variants
+        where every component directory has a matching file.
+        """
+        config_files, weights_by_dir = self._get_repo_file_index(model_id)
+        if not weights_by_dir:
+            return []
+
+        config_size = sum(f["size"] for f in config_files)
+
+        # Prefer safetensors; only include bin if safetensors isn't available
+        possible = [
+            ("fp16", "safetensors"),
+            ("fp32", "safetensors"),
+        ]
+
+        # Check if any safetensors variants are complete
+        has_safetensors = False
+        for precision, fmt in possible:
+            complete = all(
+                any(f["precision"] == precision and f["format"] == fmt for f in files)
+                for files in weights_by_dir.values()
+            )
+            if complete:
+                has_safetensors = True
+                break
+
+        if not has_safetensors:
+            possible.extend([
+                ("fp16", "bin"),
+                ("fp32", "bin"),
+            ])
+
+        variants = []
+        for precision, fmt in possible:
+            total_size = config_size
+            file_count = len(config_files)
+            complete = True
+
+            for _dir, files in weights_by_dir.items():
+                matching = [f for f in files if f["precision"] == precision and f["format"] == fmt]
+                if not matching:
+                    complete = False
+                    break
+                total_size += matching[0]["size"]
+                file_count += 1
+
+            if complete:
+                if precision == "fp16":
+                    label = "Half precision — smaller, faster, recommended for GPU"
+                else:
+                    label = "Full precision — larger, only needed for training"
+
+                variants.append({
+                    "key": f"{precision}_{fmt}",
+                    "precision": precision,
+                    "format": fmt,
+                    "total_size_mb": int(total_size / (1024 * 1024)),
+                    "file_count": file_count,
+                    "label": label,
+                })
+
+        return variants
+
+    def _list_repo_files(self, model_id: str, variant: str = "fp16_safetensors") -> list[dict]:
+        """Get file list for a specific variant (precision_format key)."""
+        config_files, weights_by_dir = self._get_repo_file_index(model_id)
+
+        parts = variant.split("_", 1)
+        target_precision = parts[0]
+        target_format = parts[1] if len(parts) > 1 else "safetensors"
+
+        selected = list(config_files)
+        for _dir, files in weights_by_dir.items():
+            # Try exact match first
+            matching = [f for f in files if f["precision"] == target_precision and f["format"] == target_format]
+            if not matching:
+                # Fallback: same format any precision, or same precision any format
+                matching = [f for f in files if f["format"] == target_format]
+            if not matching:
+                matching = [f for f in files if f["precision"] == target_precision]
+            if not matching:
+                matching = files  # last resort: pick anything
+            selected.append({"filename": matching[0]["filename"], "size": matching[0]["size"]})
+
+        return selected
+
+    async def download_hf_model(self, model_id: str, model_name: str = "",
+                               variant: str = "fp16_safetensors") -> DownloadTask:
+        """Download a HuggingFace model file-by-file with progress tracking."""
+        task = DownloadTask(
+            model_id=model_id,
+            model_name=model_name or model_id,
+            source=ModelSource.HUGGINGFACE,
+            status=DownloadStatus.DOWNLOADING,
+            started_at=time.time(),
+        )
+        self.active_downloads[model_id] = task
+        self._notify(task)
+
+        dest = self.models_dir / self._safe_name(model_id)
+        loop = asyncio.get_running_loop()
+
+        try:
+            # Get file list for selected variant (blocking call)
+            repo_files = await loop.run_in_executor(
+                None, self._list_repo_files, model_id, variant,
+            )
+
+            total_bytes = sum(f["size"] for f in repo_files)
+            task.total_mb = total_bytes / (1024 * 1024)
+            task.files = [
+                FileProgress(
+                    filename=f["filename"],
+                    size_mb=round(f["size"] / (1024 * 1024), 1),
+                )
+                for f in repo_files
+            ]
+            downloaded_bytes = 0
+
+            # Download each file individually for progress tracking
+            for i, file_info in enumerate(repo_files):
+                if task._cancel:
+                    task.status = DownloadStatus.CANCELLED
+                    self._notify(task)
+                    return task
+
+                filename = file_info["filename"]
+                file_size = file_info["size"]
+                task.current_file = filename
+                task.files[i].status = "downloading"
+                self._notify(task)
+
+                await loop.run_in_executor(
+                    None,
+                    lambda fn=filename: hf_hub_download(
+                        repo_id=model_id,
+                        filename=fn,
+                        local_dir=str(dest),
+                    ),
+                )
+
+                task.files[i].status = "completed"
+                downloaded_bytes += file_size
+                task.downloaded_mb = downloaded_bytes / (1024 * 1024)
+                if total_bytes > 0:
+                    task.progress = downloaded_bytes / total_bytes
+                elapsed = time.time() - task.started_at
+                if elapsed > 0:
+                    task.speed_mbps = task.downloaded_mb / elapsed
+                self._notify(task)
+
+            task.status = DownloadStatus.COMPLETED
+            task.progress = 1.0
+            task.completed_at = time.time()
+        except Exception as e:
+            task.status = DownloadStatus.FAILED
+            task.error = str(e)
+            logger.error(f"Download failed for {model_id}: {e}")
+            # Clean up partial download
+            if dest.exists() and not self.is_downloaded(model_id):
+                shutil.rmtree(dest, ignore_errors=True)
+                logger.info(f"Cleaned up partial download: {dest}")
+        finally:
+            self._notify(task)
+
+        return task
+
+    async def download_civitai_model(
+        self, model_id: str, download_url: str, model_name: str = ""
+    ) -> DownloadTask:
+        """Download a Civitai model from its direct URL."""
+        import aiohttp
+
+        task = DownloadTask(
+            model_id=model_id,
+            model_name=model_name or model_id,
+            source=ModelSource.CIVITAI,
+            status=DownloadStatus.DOWNLOADING,
+            started_at=time.time(),
+        )
+        self.active_downloads[model_id] = task
+        self._notify(task)
+
+        dest = self.models_dir / self._safe_name(model_id)
+        dest.mkdir(parents=True, exist_ok=True)
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(download_url) as resp:
+                    if resp.status != 200:
+                        raise Exception(f"Civitai returned HTTP {resp.status}")
+
+                    total = int(resp.headers.get("content-length", 0))
+                    task.total_mb = total / (1024 * 1024)
+
+                    # Determine filename
+                    filename = "model.safetensors"
+                    cd = resp.headers.get("content-disposition", "")
+                    if "filename=" in cd:
+                        filename = cd.split("filename=")[-1].strip('"')
+
+                    filepath = dest / filename
+                    downloaded = 0
+                    start_time = time.time()
+
+                    with open(filepath, "wb") as f:
+                        async for chunk in resp.content.iter_chunked(1024 * 1024):
+                            if task._cancel:
+                                task.status = DownloadStatus.CANCELLED
+                                self._notify(task)
+                                return task
+                            f.write(chunk)
+                            downloaded += len(chunk)
+                            task.downloaded_mb = downloaded / (1024 * 1024)
+                            if total > 0:
+                                task.progress = downloaded / total
+                            elapsed = time.time() - start_time
+                            if elapsed > 0:
+                                task.speed_mbps = (downloaded / (1024 * 1024)) / elapsed
+                            self._notify(task)
+
+            task.status = DownloadStatus.COMPLETED
+            task.progress = 1.0
+            task.completed_at = time.time()
+        except Exception as e:
+            task.status = DownloadStatus.FAILED
+            task.error = str(e)
+            logger.error(f"Civitai download failed for {model_id}: {e}")
+        finally:
+            self._notify(task)
+
+        return task
+
+    def cancel_download(self, model_id: str) -> bool:
+        """Cancel an in-progress download."""
+        task = self.active_downloads.get(model_id)
+        if task and task.status == DownloadStatus.DOWNLOADING:
+            task._cancel = True
+            return True
+        return False
+
+    def delete_model(self, model_id: str) -> bool:
+        """Delete a downloaded model from disk."""
+        model_path = self.models_dir / self._safe_name(model_id)
+        if model_path.exists():
+            shutil.rmtree(model_path)
+            logger.info(f"Deleted model: {model_id}")
+            return True
+        return False

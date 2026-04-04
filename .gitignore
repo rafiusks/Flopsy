@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+backend/.venv/
+
+# Build outputs
+dist/
+src-tauri/target/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Model cache (can be huge)
+models/
+.cache/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
