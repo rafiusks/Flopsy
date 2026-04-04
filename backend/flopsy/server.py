@@ -102,6 +102,9 @@ class GenerateResponse(BaseModel):
     seed_used: int
     time_seconds: float
     model_id: str
+    iterations_per_second: float = 0.0
+    peak_memory_mb: int = 0
+    backend_name: str = ""
 
 
 # ── Routes ────────────────────────────────────────────────────────
@@ -163,6 +166,9 @@ async def generate(req: GenerateRequest):
                 seed_used=result.seed_used,
                 time_seconds=result.time_seconds,
                 model_id=result.model_id,
+                iterations_per_second=result.iterations_per_second,
+                peak_memory_mb=result.peak_memory_mb,
+                backend_name=result.backend_name,
             )
         except Exception as e:
             logger.error(f"Generation failed: {e}", exc_info=True)
