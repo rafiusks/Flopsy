@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { BASE_URL, WS_BASE_URL } from "../lib/api";
 
-const WS_URL = "ws://localhost:18423/ws/queue";
+const WS_URL = `${WS_BASE_URL}/ws/queue`;
 
 export interface QueueJob {
   id: string;
@@ -28,6 +29,7 @@ interface QueueEvent {
 export function useJobQueue() {
   const [jobs, setJobs] = useState<QueueJob[]>([]);
   const [connected, setConnected] = useState(false);
+  const [lastCompletedJob, setLastCompletedJob] = useState<QueueJob | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mountedRef = useRef(true);
@@ -72,6 +74,11 @@ export function useJobQueue() {
           const next = [...prev];
           next[idx] = updatedJob;
 
+          // Persist completed generate jobs for canvas display
+          if (updatedJob.status === "completed") {
+            setLastCompletedJob(updatedJob);
+          }
+
           // Remove terminal jobs after display period
           if (["completed", "failed", "cancelled"].includes(updatedJob.status)) {
             setTimeout(() => {
@@ -98,7 +105,7 @@ export function useJobQueue() {
       params: Record<string, unknown>,
       priority: number = 10,
     ): Promise<{ job_id: string; position: number }> => {
-      const res = await fetch("http://localhost:18423/api/queue/submit", {
+      const res = await fetch(`${BASE_URL}/api/queue/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type, params, priority }),
@@ -124,11 +131,6 @@ export function useJobQueue() {
   const runningJob = jobs.find((j) => j.status === "running") ?? null;
   const queuedCount = jobs.filter((j) => j.status === "queued").length;
 
-  // Track last completed job for gallery refresh triggers
-  const lastCompleted = jobs.find(
-    (j) => j.status === "completed",
-  ) ?? null;
-
   return {
     jobs,
     activeJobs,
@@ -137,6 +139,6 @@ export function useJobQueue() {
     connected,
     submitJob,
     cancelJob,
-    lastCompleted,
+    lastCompleted: lastCompletedJob,
   };
 }

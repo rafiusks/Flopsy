@@ -6,37 +6,11 @@
  */
 
 import { HardwareProfile } from "../lib/api";
+import { formatMB, acceleratorLabel, acceleratorColor } from "../lib/formatting";
 
 interface Props {
   hardware: HardwareProfile | null;
   backendConnected: boolean;
-}
-
-function formatMB(mb: number): string {
-  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-  return `${mb} MB`;
-}
-
-function acceleratorLabel(acc: string): string {
-  const labels: Record<string, string> = {
-    cuda: "NVIDIA CUDA",
-    mps: "Apple Metal",
-    rocm: "AMD ROCm",
-    directml: "DirectML",
-    cpu: "CPU Only",
-  };
-  return labels[acc] || acc;
-}
-
-function acceleratorColor(acc: string): string {
-  const colors: Record<string, string> = {
-    cuda: "#76b900",
-    mps: "#a855f7",
-    rocm: "#ed1c24",
-    directml: "#0078d4",
-    cpu: "#6b7280",
-  };
-  return colors[acc] || "#6b7280";
 }
 
 export default function HardwareFooter({ hardware, backendConnected }: Props) {
@@ -75,36 +49,10 @@ export default function HardwareFooter({ hardware, backendConnected }: Props) {
 
       <div className="hw-footer__separator" />
 
-      {/* GPU */}
-      <div className="hw-footer__item">
+      {/* GPU — simple name */}
+      <div className="hw-footer__item" title={`${formatMB(gpu?.vram_mb ?? 0)} memory | ${acceleratorLabel(acc)}`}>
         <span className="hw-footer__dot" style={{ backgroundColor: acceleratorColor(acc) }} />
-        <span>{gpu ? gpu.name : "No GPU"}</span>
-      </div>
-
-      <div className="hw-footer__separator" />
-
-      {/* VRAM */}
-      {gpu && (
-        <>
-          <div className="hw-footer__item">
-            <span className="hw-footer__label">VRAM</span>
-            <span>{formatMB(gpu.vram_mb)}</span>
-          </div>
-          <div className="hw-footer__separator" />
-        </>
-      )}
-
-      {/* RAM */}
-      <div className="hw-footer__item">
-        <span className="hw-footer__label">RAM</span>
-        <span>{formatMB(hardware.ram_mb)}</span>
-      </div>
-
-      <div className="hw-footer__separator" />
-
-      {/* Accelerator */}
-      <div className="hw-footer__item">
-        <span>{acceleratorLabel(acc)}</span>
+        <span>{gpu ? gpu.name : "CPU only"}</span>
       </div>
     </footer>
   );

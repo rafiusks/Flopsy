@@ -468,6 +468,10 @@ class InferenceEngine:
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
         image_b64 = base64.b64encode(buffer.getvalue()).decode("utf-8")
+        del buffer, image
+
+        import gc
+        gc.collect()
 
         return GenerationResult(
             image_base64=image_b64,

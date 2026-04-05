@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect, useCallback } from "react";
-import { api, HardwareProfile, ModelInfo, GenerateRequest, GenerateResponse, RemoteModelInfo } from "../lib/api";
+import { api, HardwareProfile, ModelInfo, RemoteModelInfo } from "../lib/api";
 
 export function useBackendStatus() {
   const [connected, setConnected] = useState(false);
@@ -102,35 +102,3 @@ export function useModels() {
   return { models, loading, error, refresh };
 }
 
-/**
- * @deprecated Use useGenerate from hooks/useGenerate.ts instead.
- * This REST-based hook doesn't support progress or cancel.
- * Kept for backward compatibility with POST /api/generate.
- */
-export function useGenerate() {
-  const [generating, setGenerating] = useState(false);
-  const [result, setResult] = useState<GenerateResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const generate = useCallback(async (req: GenerateRequest) => {
-    setGenerating(true);
-    setError(null);
-    try {
-      const res = await api.generate(req);
-      setResult(res);
-      return res;
-    } catch (e: any) {
-      setError(e.message);
-      return null;
-    } finally {
-      setGenerating(false);
-    }
-  }, []);
-
-  const reset = useCallback(() => {
-    setResult(null);
-    setError(null);
-  }, []);
-
-  return { generating, result, error, generate, reset };
-}

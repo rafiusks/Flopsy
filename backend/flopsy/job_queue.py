@@ -417,6 +417,9 @@ class QueueManager:
             lambda: self.engine.generate(req, step_callback=step_callback),
         )
 
+        # Clear preview to free memory — final result uses gallery image URL
+        job.preview_b64 = None
+
         job.result = {
             "gallery_id": result.gallery_id,
             "image_url": f"/api/gallery/{result.gallery_id}/image",

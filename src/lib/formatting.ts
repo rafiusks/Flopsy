@@ -1,0 +1,29 @@
+/** Shared formatting utilities for hardware and model display. */
+
+export function formatMB(mb: number): string {
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  if (mb > 0) return `${mb} MB`;
+  return "—";
+}
+
+export function acceleratorLabel(acc: string): string {
+  const labels: Record<string, string> = {
+    cuda: "NVIDIA CUDA",
+    mps: "Apple Metal",
+    rocm: "AMD ROCm",
+    directml: "DirectML",
+    cpu: "CPU Only",
+  };
+  return labels[acc] || acc;
+}
+
+export function acceleratorColor(acc: string): string {
+  const colors: Record<string, string> = {
+    cuda: "#76b900",
+    mps: "#a855f7",
+    rocm: "#ed1c24",
+    directml: "#0078d4",
+    cpu: "#6b7280",
+  };
+  return colors[acc] || "#6b7280";
+}

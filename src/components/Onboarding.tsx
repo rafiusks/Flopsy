@@ -12,6 +12,7 @@
 
 import { useState } from "react";
 import { HardwareProfile, ModelInfo } from "../lib/api";
+import { formatMB } from "../lib/formatting";
 
 interface Props {
   hardware: HardwareProfile | null;
@@ -22,22 +23,6 @@ interface Props {
 
 type Step = "welcome" | "hardware" | "first-model";
 
-function formatMB(mb: number): string {
-  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-  return `${mb} MB`;
-}
-
-function acceleratorLabel(acc: string): string {
-  const labels: Record<string, string> = {
-    cuda: "NVIDIA CUDA",
-    mps: "Apple Metal",
-    rocm: "AMD ROCm",
-    directml: "DirectML",
-    cpu: "CPU",
-  };
-  return labels[acc] || acc;
-}
-
 function acceleratorEmoji(acc: string): string {
   const emojis: Record<string, string> = {
     cuda: "🟢",
@@ -47,6 +32,24 @@ function acceleratorEmoji(acc: string): string {
     cpu: "⚪",
   };
   return emojis[acc] || "⚪";
+}
+
+function hardwareVerdict(hw: HardwareProfile): { emoji: string; text: string } {
+  const vram = hw.best_vram_mb;
+  if (vram >= 12_000) return { emoji: "🟢", text: "Your hardware is great for image generation!" };
+  if (vram >= 6_000) return { emoji: "🟡", text: "Your hardware can run most models well." };
+  if (vram > 0) return { emoji: "🟠", text: "Your hardware can run smaller models." };
+  return { emoji: "🔴", text: "No GPU detected — generation will be slow." };
+}
+
+function StepDots({ current, total }: { current: number; total: number }) {
+  return (
+    <div className="onboarding__dots">
+      {Array.from({ length: total }, (_, i) => (
+        <span key={i} className={`onboarding__dot ${i + 1 === current ? "onboarding__dot--active" : ""}`} />
+      ))}
+    </div>
+  );
 }
 
 export default function Onboarding({ hardware, models, onComplete, onDownloadModel }: Props) {
@@ -73,7 +76,7 @@ export default function Onboarding({ hardware, models, onComplete, onDownloadMod
             >
               Get Started →
             </button>
-            <p className="onboarding__version">Version 0.1.0</p>
+            <StepDots current={1} total={3} />
           </div>
         )}
 
@@ -82,46 +85,46 @@ export default function Onboarding({ hardware, models, onComplete, onDownloadMod
           <div className="onboarding__step">
             <span className="onboarding__mascot">🐰</span>
             <h1 className="onboarding__title">Your hardware</h1>
-            <p className="onboarding__subtitle">
-              Here's what Flopsy detected. This determines which models you can run.
-            </p>
 
             {hardware ? (
-              <div className="onboarding__hw-card">
-                {hardware.gpus.length > 0 ? (
-                  <div className="onboarding__hw-row onboarding__hw-row--highlight">
-                    <span className="onboarding__hw-label">
-                      {acceleratorEmoji(hardware.recommended_accelerator)} GPU
-                    </span>
-                    <span className="onboarding__hw-value">{hardware.gpus[0].name}</span>
+              <>
+                <p className="onboarding__verdict">
+                  {hardwareVerdict(hardware).emoji} {hardwareVerdict(hardware).text}
+                </p>
+
+                <details className="onboarding__hw-details">
+                  <summary className="onboarding__hw-summary">Details</summary>
+                  <div className="onboarding__hw-card">
+                    {hardware.gpus.length > 0 ? (
+                      <div className="onboarding__hw-row onboarding__hw-row--highlight">
+                        <span className="onboarding__hw-label">
+                          {acceleratorEmoji(hardware.recommended_accelerator)} GPU
+                        </span>
+                        <span className="onboarding__hw-value">{hardware.gpus[0].name}</span>
+                      </div>
+                    ) : (
+                      <div className="onboarding__hw-row">
+                        <span className="onboarding__hw-label">⚪ GPU</span>
+                        <span className="onboarding__hw-value onboarding__hw-value--muted">
+                          None detected
+                        </span>
+                      </div>
+                    )}
+                    {hardware.gpus.length > 0 && (
+                      <div className="onboarding__hw-row">
+                        <span className="onboarding__hw-label">Memory</span>
+                        <span className="onboarding__hw-value">
+                          {formatMB(hardware.best_vram_mb)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="onboarding__hw-row">
+                      <span className="onboarding__hw-label">System RAM</span>
+                      <span className="onboarding__hw-value">{formatMB(hardware.ram_mb)}</span>
+                    </div>
                   </div>
-                ) : (
-                  <div className="onboarding__hw-row">
-                    <span className="onboarding__hw-label">⚪ GPU</span>
-                    <span className="onboarding__hw-value onboarding__hw-value--muted">
-                      None detected — CPU mode
-                    </span>
-                  </div>
-                )}
-                {hardware.gpus.length > 0 && (
-                  <div className="onboarding__hw-row">
-                    <span className="onboarding__hw-label">VRAM</span>
-                    <span className="onboarding__hw-value">
-                      {formatMB(hardware.best_vram_mb)}
-                    </span>
-                  </div>
-                )}
-                <div className="onboarding__hw-row">
-                  <span className="onboarding__hw-label">RAM</span>
-                  <span className="onboarding__hw-value">{formatMB(hardware.ram_mb)}</span>
-                </div>
-                <div className="onboarding__hw-row">
-                  <span className="onboarding__hw-label">Backend</span>
-                  <span className="onboarding__hw-value">
-                    {acceleratorLabel(hardware.recommended_accelerator)}
-                  </span>
-                </div>
-              </div>
+                </details>
+              </>
             ) : (
               <div className="onboarding__hw-card">
                 <p className="onboarding__hw-detecting">Detecting hardware...</p>
@@ -140,6 +143,7 @@ export default function Onboarding({ hardware, models, onComplete, onDownloadMod
                 Continue →
               </button>
             </div>
+            <StepDots current={2} total={3} />
           </div>
         )}
 
@@ -160,18 +164,18 @@ export default function Onboarding({ hardware, models, onComplete, onDownloadMod
                 <div className="onboarding__model-header">
                   <span className="onboarding__model-name">{recommendedModel.name}</span>
                   <span className="onboarding__model-compat">
-                    {recommendedModel.compatibility === "full"
-                      ? "✓ Full GPU Offload"
-                      : "Compatible"}
+                    {hardware && recommendedModel.compatibility === "full"
+                      ? `✓ Runs great on ${hardware.gpus[0]?.name ?? "your hardware"}`
+                      : "✓ Compatible"}
                   </span>
                 </div>
-                <p className="onboarding__model-desc">{recommendedModel.description}</p>
+                <p className="onboarding__model-desc">
+                  {recommendedModel.name === "DreamShaper 8"
+                    ? "Great for photorealistic images and artistic styles. A perfect starting point."
+                    : recommendedModel.description}
+                </p>
                 <div className="onboarding__model-meta">
-                  <span>
-                    {recommendedModel.default_width}×{recommendedModel.default_height}
-                  </span>
-                  <span>Min: {formatMB(recommendedModel.min_vram_mb)}</span>
-                  <span>Rec: {formatMB(recommendedModel.recommended_vram_mb)}</span>
+                  <span>{formatMB(recommendedModel.min_vram_mb)} download</span>
                 </div>
               </div>
             ) : (
@@ -201,6 +205,7 @@ export default function Onboarding({ hardware, models, onComplete, onDownloadMod
             <button className="onboarding__skip" onClick={onComplete}>
               Skip for now
             </button>
+            <StepDots current={3} total={3} />
           </div>
         )}
       </div>

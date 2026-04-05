@@ -16,7 +16,7 @@
  * └───┴──────────────────────────────────────────┘
  */
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import Onboarding from "./components/Onboarding";
 import IconRail, { AppSection } from "./components/IconRail";
 import TopBar from "./components/TopBar";
@@ -35,7 +35,7 @@ export default function App() {
   const { connected, checking } = useBackendStatus();
   const { hardware, refresh: refreshHw } = useHardware();
   const { models, refresh: refreshModels } = useModels();
-  const { activeJobs, connected: queueConnected, cancelJob, submitJob, lastCompleted } = useJobQueue();
+  const { activeJobs, runningJob, connected: queueConnected, cancelJob, submitJob, lastCompleted } = useJobQueue();
   const [selectedModel, setSelectedModel] = useState<ModelInfo | null>(null);
   const [modelLoaded, setModelLoaded] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(
@@ -68,7 +68,7 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Fetch hardware and models on connect, and refresh models when leaving model browser
+  // Fetch hardware and models on connect
   useEffect(() => {
     if (connected) {
       refreshHw();
@@ -76,8 +76,12 @@ export default function App() {
     }
   }, [connected]);
 
+  // Refresh models when entering models tab (picks up new downloads)
+  const prevSection = useRef(activeSection);
   useEffect(() => {
-    if (activeSection !== "models") {
+    const wasModels = prevSection.current === "models";
+    prevSection.current = activeSection;
+    if (wasModels && activeSection !== "models") {
       refreshModels();
     }
   }, [activeSection]);
@@ -123,9 +127,6 @@ export default function App() {
         } else if (e.key === "2") {
           e.preventDefault();
           setActiveSection("gallery");
-        } else if (e.key === ",") {
-          e.preventDefault();
-          setActiveSection("settings");
         }
       }
     };
@@ -279,7 +280,9 @@ export default function App() {
                 selectedModel={selectedModel}
                 onGenerate={handleGenerate}
                 lastCompleted={lastCompleted}
+                runningJob={runningJob}
                 remixEntry={remixEntry}
+                onRemixConsumed={() => setRemixEntry(null)}
               />
             </div>
           )}
@@ -303,15 +306,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Section: Settings (placeholder) */}
-          {activeSection === "settings" && (
-            <div className="app__section app__section--empty">
-              <span className="app__section-icon">⚙</span>
-              <h2>Settings</h2>
-              <p>App preferences, model cache, and backend configuration.</p>
-              <p className="app__section-hint">Coming soon</p>
-            </div>
-          )}
         </div>
       </div>
 

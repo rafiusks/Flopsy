@@ -9,7 +9,8 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { api, RemoteModelInfo, DownloadTask, DownloadVariant, HardwareProfile, ModelInfo } from "../lib/api";
+import { api, BASE_URL, RemoteModelInfo, DownloadTask, DownloadVariant, HardwareProfile, ModelInfo } from "../lib/api";
+import { formatMB } from "../lib/formatting";
 
 type Tab = "featured" | "search";
 type SearchSource = "huggingface" | "civitai";
@@ -19,12 +20,6 @@ interface Props {
   onSelect: (model: ModelInfo) => void;
   isOpen: boolean;
   onClose: () => void;
-}
-
-function formatMB(mb: number): string {
-  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-  if (mb > 0) return `${mb} MB`;
-  return "—";
 }
 
 function formatNumber(n: number): string {
@@ -331,7 +326,7 @@ export default function ModelBrowser({
                       ? <div className="mbrowser__thumb-placeholder" />
                       : <img
                           className="mbrowser__model-thumb"
-                          src={`http://127.0.0.1:18423/api/models/preview?model_id=${encodeURIComponent(model.id)}`}
+                          src={`${BASE_URL}/api/models/preview?model_id=${encodeURIComponent(model.id)}`}
                           alt=""
                           loading="lazy"
                           onError={() => setBrokenThumbs(prev => new Set(prev).add(model.id))}
@@ -425,7 +420,7 @@ export default function ModelBrowser({
                 {!heroImgError && (
                   <div className="mbrowser__detail-hero">
                     <img
-                      src={`http://127.0.0.1:18423/api/models/preview?model_id=${encodeURIComponent(detail.id)}`}
+                      src={`${BASE_URL}/api/models/preview?model_id=${encodeURIComponent(detail.id)}`}
                       alt={`${detail.name} sample output`}
                       className="mbrowser__detail-hero-img"
                       onError={() => setHeroImgError(true)}

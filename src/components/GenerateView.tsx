@@ -6,22 +6,31 @@
  */
 
 import { useState, useEffect } from "react";
-import { ModelInfo, GalleryEntry } from "../lib/api";
+import { ModelInfo, GalleryEntry, BASE_URL } from "../lib/api";
 import { QueueJob } from "@/hooks/useJobQueue";
 
 interface Props {
   selectedModel: ModelInfo | null;
   onGenerate: (prompt: string, negativePrompt: string) => void;
   lastCompleted: QueueJob | null;
+  runningJob?: QueueJob | null;
   remixEntry?: GalleryEntry | null;
+  onRemixConsumed?: () => void;
 }
 
-export default function GenerateView({ selectedModel, onGenerate, lastCompleted, remixEntry }: Props) {
+function formatBackendName(name: unknown): string {
+  const s = String(name);
+  if (s.startsWith("mflux")) return "MLX";
+  if (s.includes("cuda")) return "CUDA";
+  if (s.includes("mps")) return "MPS";
+  return s;
+}
+
+export default function GenerateView({ selectedModel, onGenerate, lastCompleted, runningJob, remixEntry, onRemixConsumed }: Props) {
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("ugly, deformed, noisy, blurry, low contrast");
   const [showNegative, setShowNegative] = useState(false);
 
-  // Apply remix data when it arrives
   useEffect(() => {
     if (remixEntry) {
       setPrompt(remixEntry.prompt);
@@ -29,11 +38,13 @@ export default function GenerateView({ selectedModel, onGenerate, lastCompleted,
         setNegativePrompt(remixEntry.negative_prompt);
         setShowNegative(true);
       }
+      onRemixConsumed?.();
     }
   }, [remixEntry]);
 
   // Show latest completed generation result on the canvas
   const lastResult = lastCompleted?.type === "generate" ? lastCompleted.result : null;
+  const isGenerating = runningJob?.type === "generate" && runningJob.status === "running";
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,18 +73,54 @@ export default function GenerateView({ selectedModel, onGenerate, lastCompleted,
           </div>
         )}
 
-        {selectedModel && !lastResult && (
+        {selectedModel && !lastResult && !isGenerating && (
           <div className="generate-view__placeholder">
             <span className="generate-view__rabbit">🐰</span>
             <p>Type a prompt and hit Generate.</p>
+            <div className="generate-view__examples">
+              {["A sunset over mountains, oil painting", "An astronaut riding a horse on Mars", "A cozy cabin in a snowy forest"].map((ex) => (
+                <button
+                  key={ex}
+                  className="generate-view__example-btn"
+                  onClick={() => setPrompt(ex)}
+                >
+                  {ex}
+                </button>
+              ))}
+            </div>
             <span className="generate-view__shortcut">⌘ + Enter</span>
           </div>
         )}
 
-        {lastResult && (
+        {isGenerating && runningJob && (
+          <div className="generate-view__progress">
+            {runningJob.preview_b64 ? (
+              <img
+                src={`data:image/jpeg;base64,${runningJob.preview_b64}`}
+                alt="Generation preview"
+                className="generate-view__preview-img"
+              />
+            ) : (
+              <div className="generate-view__progress-spinner" />
+            )}
+            <div className="generate-view__progress-info">
+              <div className="generate-view__progress-bar-track">
+                <div
+                  className="generate-view__progress-bar-fill"
+                  style={{ width: `${runningJob.total_steps > 0 ? (runningJob.current_step / runningJob.total_steps) * 100 : 0}%` }}
+                />
+              </div>
+              <span className="generate-view__progress-text">
+                Step {runningJob.current_step} / {runningJob.total_steps}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {lastResult && !isGenerating && (
           <div className="generate-view__result">
             <img
-              src={`http://127.0.0.1:18423${lastResult.image_url}`}
+              src={`${BASE_URL}${lastResult.image_url}`}
               alt="Generated image"
               className="generate-view__image"
             />
@@ -86,10 +133,7 @@ export default function GenerateView({ selectedModel, onGenerate, lastCompleted,
                   : ""}
               </span>
               <span className="gen__metric gen__metric--backend">
-                {String(lastResult.backend_name).startsWith("mflux") ? "MLX" :
-                 String(lastResult.backend_name).includes("cuda") ? "CUDA" :
-                 String(lastResult.backend_name).includes("mps") ? "MPS" :
-                 String(lastResult.backend_name)}
+                {formatBackendName(lastResult.backend_name)}
               </span>
             </div>
           </div>
@@ -146,6 +190,7 @@ export default function GenerateView({ selectedModel, onGenerate, lastCompleted,
             type="submit"
             className="prompt-bar__generate"
             disabled={!prompt.trim() || !selectedModel}
+            title={!selectedModel ? "Select a model first" : !prompt.trim() ? "Enter a prompt to generate" : undefined}
           >
             Generate
           </button>

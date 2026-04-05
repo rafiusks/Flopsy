@@ -896,6 +896,7 @@ async def delete_local_model(model_id: str):
 
 PREVIEW_CACHE_DIR = Path.home() / ".flopsy" / "cache" / "previews"
 PREVIEW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+_featured_by_id = {m.id: m for m in FEATURED_MODELS}
 
 # Preview proxy security
 _PREVIEW_ALLOWED_DOMAINS = {
@@ -927,12 +928,9 @@ async def get_model_preview(model_id: str):
     if cached:
         return FileResponse(cached[0], media_type="image/jpeg")
 
-    # Find preview_url from featured models
-    preview_url = ""
-    for fm in FEATURED_MODELS:
-        if fm.id == model_id:
-            preview_url = fm.preview_url
-            break
+    # Find preview_url from featured models (dict lookup)
+    fm = _featured_by_id.get(model_id)
+    preview_url = fm.preview_url if fm else ""
 
     if not preview_url:
         raise HTTPException(404, "No preview available")

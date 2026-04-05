@@ -72,14 +72,13 @@ export default function TopBar({ models, selectedModel, onSelectModel, onEject, 
         {selectedModel && (
           <div className="topbar__model-meta">
             {compatDot(selectedModel.compatibility)}
-            <span className="topbar__model-id">{selectedModel.id}</span>
           </div>
         )}
       </div>
 
       <div className="topbar__actions">
         {modelLoaded && (
-          <button className="topbar__eject" onClick={onEject} title="Unload model">
+          <button className="topbar__eject" onClick={onEject} title="Unload model from memory" aria-label="Unload model">
             ⏏
           </button>
         )}

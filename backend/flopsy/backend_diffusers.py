@@ -664,6 +664,15 @@ def generate(
         peak_memory_mb = torch.cuda.max_memory_allocated() // (1024 * 1024)
     # MPS doesn't expose peak memory — leave as 0
 
+    # Aggressive memory cleanup after generation
+    del result, generator, pipe_kwargs
+    import gc
+    gc.collect()
+    if state.device == "mps":
+        torch.mps.empty_cache()
+    elif state.device == "cuda":
+        torch.cuda.empty_cache()
+
     backend_name = f"diffusers-{state.device}"
 
     elapsed_rounded = round(elapsed, 2)

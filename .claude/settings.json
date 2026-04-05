@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "file=\"$CLAUDE_FILE_PATH\"; case \"$file\" in */package-lock.json|*/Cargo.lock|*/.venv/*|*/node_modules/*) echo 'BLOCKED: Do not edit generated/vendor files' >&2; exit 1;; esac"
+            "command": "file=\"$CLAUDE_FILE_PATH\"; case \"$file\" in */package-lock.json|*/Cargo.lock|*/.venv/*|*/node_modules/*) echo 'BLOCKED: Do not edit generated/vendor files' >&2; exit 1;; */.env|*/.env.*|*/credentials*|*/*.pem|*/*.key) echo 'BLOCKED: Do not edit secrets/env files' >&2; exit 1;; esac"
           }
         ]
       },

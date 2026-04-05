@@ -6,6 +6,7 @@
  * Pixel dimensions are area-preserving per architecture.
  */
 
+import { useState } from "react";
 import { ModelInfo } from "../lib/api";
 
 /* ─── Types ─── */
@@ -60,7 +61,7 @@ const ARCH_MAX: Record<string, number> = {
   flux: 1536,
 };
 
-const SIZE_MULTIPLIERS = [0.5, 0.75, 1, 1.25, 1.5];
+const SIZE_MULTIPLIERS = [0.75, 1, 1.25, 1.5, 2];
 
 /* ─── Resolution computation ─── */
 
@@ -75,7 +76,6 @@ function computeDimensions(
   multiplier: number = 1,
 ): { width: number; height: number } {
   const base = (ARCH_BASE[arch] ?? 1024) * multiplier;
-  const max = ARCH_MAX[arch] ?? 1536;
   const targetArea = base * base;
 
   let rw = ratio.w;
@@ -89,15 +89,6 @@ function computeDimensions(
 
   width = snapTo8(width);
   height = snapTo8(height);
-
-  if (width > max) {
-    width = max;
-    height = snapTo8(width * (rh / rw));
-  }
-  if (height > max) {
-    height = max;
-    width = snapTo8(height * (rw / rh));
-  }
 
   width = Math.max(128, width);
   height = Math.max(128, height);
@@ -166,6 +157,8 @@ function RatioIcon({ w, h }: { w: number; h: number }) {
 /* ─── Main component ─── */
 
 export default function SettingsPanel({ selectedModel, settings, onSettingsChange }: Props) {
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
   if (!selectedModel) {
     return (
       <aside className="settings-panel">
@@ -314,119 +307,139 @@ export default function SettingsPanel({ selectedModel, settings, onSettingsChang
             {settings.width} &times; {settings.height} px
           </span>
           <span className="settings-panel__dimensions-info">
-            {arch.toUpperCase()} &mdash; native {ARCH_BASE[arch] ?? 1024}, max {ARCH_MAX[arch] ?? 1536}
+            Recommended: {ARCH_BASE[arch] ?? 1024}px
           </span>
         </div>
       </SettingsSection>
 
-      {/* Manual dimension overrides */}
-      <SettingsSection
-        title="Manual Size"
-        description="Override ratio with exact dimensions (multiples of 8)."
+      {/* Advanced toggle */}
+      <button
+        className={`settings-panel__advanced-toggle ${showAdvanced ? "settings-panel__advanced-toggle--open" : ""}`}
+        onClick={() => setShowAdvanced(!showAdvanced)}
+        aria-expanded={showAdvanced}
       >
-        <div className="settings-panel__manual-dims">
-          <label className="settings-panel__dim-field">
-            <span>W</span>
-            <input
-              type="number"
-              min={128}
-              max={ARCH_MAX[arch] ?? 1536}
-              step={8}
-              value={settings.width}
-              onChange={(e) => handleManualDimensionChange("width", +e.target.value)}
-              className="settings-panel__input"
-            />
-          </label>
-          <span className="settings-panel__dim-x">&times;</span>
-          <label className="settings-panel__dim-field">
-            <span>H</span>
-            <input
-              type="number"
-              min={128}
-              max={ARCH_MAX[arch] ?? 1536}
-              step={8}
-              value={settings.height}
-              onChange={(e) => handleManualDimensionChange("height", +e.target.value)}
-              className="settings-panel__input"
-            />
-          </label>
-        </div>
-      </SettingsSection>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points={showAdvanced ? "18 15 12 9 6 15" : "6 9 12 15 18 9"} />
+        </svg>
+        Advanced
+      </button>
 
-      {/* Steps */}
-      <SettingsSection
-        title="Steps"
-        description={selectedModel.fast_gen
-          ? "Fast-gen model — uses distillation instead of many steps."
-          : "More steps = higher quality but slower. Most models look good at 20-30."}
-      >
-        <div className="settings-panel__slider-row">
-          <input
-            type="range"
-            min={selectedModel.min_steps ?? 1}
-            max={selectedModel.max_steps ?? 100}
-            value={settings.steps}
-            onChange={(e) =>
-              onSettingsChange({ ...settings, steps: +e.target.value })
-            }
-            className="settings-panel__slider"
-          />
-          <span className="settings-panel__slider-value">{settings.steps}</span>
-        </div>
-      </SettingsSection>
-
-      {/* Guidance Scale — hidden for fast-gen models */}
-      {!selectedModel.fast_gen && (
-        <SettingsSection
-          title="Guidance Scale"
-          description="How closely the image follows your prompt. Higher = more literal, lower = more creative."
-        >
-          <div className="settings-panel__slider-row">
-            <input
-              type="range"
-              min={1}
-              max={30}
-              step={0.5}
-              value={settings.guidanceScale}
-              onChange={(e) =>
-                onSettingsChange({ ...settings, guidanceScale: +e.target.value })
-              }
-              className="settings-panel__slider"
-            />
-            <span className="settings-panel__slider-value">
-              {settings.guidanceScale}
-            </span>
-          </div>
-        </SettingsSection>
-      )}
-
-      {/* Seed */}
-      <SettingsSection
-        title="Seed"
-        description="Use the same seed to reproduce an image. Leave as -1 for random."
-      >
-        <div className="settings-panel__seed-row">
-          <input
-            type="number"
-            value={settings.seed ?? -1}
-            onChange={(e) =>
-              onSettingsChange({
-                ...settings,
-                seed: +e.target.value === -1 ? null : +e.target.value,
-              })
-            }
-            className="settings-panel__input"
-            aria-label="Seed value"
-          />
-          <button
-            className="settings-panel__seed-random"
-            onClick={() => onSettingsChange({ ...settings, seed: null })}
-            title="Reset to random"
+      {showAdvanced && (
+        <>
+          {/* Manual dimension overrides */}
+          <SettingsSection
+            title="Manual Size"
+            description="Override ratio with exact dimensions."
           >
-            🎲
-          </button>
-        </div>
-      </SettingsSection>
+            <div className="settings-panel__manual-dims">
+              <label className="settings-panel__dim-field">
+                <span>W</span>
+                <input
+                  type="number"
+                  min={128}
+                  max={ARCH_MAX[arch] ?? 1536}
+                  step={8}
+                  value={settings.width}
+                  onChange={(e) => handleManualDimensionChange("width", +e.target.value)}
+                  className="settings-panel__input"
+                  aria-label="Width"
+                />
+              </label>
+              <span className="settings-panel__dim-x">&times;</span>
+              <label className="settings-panel__dim-field">
+                <span>H</span>
+                <input
+                  type="number"
+                  min={128}
+                  max={ARCH_MAX[arch] ?? 1536}
+                  step={8}
+                  value={settings.height}
+                  onChange={(e) => handleManualDimensionChange("height", +e.target.value)}
+                  className="settings-panel__input"
+                  aria-label="Height"
+                />
+              </label>
+            </div>
+          </SettingsSection>
+
+          {/* Steps */}
+          <SettingsSection
+            title="Steps"
+            description={selectedModel.fast_gen
+              ? "Fast-gen model — uses distillation instead of many steps."
+              : "More steps = higher quality but slower. Most models look good at 20-30."}
+          >
+            <div className="settings-panel__slider-row">
+              <input
+                type="range"
+                min={selectedModel.min_steps ?? 1}
+                max={selectedModel.max_steps ?? 100}
+                value={settings.steps}
+                onChange={(e) =>
+                  onSettingsChange({ ...settings, steps: +e.target.value })
+                }
+                className="settings-panel__slider"
+                aria-label="Steps"
+              />
+              <span className="settings-panel__slider-value">{settings.steps}</span>
+            </div>
+          </SettingsSection>
+
+          {/* Prompt Strength — hidden for fast-gen models */}
+          {!selectedModel.fast_gen && (
+            <SettingsSection
+              title="Prompt Strength"
+              description="How closely the image follows your prompt. Higher = more literal, lower = more creative."
+            >
+              <div className="settings-panel__slider-row">
+                <input
+                  type="range"
+                  min={1}
+                  max={30}
+                  step={0.5}
+                  value={settings.guidanceScale}
+                  onChange={(e) =>
+                    onSettingsChange({ ...settings, guidanceScale: +e.target.value })
+                  }
+                  className="settings-panel__slider"
+                  aria-label="Prompt strength"
+                />
+                <span className="settings-panel__slider-value">
+                  {settings.guidanceScale}
+                </span>
+              </div>
+            </SettingsSection>
+          )}
+
+          {/* Seed */}
+          <SettingsSection
+            title="Seed"
+            description="Use the same seed to reproduce an image. Leave as -1 for random."
+          >
+            <div className="settings-panel__seed-row">
+              <input
+                type="number"
+                value={settings.seed ?? -1}
+                onChange={(e) =>
+                  onSettingsChange({
+                    ...settings,
+                    seed: +e.target.value === -1 ? null : +e.target.value,
+                  })
+                }
+                className="settings-panel__input"
+                aria-label="Seed value"
+              />
+              <button
+                className="settings-panel__seed-random"
+                onClick={() => onSettingsChange({ ...settings, seed: null })}
+                title="Reset to random"
+              >
+                🎲
+              </button>
+            </div>
+          </SettingsSection>
+        </>
+      )}
     </aside>
   );
 }

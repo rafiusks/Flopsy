@@ -36,7 +36,7 @@ const TOP_ITEMS: NavItem[] = [
 ];
 
 const BOTTOM_ITEMS: NavItem[] = [
-  { id: "settings", icon: "⚙", label: "Settings", shortcut: "⌘," },
+  // Settings hidden until it has actual content
 ];
 
 export default function IconRail({ active, onChange, modelBrowserHasUpdate, queueCount, queueOpen, onToggleQueue }: Props) {

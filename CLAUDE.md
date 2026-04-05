@@ -43,14 +43,15 @@ Three-process stack communicating over HTTP:
 - **src/** — React 19 + TypeScript frontend. Path alias `@/` → `src/`. Vite build.
 - **backend/flopsy/** — Python FastAPI server. Hardware detection, model registry, triple-backend inference engine (MLX + Core ML + Diffusers).
 
-Backend API base: `http://localhost:18423`
-WebSocket job queue: `ws://localhost:18423/ws/queue`
-Legacy WebSocket: `ws://localhost:18423/ws/generate` (bridges to queue internally)
+Backend API base: `http://127.0.0.1:18423`
+WebSocket job queue: `ws://127.0.0.1:18423/ws/queue`
+Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internally)
 
 ## Key Files
 
 - `src/lib/api.ts` — Frontend API client (all backend communication)
-- `src/hooks/useBackend.ts` — React hook wrapping API calls
+- `src/hooks/useBackend.ts` — React hooks: useBackendStatus, useHardware, useModels
+- `src/lib/formatting.ts` — Shared formatting utilities (formatMB, acceleratorLabel, acceleratorColor)
 - `src/components/ModelBrowser.tsx` — Model discovery, download variants, progress tracking
 - `src/components/Gallery.tsx` — Past generations grid with metadata
 - `backend/flopsy/hardware.py` — GPU/VRAM detection logic
@@ -66,10 +67,11 @@ Legacy WebSocket: `ws://localhost:18423/ws/generate` (bridges to queue internall
 - `backend/flopsy/benchmark.py` — Inference benchmark harness (CLI + API)
 - `backend/flopsy/upscaler.py` — Real-ESRGAN + SwinIR super-resolution upscaling with tile mode
 - `backend/flopsy/face_restore.py` — GFPGAN face restoration with MPS fallback
+- `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file)
 - `src/hooks/useJobQueue.ts` — Job queue WebSocket hook (submit, cancel, progress)
 - `src/components/QueuePanel.tsx` — Floating queue status panel with progress and cancel
 - `src/components/GenerateView.tsx` — Prompt form (submits to queue, non-blocking)
-- `src/components/SettingsPanel.tsx` — Generation settings with arch-aware resolution presets
+- `src/components/SettingsPanel.tsx` — Aspect ratio selector, size multiplier, manual dimensions, steps/CFG/seed
 - `src-tauri/tauri.conf.json` — Tauri config, sidecar setup
 
 ## Backend Management
@@ -151,6 +153,12 @@ The `api-contract-checker` agent can verify this.
 - `bg_upsampler` set at enhance-time, NOT load-time, to avoid stale references
 - API endpoints accept `gallery_id` (not file paths) for security
 - `basicsr`/`realesrgan`/`gfpgan` import `torchvision.transforms.functional_tensor` (removed in torchvision 0.18+). Monkey-patched via `sys.modules` at top of `upscaler.py` and `face_restore.py` -- must run before any basicsr import
+
+### Aspect Ratio System (Frontend)
+- Ratios defined in landscape-first normal form (w >= h); portrait via orientation toggle
+- `computeDimensions()` in SettingsPanel.tsx uses area-preserving formula: base^2 = target pixel count
+- `ARCH_BASE` / `ARCH_MAX` in SettingsPanel.tsx must match `RESOLUTION_LIMITS` in engine.py
+- Size multiplier (0.5x-1.5x) scales the base before computing — dimensions still clamped to arch max
 
 ### Downloads & Models
 - Downloaded models live at `~/.flopsy/models/`, gallery at `~/.flopsy/gallery/`, preview cache at `~/.flopsy/cache/previews/`
