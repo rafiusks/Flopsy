@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { platform } from "@tauri-apps/plugin-os";
 import Onboarding from "./components/Onboarding";
 import IconRail, { AppSection } from "./components/IconRail";
 import TopBar from "./components/TopBar";
@@ -56,6 +57,16 @@ export default function App() {
     orientation: "square",
     sizeMultiplier: 1,
   });
+
+  // Detect macOS for traffic light padding
+  useEffect(() => {
+    try {
+      const os = platform();
+      if (os === "macos") document.body.classList.add("app--macos");
+    } catch {
+      // Not running in Tauri (e.g., browser dev mode) — skip
+    }
+  }, []);
 
   // Toast helpers
   const addToast = useCallback((toast: Omit<ToastData, "id">) => {
