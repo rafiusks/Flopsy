@@ -2547,9 +2547,7 @@ body {
   color: var(--accent);
 }
 
-/* ═══════════════════════════════════════════════
-   ICON RAIL — thin vertical nav (LM Studio style)
-   ═══════════════════════════════════════════════ */
+/* ── Icon Rail ───────────────────────────────────────────────────── */
 
 .icon-rail {
   width: 56px;
@@ -2560,8 +2558,26 @@ body {
   flex-direction: column;
   justify-content: space-between;
   padding: 8px 0;
-  z-index: var(--z-rail);
   box-shadow: var(--shadow-sm);
+  z-index: var(--z-rail);
+  position: relative;
+}
+
+.icon-rail__indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 20px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+  transition: transform 0.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-rail__indicator {
+    transition: none;
+  }
 }
 
 .icon-rail__top,
@@ -2585,13 +2601,14 @@ body {
   border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--text-muted);
-  transition: all 0.15s;
+  transition: color 0.15s, background 0.15s;
   position: relative;
 }
 
 .icon-rail__btn:hover {
   background: var(--bg-surface);
   color: var(--text-secondary);
+  box-shadow: inset var(--shadow-sm);
 }
 
 .icon-rail__btn--active {
@@ -2604,16 +2621,18 @@ body {
   color: var(--accent);
 }
 
-.icon-rail__icon {
-  font-size: var(--font-lg);
-  line-height: 1;
-}
-
 .icon-rail__label {
   font-size: var(--font-xs);
   font-weight: 500;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+}
+
+.icon-rail__separator {
+  width: 24px;
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  margin: 4px auto;
 }
 
 .icon-rail__badge {
@@ -2622,7 +2641,7 @@ body {
   right: 8px;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--accent);
 }
 
@@ -2638,6 +2657,25 @@ body {
   color: #fff;
 }
 
+.icon-rail__badge--active {
+  animation: pulse-badge 2s ease-in-out infinite;
+}
+
+@keyframes pulse-badge {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-rail__badge--active {
+    animation: none;
+  }
+}
+
+/* macOS traffic light clearance */
+.app--macos .icon-rail {
+  padding-top: 40px;
+}
 
 /* ── Gallery ─────────────────────────────────────────────── */
 

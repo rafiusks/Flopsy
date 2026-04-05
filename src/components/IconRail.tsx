@@ -1,15 +1,11 @@
 /**
  * IconRail — thin vertical nav on the far left.
  *
- * Inspired by LM Studio + Draw Things: a narrow strip of icons
- * for top-level navigation between major app sections.
- *
- * Sections:
- * - Generate (main canvas — the default)
- * - Models (model browser / management)
- * - Gallery (past generations — future)
- * - Settings (app preferences — future)
+ * SVG icons, animated active indicator pill, queue badge with pulse.
  */
+
+import { useRef, useEffect, useState } from "react";
+import Icon from "./Icon";
 
 export type AppSection = "generate" | "models" | "gallery" | "settings";
 
@@ -30,27 +26,55 @@ interface NavItem {
 }
 
 const TOP_ITEMS: NavItem[] = [
-  { id: "generate", icon: "✦", label: "Generate", shortcut: "⌘1" },
-  { id: "models", icon: "⬡", label: "Models", shortcut: "⌘M" },
-  { id: "gallery", icon: "▦", label: "Gallery", shortcut: "⌘2" },
+  { id: "generate", icon: "sparkle", label: "Generate", shortcut: "⌘1" },
+  { id: "models", icon: "cube", label: "Models", shortcut: "⌘M" },
+  { id: "gallery", icon: "grid", label: "Gallery", shortcut: "⌘2" },
 ];
 
-const BOTTOM_ITEMS: NavItem[] = [
-  // Settings hidden until it has actual content
-];
+export default function IconRail({
+  active,
+  onChange,
+  modelBrowserHasUpdate,
+  queueCount,
+  queueOpen,
+  onToggleQueue,
+}: Props) {
+  const btnRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const queueRef = useRef<HTMLButtonElement | null>(null);
+  const [indicatorTop, setIndicatorTop] = useState(0);
 
-export default function IconRail({ active, onChange, modelBrowserHasUpdate, queueCount, queueOpen, onToggleQueue }: Props) {
+  const activeTopIndex = TOP_ITEMS.findIndex((item) => item.id === active);
+
+  useEffect(() => {
+    if (queueOpen && queueRef.current) {
+      setIndicatorTop(queueRef.current.offsetTop);
+    } else if (activeTopIndex >= 0 && btnRefs.current[activeTopIndex]) {
+      setIndicatorTop(btnRefs.current[activeTopIndex]!.offsetTop);
+    }
+  }, [activeTopIndex, queueOpen]);
+
+  const showIndicator = activeTopIndex >= 0 || queueOpen;
+
   return (
     <nav className="icon-rail">
+      {showIndicator && (
+        <div
+          className="icon-rail__indicator"
+          style={{ transform: `translateY(${indicatorTop}px)` }}
+        />
+      )}
+
       <div className="icon-rail__top">
-        {TOP_ITEMS.map((item) => (
+        {TOP_ITEMS.map((item, i) => (
           <button
             key={item.id}
-            className={`icon-rail__btn ${active === item.id ? "icon-rail__btn--active" : ""}`}
+            ref={(el) => { btnRefs.current[i] = el; }}
+            className={`icon-rail__btn ${active === item.id && !queueOpen ? "icon-rail__btn--active" : ""}`}
+            aria-current={active === item.id && !queueOpen ? "page" : undefined}
             onClick={() => onChange(item.id)}
-            title={`${item.label}${item.shortcut ? ` (${item.shortcut})` : ""}`}
+            data-tooltip={`${item.label}${item.shortcut ? ` (${item.shortcut})` : ""}`}
           >
-            <span className="icon-rail__icon">{item.icon}</span>
+            <Icon name={item.icon} />
             <span className="icon-rail__label">{item.label}</span>
             {item.id === "models" && modelBrowserHasUpdate && (
               <span className="icon-rail__badge" />
@@ -60,32 +84,27 @@ export default function IconRail({ active, onChange, modelBrowserHasUpdate, queu
       </div>
 
       <div className="icon-rail__bottom">
+        <hr className="icon-rail__separator" />
         {onToggleQueue && (
           <button
+            ref={queueRef}
             className={`icon-rail__btn ${queueOpen ? "icon-rail__btn--active" : ""}`}
             onClick={onToggleQueue}
-            title="Job Queue"
+            data-tooltip="Job Queue"
           >
-            <span className="icon-rail__icon">☰</span>
+            <Icon name="layers" />
             <span className="icon-rail__label">Queue</span>
             {(queueCount ?? 0) > 0 && (
-              <span className="icon-rail__badge icon-rail__badge--count">
+              <span
+                className={`icon-rail__badge icon-rail__badge--count ${
+                  (queueCount ?? 0) > 0 ? "icon-rail__badge--active" : ""
+                }`}
+              >
                 {queueCount}
               </span>
             )}
           </button>
         )}
-        {BOTTOM_ITEMS.map((item) => (
-          <button
-            key={item.id}
-            className={`icon-rail__btn ${active === item.id ? "icon-rail__btn--active" : ""}`}
-            onClick={() => onChange(item.id)}
-            title={`${item.label}${item.shortcut ? ` (${item.shortcut})` : ""}`}
-          >
-            <span className="icon-rail__icon">{item.icon}</span>
-            <span className="icon-rail__label">{item.label}</span>
-          </button>
-        ))}
       </div>
     </nav>
   );
