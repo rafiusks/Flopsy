@@ -1,6 +1,7 @@
 /**
  * GenerateView — prompt form + canvas showing the latest result.
  *
+ * Includes model selector (dropdown + eject) at the top.
  * Submits to the job queue (non-blocking). Progress is shown in QueuePanel.
  * The canvas displays the most recent completed generation.
  */
@@ -8,10 +9,16 @@
 import { useState, useEffect } from "react";
 import { ModelInfo, GalleryEntry, BASE_URL } from "../lib/api";
 import { QueueJob } from "@/hooks/useJobQueue";
+import ModelDropdown from "./ModelDropdown";
 
 interface Props {
+  models: ModelInfo[];
   selectedModel: ModelInfo | null;
+  onSelectModel: (model: ModelInfo) => void;
   onGenerate: (prompt: string, negativePrompt: string) => void;
+  onEject: () => void;
+  onGetModels: () => void;
+  modelLoaded: boolean;
   lastCompleted: QueueJob | null;
   runningJob?: QueueJob | null;
   remixEntry?: GalleryEntry | null;
@@ -26,7 +33,19 @@ function formatBackendName(name: unknown): string {
   return s;
 }
 
-export default function GenerateView({ selectedModel, onGenerate, lastCompleted, runningJob, remixEntry, onRemixConsumed }: Props) {
+export default function GenerateView({
+  models,
+  selectedModel,
+  onSelectModel,
+  onGenerate,
+  onEject,
+  onGetModels,
+  modelLoaded,
+  lastCompleted,
+  runningJob,
+  remixEntry,
+  onRemixConsumed,
+}: Props) {
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("ugly, deformed, noisy, blurry, low contrast");
   const [showNegative, setShowNegative] = useState(false);
@@ -63,13 +82,33 @@ export default function GenerateView({ selectedModel, onGenerate, lastCompleted,
 
   return (
     <div className="generate-view">
+      {/* Model bar — dropdown + eject */}
+      <div className="generate-view__model-bar">
+        <ModelDropdown
+          models={models}
+          selectedModel={selectedModel}
+          onSelectModel={onSelectModel}
+          onBrowseModels={onGetModels}
+        />
+        {modelLoaded && (
+          <button
+            className="topbar__eject"
+            onClick={onEject}
+            data-tooltip="Unload model"
+            aria-label="Unload model"
+          >
+            ⏏
+          </button>
+        )}
+      </div>
+
       {/* Canvas */}
       <div className="generate-view__canvas">
         {!selectedModel && (
           <div className="generate-view__placeholder">
             <span className="generate-view__rabbit">🐰</span>
             <h2>Welcome to Flopsy</h2>
-            <p>Select a model from the top bar to get started.</p>
+            <p>Select a model to get started.</p>
           </div>
         )}
 

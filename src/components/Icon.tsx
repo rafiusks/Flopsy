@@ -1,32 +1,49 @@
 /**
  * Icon — inline SVG icon component.
  *
- * Maps icon names to SVG path data. 20×20px, 1.5px stroke, no fill.
- * All icons use a 24×24 viewBox for consistent scaling.
+ * Maps icon names to SVG path data. Supports both stroke-only and
+ * filled icon styles. 24×24 viewBox for consistent scaling.
  */
 
-const PATHS: Record<string, string[]> = {
+interface PathDef {
+  d: string;
+  fill?: boolean; // if true, uses currentColor fill instead of stroke
+}
+
+const ICONS: Record<string, PathDef[]> = {
   sparkle: [
-    "M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5Z",
+    { d: "M12 2L14.09 8.26L20 10L14.09 11.74L12 18L9.91 11.74L4 10L9.91 8.26Z", fill: true },
+    { d: "M19 2l.5 2 2 .5-2 .5-.5 2-.5-2-2-.5 2-.5z", fill: true },
+    { d: "M19 16l.5 2 2 .5-2 .5-.5 2-.5-2-2-.5 2-.5z", fill: true },
   ],
   cube: [
-    "M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z",
-    "M3.27 6.96L12 12.01l8.73-5.05",
-    "M12 22.08V12",
+    { d: "M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" },
+    { d: "M3.27 6.96L12 12.01l8.73-5.05" },
+    { d: "M12 22.08V12" },
   ],
   grid: [
-    "M3 3h7v7H3z",
-    "M14 3h7v7h-7z",
-    "M3 14h7v7H3z",
-    "M14 14h7v7h-7z",
+    { d: "M3 3h7v7H3z" },
+    { d: "M14 3h7v7h-7z" },
+    { d: "M3 14h7v7H3z" },
+    { d: "M14 14h7v7h-7z" },
   ],
   layers: [
-    "M12 2L2 7l10 5 10-5-10-5z",
-    "M2 17l10 5 10-5",
-    "M2 12l10 5 10-5",
+    { d: "M12 2L2 7l10 5 10-5-10-5z" },
+    { d: "M2 17l10 5 10-5" },
+    { d: "M2 12l10 5 10-5" },
   ],
   "chevron-down": [
-    "M6 9l6 6 6-6",
+    { d: "M6 9l6 6 6-6" },
+  ],
+  "chevron-right": [
+    { d: "M9 18l6-6-6-6" },
+  ],
+  "chevron-left": [
+    { d: "M15 18l-6-6 6-6" },
+  ],
+  sidebar: [
+    { d: "M3 3h18v18H3z" },
+    { d: "M9 3v18" },
   ],
 };
 
@@ -34,7 +51,7 @@ interface IconProps {
   name: string;
   size?: number;
   className?: string;
-  /** Set to false for standalone icons that convey meaning without a text label */
+  strokeWidth?: number;
   decorative?: boolean;
 }
 
@@ -42,9 +59,10 @@ export default function Icon({
   name,
   size = 20,
   className,
+  strokeWidth = 2,
   decorative = true,
 }: IconProps) {
-  const paths = PATHS[name] ?? [];
+  const paths = ICONS[name] ?? [];
   return (
     <svg
       width={size}
@@ -53,14 +71,19 @@ export default function Icon({
       className={className}
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.5}
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden={decorative ? "true" : undefined}
       role={decorative ? undefined : "img"}
     >
-      {paths.map((d, i) => (
-        <path key={i} d={d} />
+      {paths.map((p, i) => (
+        <path
+          key={i}
+          d={p.d}
+          fill={p.fill ? "currentColor" : "none"}
+          stroke={p.fill ? "none" : undefined}
+        />
       ))}
     </svg>
   );

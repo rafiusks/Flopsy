@@ -10,7 +10,6 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "title": "Flopsy",
     "windows": [
       {
         "title": "Flopsy",
@@ -21,28 +20,11 @@
         "minHeight": 600,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 12, "y": 16 }
+        "trafficLightPosition": { "x": 12, "y": 21 }
       }
     ],
     "security": {
       "csp": null
-    }
-  },
-  "plugins": {
-    "shell": {
-      "sidecar": [
-        {
-          "name": "flopsy-backend",
-          "args": true
-        }
-      ],
-      "scope": [
-        {
-          "name": "flopsy-backend",
-          "sidecar": true,
-          "args": true
-        }
-      ]
     }
   }
 }

@@ -1,7 +1,8 @@
 /**
- * IconRail — thin vertical nav on the far left.
+ * IconRail — vertical nav sidebar.
  *
- * SVG icons, animated active indicator pill, queue badge with pulse.
+ * Icons only when collapsed, icons + labels when expanded.
+ * Toggle lives in TopBar (next to traffic lights), not here.
  */
 
 import { useRef, useEffect, useState } from "react";
@@ -12,6 +13,7 @@ export type AppSection = "generate" | "models" | "gallery" | "settings";
 interface Props {
   active: AppSection;
   onChange: (section: AppSection) => void;
+  expanded: boolean;
   modelBrowserHasUpdate?: boolean;
   queueCount?: number;
   queueOpen?: boolean;
@@ -34,6 +36,7 @@ const TOP_ITEMS: NavItem[] = [
 export default function IconRail({
   active,
   onChange,
+  expanded,
   modelBrowserHasUpdate,
   queueCount,
   queueOpen,
@@ -46,17 +49,19 @@ export default function IconRail({
   const activeTopIndex = TOP_ITEMS.findIndex((item) => item.id === active);
 
   useEffect(() => {
-    if (queueOpen && queueRef.current) {
-      setIndicatorTop(queueRef.current.offsetTop);
-    } else if (activeTopIndex >= 0 && btnRefs.current[activeTopIndex]) {
-      setIndicatorTop(btnRefs.current[activeTopIndex]!.offsetTop);
-    }
-  }, [activeTopIndex, queueOpen]);
+    requestAnimationFrame(() => {
+      if (queueOpen && queueRef.current) {
+        setIndicatorTop(queueRef.current.offsetTop);
+      } else if (activeTopIndex >= 0 && btnRefs.current[activeTopIndex]) {
+        setIndicatorTop(btnRefs.current[activeTopIndex]!.offsetTop);
+      }
+    });
+  }, [activeTopIndex, queueOpen, expanded]);
 
   const showIndicator = activeTopIndex >= 0 || queueOpen;
 
   return (
-    <nav className="icon-rail">
+    <nav className={`icon-rail ${expanded ? "icon-rail--expanded" : ""}`}>
       {showIndicator && (
         <div
           className="icon-rail__indicator"
@@ -64,7 +69,8 @@ export default function IconRail({
         />
       )}
 
-      <div className="icon-rail__top">
+      {/* Nav items */}
+      <div className="icon-rail__nav">
         {TOP_ITEMS.map((item, i) => (
           <button
             key={item.id}
@@ -72,10 +78,12 @@ export default function IconRail({
             className={`icon-rail__btn ${active === item.id && !queueOpen ? "icon-rail__btn--active" : ""}`}
             aria-current={active === item.id && !queueOpen ? "page" : undefined}
             onClick={() => onChange(item.id)}
-            data-tooltip={`${item.label}${item.shortcut ? ` (${item.shortcut})` : ""}`}
+            data-tooltip={!expanded ? `${item.label}${item.shortcut ? ` (${item.shortcut})` : ""}` : undefined}
           >
-            <Icon name={item.icon} />
-            <span className="icon-rail__label">{item.label}</span>
+            <span className="icon-rail__icon">
+              <Icon name={item.icon} size={22} />
+            </span>
+            {expanded && <span className="icon-rail__label">{item.label}</span>}
             {item.id === "models" && modelBrowserHasUpdate && (
               <span className="icon-rail__badge" />
             )}
@@ -83,23 +91,21 @@ export default function IconRail({
         ))}
       </div>
 
+      {/* Bottom — queue */}
       <div className="icon-rail__bottom">
-        <hr className="icon-rail__separator" />
         {onToggleQueue && (
           <button
             ref={queueRef}
             className={`icon-rail__btn ${queueOpen ? "icon-rail__btn--active" : ""}`}
             onClick={onToggleQueue}
-            data-tooltip="Job Queue"
+            data-tooltip={!expanded ? "Job Queue" : undefined}
           >
-            <Icon name="layers" />
-            <span className="icon-rail__label">Queue</span>
+            <span className="icon-rail__icon">
+              <Icon name="layers" size={22} />
+            </span>
+            {expanded && <span className="icon-rail__label">Queue</span>}
             {(queueCount ?? 0) > 0 && (
-              <span
-                className={`icon-rail__badge icon-rail__badge--count ${
-                  (queueCount ?? 0) > 0 ? "icon-rail__badge--active" : ""
-                }`}
-              >
+              <span className="icon-rail__badge icon-rail__badge--count icon-rail__badge--active">
                 {queueCount}
               </span>
             )}

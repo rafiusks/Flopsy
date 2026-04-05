@@ -1,56 +1,28 @@
 /**
- * TopBar — model-as-hero, always visible.
+ * TopBar — full-width window chrome row.
  *
- * Custom model dropdown (combobox), version badge, drag region.
+ * Contains: traffic light clearance + sidebar toggle.
+ * Acts as Tauri drag region.
  */
 
-import { ModelInfo } from "../lib/api";
-import ModelDropdown from "./ModelDropdown";
+import Icon from "./Icon";
 
 interface Props {
-  models: ModelInfo[];
-  selectedModel: ModelInfo | null;
-  onSelectModel: (model: ModelInfo) => void;
-  onEject: () => void;
-  onGetModels: () => void;
-  modelLoaded: boolean;
+  sidebarExpanded: boolean;
+  onToggleSidebar: () => void;
 }
 
-export default function TopBar({
-  models,
-  selectedModel,
-  onSelectModel,
-  onEject,
-  onGetModels,
-  modelLoaded,
-}: Props) {
+export default function TopBar({ sidebarExpanded, onToggleSidebar }: Props) {
   return (
     <header className="topbar" data-tauri-drag-region>
-      <div className="topbar__brand">
-        <span className="topbar__logo">🐰</span>
-        <span className="topbar__name">Flopsy</span>
-        <span className="topbar__version">alpha</span>
-      </div>
-
-      <ModelDropdown
-        models={models}
-        selectedModel={selectedModel}
-        onSelectModel={onSelectModel}
-        onBrowseModels={onGetModels}
-      />
-
-      <div className="topbar__actions">
-        {modelLoaded && (
-          <button
-            className="topbar__eject"
-            onClick={onEject}
-            data-tooltip="Unload model"
-            aria-label="Unload model"
-          >
-            ⏏
-          </button>
-        )}
-      </div>
+      <button
+        className="topbar__sidebar-toggle"
+        onClick={onToggleSidebar}
+        aria-label={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"}
+      >
+        <Icon name="sidebar" size={18} strokeWidth={1.5} />
+      </button>
+      <span className="topbar__title">Flopsy</span>
     </header>
   );
 }

@@ -43,6 +43,9 @@ export default function App() {
     () => !localStorage.getItem("flopsy:onboarding-done")
   );
   const [activeSection, setActiveSection] = useState<AppSection>("generate");
+  const [sidebarExpanded, setSidebarExpanded] = useState(
+    () => localStorage.getItem("flopsy:sidebar-expanded") === "true"
+  );
   const [queueOpen, setQueueOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastData[]>([]);
   const [remixEntry, setRemixEntry] = useState<GalleryEntry | null>(null);
@@ -66,6 +69,14 @@ export default function App() {
     } catch {
       // Not running in Tauri (e.g., browser dev mode) — skip
     }
+  }, []);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarExpanded((prev) => {
+      const next = !prev;
+      localStorage.setItem("flopsy:sidebar-expanded", String(next));
+      return next;
+    });
   }, []);
 
   // Toast helpers
@@ -260,24 +271,21 @@ export default function App() {
 
   return (
     <div className="app">
+      <TopBar
+        sidebarExpanded={sidebarExpanded}
+        onToggleSidebar={toggleSidebar}
+      />
       <div className="app__body">
         <IconRail
           active={activeSection}
           onChange={setActiveSection}
+          expanded={sidebarExpanded}
           queueCount={activeJobs.length}
           queueOpen={queueOpen}
           onToggleQueue={() => setQueueOpen((o) => !o)}
         />
 
         <div className="app__workspace">
-          <TopBar
-            models={models}
-            selectedModel={selectedModel}
-            onSelectModel={setSelectedModel}
-            onEject={handleEject}
-            onGetModels={() => setActiveSection("models")}
-            modelLoaded={modelLoaded}
-          />
 
           {/* Section: Generate */}
           {activeSection === "generate" && (
@@ -288,8 +296,13 @@ export default function App() {
                 onSettingsChange={setSettings}
               />
               <GenerateView
+                models={models}
                 selectedModel={selectedModel}
+                onSelectModel={setSelectedModel}
                 onGenerate={handleGenerate}
+                onEject={handleEject}
+                onGetModels={() => setActiveSection("models")}
+                modelLoaded={modelLoaded}
                 lastCompleted={lastCompleted}
                 runningJob={runningJob}
                 remixEntry={remixEntry}

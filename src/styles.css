@@ -248,47 +248,52 @@ body {
    TOP BAR — model as hero
    ═══════════════════════════════════════════════ */
 
+/* TopBar — full-width window chrome row */
 .topbar {
   display: flex;
   align-items: center;
-  height: 52px;
-  padding: 0 16px;
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border);
-  gap: 16px;
-  box-shadow: var(--shadow-down);
-  z-index: var(--z-panel);
+  height: 38px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  background: var(--bg-primary);
+  position: relative;
 }
 
-.topbar__brand {
+.app--macos .topbar {
+  padding-left: 80px; /* clear traffic lights */
+}
+
+.topbar__sidebar-toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.topbar__logo {
-  font-size: var(--font-xl);
-}
-
-.topbar__name {
-  font-weight: 700;
-  font-size: var(--font-md);
-  letter-spacing: -0.01em;
-}
-
-.topbar__version {
-  font-size: var(--font-xs);
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-full);
-  padding: 1px 6px;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
   color: var(--text-muted);
+  transition: color 0.15s;
 }
 
-.topbar__actions {
-  flex-shrink: 0;
+.topbar__sidebar-toggle:hover {
+  color: var(--text-primary);
 }
 
+.topbar__title {
+  font-size: var(--font-md);
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: -0.01em;
+  line-height: 1;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* Eject button — reused in GenerateView model bar */
 .topbar__eject {
   background: var(--bg-tertiary);
   border: 1px solid var(--border);
@@ -298,6 +303,7 @@ body {
   font-size: var(--font-md);
   cursor: pointer;
   transition: all 0.15s;
+  flex-shrink: 0;
 }
 
 .topbar__eject:hover {
@@ -306,8 +312,13 @@ body {
   background: rgba(239, 68, 68, 0.08);
 }
 
-.app--macos .topbar {
-  padding-left: 16px;
+/* Model bar inside GenerateView */
+.generate-view__model-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  flex-shrink: 0;
 }
 
 /* ── Model Dropdown ──────────────────────────────────────────── */
@@ -2672,52 +2683,66 @@ body {
 /* ── Icon Rail ───────────────────────────────────────────────────── */
 
 .icon-rail {
-  width: 56px;
-  min-width: 56px;
-  background: var(--bg-secondary);
+  width: 60px;
+  min-width: 60px;
+  background: var(--bg-primary);
   border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: 8px 0;
-  box-shadow: var(--shadow-sm);
   z-index: var(--z-rail);
   position: relative;
+  transition: width 0.15s ease, min-width 0.15s ease;
+  overflow: hidden;
 }
 
+.icon-rail--expanded {
+  width: 220px;
+  min-width: 220px;
+}
+
+/* ---- Indicator pill ---- */
 .icon-rail__indicator {
   position: absolute;
   left: 0;
   top: 0;
   width: 3px;
-  height: 20px;
-  border-radius: 0 3px 3px 0;
+  height: 40px;
+  border-radius: 0 4px 4px 0;
   background: var(--accent);
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.35);
   transition: transform 0.2s ease-out;
+  z-index: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .icon-rail__indicator {
+  .icon-rail__indicator,
+  .icon-rail {
     transition: none;
   }
 }
 
-.icon-rail__top,
+/* ---- Nav + Bottom containers ---- */
+.icon-rail__nav {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 8px;
+  gap: 2px;
+  flex: 1;
+}
+
 .icon-rail__bottom {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  padding: 4px 8px 12px;
   gap: 2px;
 }
 
+/* ---- Nav button (collapsed: centered icon) ---- */
 .icon-rail__btn {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  width: 48px;
-  height: 48px;
+  height: 40px;
   border: none;
   background: transparent;
   border-radius: var(--radius-md);
@@ -2725,56 +2750,76 @@ body {
   color: var(--text-muted);
   transition: color 0.15s, background 0.15s;
   position: relative;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+/* ---- Nav button (expanded: icon + label row) ---- */
+.icon-rail--expanded .icon-rail__btn {
+  justify-content: flex-start;
+  padding: 0 12px;
+  gap: 14px;
 }
 
 .icon-rail__btn:hover {
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  box-shadow: inset var(--shadow-sm);
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .icon-rail__btn--active {
-  background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--text-primary);
 }
 
 .icon-rail__btn--active:hover {
-  background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.04);
 }
 
+/* ---- Icon wrapper (fixed width for alignment) ---- */
+.icon-rail__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+/* ---- Labels ---- */
 .icon-rail__label {
-  font-size: var(--font-xs);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  font-size: var(--font-base);
+  font-weight: 400;
+  white-space: nowrap;
+  color: inherit;
+  letter-spacing: -0.01em;
 }
 
-.icon-rail__separator {
-  width: 24px;
-  border: none;
-  border-top: 1px solid var(--border-subtle);
-  margin: 4px auto;
-}
-
+/* ---- Badges ---- */
 .icon-rail__badge {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 7px;
-  height: 7px;
+  top: 6px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
   border-radius: var(--radius-full);
   background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-primary);
+}
+
+.icon-rail--expanded .icon-rail__badge {
+  position: static;
+  margin-left: auto;
+  box-shadow: none;
 }
 
 .icon-rail__badge--count {
   width: auto;
   height: auto;
-  padding: 0 4px;
+  padding: 0 5px;
   font-size: var(--font-xs);
   font-weight: 700;
-  line-height: 14px;
-  min-width: 14px;
+  line-height: 16px;
+  min-width: 16px;
   text-align: center;
   color: #fff;
 }
@@ -2792,11 +2837,6 @@ body {
   .icon-rail__badge--active {
     animation: none;
   }
-}
-
-/* macOS traffic light clearance */
-.app--macos .icon-rail {
-  padding-top: 40px;
 }
 
 /* ── Gallery ─────────────────────────────────────────────── */

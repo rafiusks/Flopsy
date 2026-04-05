@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default capabilities for Flopsy","local":true,"windows":["*"],"permissions":["core:default",{"identifier":"shell:allow-execute","allow":[{"args":true,"name":"flopsy-backend","sidecar":true}]},"shell:allow-spawn","shell:allow-stdin-write","shell:allow-kill","shell:allow-open","os:default"]}}
