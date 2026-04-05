@@ -164,6 +164,57 @@ export interface DiskUsage {
   free_disk_mb: number;
 }
 
+// ── Upscale / Face Restore / Enhance ────────────────────────
+
+export interface UpscaleResult {
+  output_path: string;
+  original_size: [number, number];
+  upscaled_size: [number, number];
+  scale_factor: number;
+  model: string;
+  time_seconds: number;
+}
+
+export interface UpscalerModelInfo {
+  id: string;
+  name: string;
+  description: string;
+  native_scale: number;
+  size_mb: number;
+  is_downloaded: boolean;
+}
+
+export interface FaceRestoreResult {
+  output_path: string;
+  original_size: [number, number];
+  output_size: [number, number];
+  num_faces_detected: number;
+  num_faces_restored: number;
+  model: string;
+  time_seconds: number;
+}
+
+export interface FaceModelInfo {
+  id: string;
+  name: string;
+  description: string;
+  size_mb: number;
+  detection_model_size_mb: number;
+  is_downloaded: boolean;
+}
+
+export interface EnhanceResult {
+  output_path: string;
+  original_size: [number, number];
+  output_size: [number, number];
+  faces_restored: number;
+  face_restore_time: number | null;
+  upscale_time: number | null;
+  total_time: number;
+  face_model_used: string | null;
+  upscaler_model_used: string | null;
+}
+
 export const api = {
   health: () => request<{ status: string; version: string }>("/api/health"),
   getHardware: () => request<HardwareProfile>("/api/hardware"),
@@ -233,6 +284,71 @@ export const api = {
   deleteLocalModel: (modelId: string) =>
     request<{ status: string }>(`/api/models/local?model_id=${encodeURIComponent(modelId)}`, {
       method: "DELETE",
+    }),
+
+  // ── Upscale ──────────────────────────────────────────────
+  upscaleImage: (galleryId: string, scale = 4, model = "realesrgan-x4plus") =>
+    request<UpscaleResult>("/api/upscale", {
+      method: "POST",
+      body: JSON.stringify({ gallery_id: galleryId, scale, model }),
+    }),
+  getUpscalerModels: () =>
+    request<{ models: UpscalerModelInfo[] }>("/api/upscale/models"),
+  downloadUpscalerModel: (model = "realesrgan-x4plus") =>
+    request<{ status: string; model: string }>("/api/upscale/download", {
+      method: "POST",
+      body: JSON.stringify({ model }),
+    }),
+
+  // ── Face Restore ────────────────────────────────────────
+  restoreFaces: (
+    galleryId: string,
+    model = "gfpgan-v1.4",
+    onlyCenterFace = false,
+    weight = 0.5,
+  ) =>
+    request<FaceRestoreResult>("/api/face-restore", {
+      method: "POST",
+      body: JSON.stringify({
+        gallery_id: galleryId,
+        model,
+        only_center_face: onlyCenterFace,
+        weight,
+      }),
+    }),
+  getFaceModels: () =>
+    request<{ models: FaceModelInfo[] }>("/api/face-restore/models"),
+  downloadFaceModel: (model = "gfpgan-v1.4") =>
+    request<{ status: string; model: string }>("/api/face-restore/download", {
+      method: "POST",
+      body: JSON.stringify({ model }),
+    }),
+
+  // ── Enhance (one-click) ─────────────────────────────────
+  enhanceImage: (
+    galleryId: string,
+    scale = 4,
+    options: {
+      upscalerModel?: string;
+      faceModel?: string;
+      faceWeight?: number;
+      onlyCenterFace?: boolean;
+      skipFaceRestore?: boolean;
+      skipUpscale?: boolean;
+    } = {},
+  ) =>
+    request<EnhanceResult>("/api/enhance", {
+      method: "POST",
+      body: JSON.stringify({
+        gallery_id: galleryId,
+        scale,
+        upscaler_model: options.upscalerModel ?? "realesrgan-x4plus",
+        face_model: options.faceModel ?? "gfpgan-v1.4",
+        face_weight: options.faceWeight ?? 0.5,
+        only_center_face: options.onlyCenterFace ?? false,
+        skip_face_restore: options.skipFaceRestore ?? false,
+        skip_upscale: options.skipUpscale ?? false,
+      }),
     }),
 
   // ── Gallery ───────────────────────────────────────────────

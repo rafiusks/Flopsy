@@ -57,10 +57,13 @@ class GenerationRequest:
     steps: int = 20
     guidance_scale: float = 7.5
     seed: int | None = None
-    # Performance tuning (optional — defaults applied at load time)
+    # Performance tuning (optional -- defaults applied at load time)
     deepcache_interval: int | None = None   # None = use load-time default (3)
     tome_ratio: float | None = None         # None = use load-time default (0.4)
     perf_preset: str | None = None          # "quality", "balanced", "speed", "maximum"
+    # Auto-upscale after generation (optional)
+    auto_upscale: int | None = None         # None = off, 2 or 4 = scale factor
+    upscaler_model: str = "realesrgan-x4plus"
 
 
 @dataclass
@@ -111,6 +114,8 @@ class InferenceEngine:
         self._active_backend: str | None = None  # "mlx", "coreml", or "diffusers"
         self._current_model_id: str | None = None
         self._lcm_active: bool = False
+        self._upscaler_state = None   # UpscalerState | None
+        self._face_restore_state = None  # FaceRestoreState | None
 
         self._device = self._resolve_device()
         self._dtype = self._resolve_dtype()
@@ -344,6 +349,17 @@ class InferenceEngine:
     def generate(self, request: GenerationRequest, step_callback=None) -> GenerationResult:
         """Generate image via active backend, save to gallery."""
         import torch
+        import psutil
+
+        # Memory check before generation -- unload post-processing models if tight
+        available_gb = psutil.virtual_memory().available / (1024**3)
+        if available_gb < 6.0:
+            if self._upscaler_state:
+                logger.info(f"Low memory ({available_gb:.1f}GB) -- unloading upscaler")
+                self.unload_upscaler()
+            if self._face_restore_state:
+                logger.info(f"Low memory ({available_gb:.1f}GB) -- unloading face restorer")
+                self.unload_face_restorer()
 
         if self._current_model_id != request.model_id:
             self.load_model(request.model_id)
@@ -422,6 +438,21 @@ class InferenceEngine:
 
         # Save to gallery
         gallery_id = self._save_to_gallery(image, request, seed, metrics)
+
+        # Auto-upscale as a follow-up step (generation result is already saved)
+        if request.auto_upscale and request.auto_upscale in (2, 4):
+            try:
+                upscale_result = self.upscale_image(
+                    image, scale=request.auto_upscale, model=request.upscaler_model
+                )
+                import uuid as _uuid
+                short_id = _uuid.uuid4().hex[:6]
+                gallery_path = self.gallery_dir / f"{gallery_id}.png"
+                upscaled_path = gallery_path.parent / f"{gallery_path.stem}_upscaled_{request.auto_upscale}x_{short_id}.png"
+                upscale_result.image.save(str(upscaled_path))
+                logger.info(f"Auto-upscaled to {upscale_result.upscaled_size} in {upscale_result.time_seconds}s")
+            except Exception as e:
+                logger.error(f"Auto-upscale failed: {e}")
 
         # Encode to base64
         buffer = io.BytesIO()
@@ -528,6 +559,117 @@ class InferenceEngine:
         if self._coreml_state is not None:
             return self._coreml_state.pipeline_type
         return None
+
+    # ------------------------------------------------------------------
+    # Upscaler + Face Restore
+    # ------------------------------------------------------------------
+
+    def load_upscaler(
+        self,
+        model: str = "realesrgan-x4plus",
+        tile_size: int = 400,
+    ) -> dict:
+        """Load an upscaler model. Lazy -- only loads when first needed."""
+        from flopsy.upscaler import UpscalerModel, load_upscaler
+
+        model_key = UpscalerModel(model)
+
+        # Already loaded?
+        if self._upscaler_state and self._upscaler_state.model_key == model_key:
+            return {"status": "already_loaded", "model": model}
+
+        # Unload previous upscaler if different model
+        if self._upscaler_state:
+            from flopsy.upscaler import unload
+            unload(self._upscaler_state)
+            self._upscaler_state = None
+
+        self._upscaler_state = load_upscaler(model_key, tile_size=tile_size)
+        return {"status": "loaded", "model": model}
+
+    def upscale_image(
+        self,
+        image,
+        scale: int = 4,
+        model: str = "realesrgan-x4plus",
+    ):
+        """Upscale an image. Loads the upscaler model on-demand if needed."""
+        # Lazy load
+        if not self._upscaler_state or self._upscaler_state.model_key.value != model:
+            self.load_upscaler(model)
+
+        from flopsy.upscaler import upscale
+        return upscale(self._upscaler_state, image, scale=scale)
+
+    def unload_upscaler(self) -> None:
+        """Explicitly unload the upscaler to free memory."""
+        if self._upscaler_state:
+            from flopsy.upscaler import unload
+            unload(self._upscaler_state)
+            self._upscaler_state = None
+
+    def load_face_restorer(self, model: str = "gfpgan-v1.4") -> dict:
+        """Load a face restoration model."""
+        from flopsy.face_restore import FaceRestoreModel, load_face_restorer
+
+        model_key = FaceRestoreModel(model)
+
+        if self._face_restore_state and self._face_restore_state.model_key == model_key:
+            return {"status": "already_loaded", "model": model}
+
+        if self._face_restore_state:
+            from flopsy.face_restore import unload_face_restorer
+            unload_face_restorer(self._face_restore_state)
+            self._face_restore_state = None
+
+        self._face_restore_state = load_face_restorer(model_key)
+        return {"status": "loaded", "model": model}
+
+    def restore_faces(
+        self,
+        image,
+        model: str = "gfpgan-v1.4",
+        only_center_face: bool = False,
+        weight: float = 0.5,
+        use_bg_upsampler: bool = True,
+    ):
+        """Restore faces in an image. Loads model on-demand if needed."""
+        if not self._face_restore_state or self._face_restore_state.model_key.value != model:
+            self.load_face_restorer(model)
+
+        # Set bg_upsampler at enhance-time to avoid stale references
+        bg_upsampler = None
+        if use_bg_upsampler and self._upscaler_state and hasattr(self._upscaler_state.upsampler, 'enhance'):
+            bg_upsampler = self._upscaler_state.upsampler
+        self._face_restore_state.restorer.bg_upsampler = bg_upsampler
+
+        from flopsy.face_restore import restore_faces
+        return restore_faces(
+            self._face_restore_state, image,
+            only_center_face=only_center_face, weight=weight,
+        )
+
+    def unload_face_restorer(self) -> None:
+        """Explicitly unload face restorer to free memory."""
+        if self._face_restore_state:
+            from flopsy.face_restore import unload_face_restorer
+            unload_face_restorer(self._face_restore_state)
+            self._face_restore_state = None
+
+    def check_enhance_memory(self, need_face: bool, need_upscale: bool) -> None:
+        """Raise if insufficient memory for the enhance pipeline."""
+        import psutil
+        available_gb = psutil.virtual_memory().available / (1024**3)
+        needed_gb = 1.0  # base safety margin
+        if need_face and not self._face_restore_state:
+            needed_gb += 0.5
+        if need_upscale and not self._upscaler_state:
+            needed_gb += 0.2
+        if available_gb < needed_gb:
+            raise RuntimeError(
+                f"Insufficient memory for enhance pipeline: {available_gb:.1f}GB available, "
+                f"~{needed_gb:.1f}GB needed. Try closing other apps or unloading the diffusion model."
+            )
 
     def _save_to_gallery(self, image, request: GenerationRequest, seed: int, metrics: BackendMetrics) -> str:
         """Save image + metadata JSON to gallery directory."""

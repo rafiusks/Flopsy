@@ -17,6 +17,7 @@ npm run tauri dev        # Full Tauri dev (launches backend sidecar + frontend)
 cd backend
 /opt/homebrew/opt/python@3.12/libexec/bin/python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,perf]"       # Dev + perf optimizations (DeepCache, ToMe, peft)
+pip install -e ".[upscale]"        # Optional: Real-ESRGAN + SwinIR upscaling + GFPGAN face restore
 pip install -e ".[coreml]"         # Optional: Core ML backend (macOS only)
 pip install --no-deps "git+https://github.com/apple/ml-stable-diffusion.git"  # Optional: Core ML pipeline
 flopsy-backend           # Start FastAPI server on :18423
@@ -60,6 +61,8 @@ WebSocket generation: `ws://localhost:18423/ws/generate`
 - `backend/flopsy/backend_coreml.py` — Core ML backend for SD/SDXL on Apple Silicon (~25% faster than MPS)
 - `backend/flopsy/coreml_convert.py` — Diffusers → Core ML conversion utility
 - `backend/flopsy/benchmark.py` — Inference benchmark harness (CLI + API)
+- `backend/flopsy/upscaler.py` — Real-ESRGAN + SwinIR super-resolution upscaling with tile mode
+- `backend/flopsy/face_restore.py` — GFPGAN face restoration with MPS fallback
 - `src/hooks/useGenerate.ts` — WebSocket generation hook (progress, preview, cancel)
 - `src/components/GenerateView.tsx` — Generation UI with progress and metrics
 - `src/components/SettingsPanel.tsx` — Generation settings with arch-aware resolution presets
@@ -126,6 +129,20 @@ The `api-contract-checker` agent can verify this.
 - VAE tiling always enabled on MPS — prevents Metal allocation crash during VAE decode
 - `PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0` must NOT be set — causes 16GB Metal pre-allocation crash on <32GB Macs
 - Memory decisions use live `psutil.virtual_memory().available`, not boot-time profile
+
+### Upscaler & Face Restore
+- Upscaler models cached at `~/.flopsy/models/upscalers/`, face models at `~/.flopsy/models/face_restore/`
+- Real-ESRGAN uses FP32 on MPS (FP16 causes NaN artifacts), FP16 on CUDA
+- SwinIR needs tile mode (400px default) to avoid Metal OOM with large images
+- SwinIR is ~5-6x slower than Real-ESRGAN on MPS (~28s vs ~5s for 512x768 at 4x). Better texture quality but only worth it for photorealistic content
+- MPS warm-up run required (64x64 dummy) to avoid 2-3x slower first inference
+- GFPGAN needs `PYTORCH_ENABLE_MPS_FALLBACK=1` (set at module level in face_restore.py)
+- Face detection model (`detection_Resnet50_Final.pth`, 110MB) auto-downloaded by facexlib on first use
+- Upscaler/face-restorer auto-unload when memory < 6GB before generation
+- Enhance pipeline: face-restore runs FIRST at native res, THEN upscale (not reverse)
+- `bg_upsampler` set at enhance-time, NOT load-time, to avoid stale references
+- API endpoints accept `gallery_id` (not file paths) for security
+- `basicsr`/`realesrgan`/`gfpgan` import `torchvision.transforms.functional_tensor` (removed in torchvision 0.18+). Monkey-patched via `sys.modules` at top of `upscaler.py` and `face_restore.py` -- must run before any basicsr import
 
 ### Downloads & Models
 - Downloaded models live at `~/.flopsy/models/`, gallery at `~/.flopsy/gallery/`, preview cache at `~/.flopsy/cache/previews/`

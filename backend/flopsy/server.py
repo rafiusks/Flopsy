@@ -20,6 +20,8 @@ from fastapi.responses import FileResponse, Response
 import aiohttp
 from pydantic import BaseModel
 
+from pydantic import field_validator, model_validator
+
 from flopsy.hardware import detect_hardware, SystemProfile
 from flopsy.engine import InferenceEngine, GenerationRequest
 from flopsy.sources import (
@@ -848,10 +850,419 @@ async def get_model_preview(model_id: str):
         raise HTTPException(502, "Failed to fetch preview")
 
 
-# ── Gallery routes ───────────────────────────────────────────────
+# ── Upscale / Face-Restore / Enhance routes ─────────────────────
 
 GALLERY_DIR = Path.home() / ".flopsy" / "gallery"
+ALLOWED_IMAGE_DIRS = [GALLERY_DIR]
 _GALLERY_ID_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+
+# -- Upscale models --
+
+try:
+    from flopsy.upscaler import UpscalerModel, MODEL_INFO as UPSCALER_MODEL_INFO, UPSCALER_MODEL_DIR
+    VALID_UPSCALER_MODELS = {m.value for m in UpscalerModel}
+except ImportError:
+    VALID_UPSCALER_MODELS = set()
+
+# -- Face restore models --
+
+try:
+    from flopsy.face_restore import FaceRestoreModel, MODEL_INFO_FACE, FACE_MODEL_DIR
+    VALID_FACE_MODELS = {m.value for m in FaceRestoreModel}
+except ImportError:
+    VALID_FACE_MODELS = set()
+
+
+def _resolve_gallery_image(gallery_id: str) -> Path:
+    """Resolve a gallery_id to an image path, with validation."""
+    if not _GALLERY_ID_RE.match(gallery_id):
+        raise HTTPException(400, "Invalid gallery ID")
+    img_path = GALLERY_DIR / f"{gallery_id}.png"
+    if not img_path.exists():
+        raise HTTPException(404, f"Gallery image not found: {gallery_id}")
+    return img_path
+
+
+class UpscaleRequest(BaseModel):
+    gallery_id: str
+    scale: int = 4
+    model: str = "realesrgan-x4plus"
+
+    @field_validator("scale")
+    @classmethod
+    def validate_scale(cls, v: int) -> int:
+        if v not in (2, 4):
+            raise ValueError("Scale must be 2 or 4")
+        return v
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, v: str) -> str:
+        if VALID_UPSCALER_MODELS and v not in VALID_UPSCALER_MODELS:
+            raise ValueError(f"Unknown model '{v}'. Valid: {sorted(VALID_UPSCALER_MODELS)}")
+        return v
+
+
+class UpscaleResponse(BaseModel):
+    output_path: str
+    original_size: list[int]
+    upscaled_size: list[int]
+    scale_factor: int
+    model: str
+    time_seconds: float
+
+
+@app.post("/api/upscale", response_model=UpscaleResponse)
+async def upscale_image(req: UpscaleRequest):
+    """Upscale a gallery image. Returns path to the upscaled image."""
+    from PIL import Image as PILImage
+
+    src = _resolve_gallery_image(req.gallery_id)
+
+    async with inference_lock:
+        loop = asyncio.get_running_loop()
+        img = PILImage.open(src).convert("RGB")
+
+        result = await loop.run_in_executor(
+            None, engine.upscale_image, img, req.scale, req.model
+        )
+
+    # Save with unique suffix to avoid overwriting previous upscales
+    import uuid
+    short_id = uuid.uuid4().hex[:6]
+    suffix = src.suffix or ".png"
+    output_path = src.parent / f"{src.stem}_upscaled_{req.scale}x_{short_id}{suffix}"
+    save_kwargs = {}
+    if suffix.lower() in (".jpg", ".jpeg", ".webp"):
+        save_kwargs["quality"] = 95
+    result.image.save(str(output_path), **save_kwargs)
+
+    return UpscaleResponse(
+        output_path=str(output_path),
+        original_size=list(result.original_size),
+        upscaled_size=list(result.upscaled_size),
+        scale_factor=result.scale_factor,
+        model=result.model_name,
+        time_seconds=result.time_seconds,
+    )
+
+
+class UpscalerModelResponse(BaseModel):
+    id: str
+    name: str
+    description: str
+    native_scale: int
+    size_mb: int
+    is_downloaded: bool
+
+
+class UpscalerModelListResponse(BaseModel):
+    models: list[UpscalerModelResponse]
+
+
+@app.get("/api/upscale/models", response_model=UpscalerModelListResponse)
+async def list_upscaler_models():
+    """List available upscaler models with download status."""
+    if not VALID_UPSCALER_MODELS:
+        return UpscalerModelListResponse(models=[])
+
+    models = []
+    for key, info in UPSCALER_MODEL_INFO.items():
+        model_path = UPSCALER_MODEL_DIR / info["file_name"]
+        models.append(UpscalerModelResponse(
+            id=key.value,
+            name=info["name"],
+            description=info["description"],
+            native_scale=info["native_scale"],
+            size_mb=info["size_mb"],
+            is_downloaded=model_path.exists(),
+        ))
+    return UpscalerModelListResponse(models=models)
+
+
+class UpscalerDownloadRequest(BaseModel):
+    model: str = "realesrgan-x4plus"
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, v: str) -> str:
+        if VALID_UPSCALER_MODELS and v not in VALID_UPSCALER_MODELS:
+            raise ValueError(f"Unknown model '{v}'. Valid: {sorted(VALID_UPSCALER_MODELS)}")
+        return v
+
+
+@app.post("/api/upscale/download")
+async def download_upscaler_model(req: UpscalerDownloadRequest):
+    """Pre-download an upscaler model without loading it."""
+    from flopsy.upscaler import UpscalerModel as UM, download_model
+    model_key = UM(req.model)
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, download_model, model_key)
+    return {"status": "downloaded", "model": req.model}
+
+
+# -- Face Restore endpoints --
+
+class FaceRestoreRequest(BaseModel):
+    gallery_id: str
+    model: str = "gfpgan-v1.4"
+    only_center_face: bool = False
+    weight: float = 0.5
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, v: str) -> str:
+        if VALID_FACE_MODELS and v not in VALID_FACE_MODELS:
+            raise ValueError(f"Unknown model '{v}'. Valid: {sorted(VALID_FACE_MODELS)}")
+        return v
+
+    @field_validator("weight")
+    @classmethod
+    def validate_weight(cls, v: float) -> float:
+        if not 0.0 <= v <= 1.0:
+            raise ValueError("Weight must be between 0.0 and 1.0")
+        return v
+
+
+class FaceRestoreResponse(BaseModel):
+    output_path: str
+    original_size: list[int]
+    output_size: list[int]
+    num_faces_detected: int
+    num_faces_restored: int
+    model: str
+    time_seconds: float
+
+
+@app.post("/api/face-restore", response_model=FaceRestoreResponse)
+async def face_restore(req: FaceRestoreRequest):
+    """Restore faces in a gallery image using GFPGAN."""
+    from PIL import Image as PILImage
+
+    src = _resolve_gallery_image(req.gallery_id)
+
+    async with inference_lock:
+        loop = asyncio.get_running_loop()
+        img = PILImage.open(src).convert("RGB")
+        result = await loop.run_in_executor(
+            None, engine.restore_faces, img, req.model,
+            req.only_center_face, req.weight,
+        )
+
+    import uuid
+    short_id = uuid.uuid4().hex[:6]
+    suffix = src.suffix or ".png"
+    output_path = src.parent / f"{src.stem}_facefix_{short_id}{suffix}"
+    save_kwargs = {}
+    if suffix.lower() in (".jpg", ".jpeg", ".webp"):
+        save_kwargs["quality"] = 95
+    result.image.save(str(output_path), **save_kwargs)
+
+    return FaceRestoreResponse(
+        output_path=str(output_path),
+        original_size=list(result.original_size),
+        output_size=list(result.output_size),
+        num_faces_detected=result.num_faces_detected,
+        num_faces_restored=result.num_faces_restored,
+        model=result.model_name,
+        time_seconds=result.time_seconds,
+    )
+
+
+class FaceModelResponse(BaseModel):
+    id: str
+    name: str
+    description: str
+    size_mb: int
+    detection_model_size_mb: int
+    is_downloaded: bool
+
+
+class FaceModelListResponse(BaseModel):
+    models: list[FaceModelResponse]
+
+
+@app.get("/api/face-restore/models", response_model=FaceModelListResponse)
+async def list_face_models():
+    """List available face restoration models with download status."""
+    if not VALID_FACE_MODELS:
+        return FaceModelListResponse(models=[])
+
+    models = []
+    for key, info in MODEL_INFO_FACE.items():
+        model_path = FACE_MODEL_DIR / info["file_name"]
+        models.append(FaceModelResponse(
+            id=key.value,
+            name=info["name"],
+            description=info["description"],
+            size_mb=info["size_mb"],
+            detection_model_size_mb=info["detection_model_size_mb"],
+            is_downloaded=model_path.exists(),
+        ))
+    return FaceModelListResponse(models=models)
+
+
+class FaceDownloadRequest(BaseModel):
+    model: str = "gfpgan-v1.4"
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, v: str) -> str:
+        if VALID_FACE_MODELS and v not in VALID_FACE_MODELS:
+            raise ValueError(f"Unknown model '{v}'. Valid: {sorted(VALID_FACE_MODELS)}")
+        return v
+
+
+@app.post("/api/face-restore/download")
+async def download_face_model_endpoint(req: FaceDownloadRequest):
+    """Pre-download a face restoration model."""
+    from flopsy.face_restore import FaceRestoreModel as FRM, download_face_model
+    model_key = FRM(req.model)
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, download_face_model, model_key)
+    return {"status": "downloaded", "model": req.model}
+
+
+# -- Enhance (one-click: face-restore -> upscale) --
+
+class EnhanceRequest(BaseModel):
+    gallery_id: str
+    scale: int = 4
+    upscaler_model: str = "realesrgan-x4plus"
+    face_model: str = "gfpgan-v1.4"
+    face_weight: float = 0.5
+    only_center_face: bool = False
+    skip_face_restore: bool = False
+    skip_upscale: bool = False
+
+    @model_validator(mode="after")
+    def check_not_both_skipped(self) -> "EnhanceRequest":
+        if self.skip_face_restore and self.skip_upscale:
+            raise ValueError(
+                "Cannot skip both face restore and upscale -- "
+                "at least one processing step must be enabled"
+            )
+        return self
+
+    @field_validator("scale")
+    @classmethod
+    def validate_scale(cls, v: int) -> int:
+        if v not in (2, 4):
+            raise ValueError("Scale must be 2 or 4")
+        return v
+
+    @field_validator("upscaler_model")
+    @classmethod
+    def validate_upscaler_model(cls, v: str) -> str:
+        if VALID_UPSCALER_MODELS and v not in VALID_UPSCALER_MODELS:
+            raise ValueError(f"Unknown upscaler model '{v}'")
+        return v
+
+    @field_validator("face_model")
+    @classmethod
+    def validate_face_model(cls, v: str) -> str:
+        if VALID_FACE_MODELS and v not in VALID_FACE_MODELS:
+            raise ValueError(f"Unknown face model '{v}'")
+        return v
+
+    @field_validator("face_weight")
+    @classmethod
+    def validate_face_weight(cls, v: float) -> float:
+        if not 0.0 <= v <= 1.0:
+            raise ValueError("face_weight must be between 0.0 and 1.0")
+        return v
+
+
+class EnhanceResponse(BaseModel):
+    output_path: str
+    original_size: list[int]
+    output_size: list[int]
+    faces_restored: int
+    face_restore_time: float | None
+    upscale_time: float | None
+    total_time: float
+    face_model_used: str | None = None
+    upscaler_model_used: str | None = None
+
+
+@app.post("/api/enhance", response_model=EnhanceResponse)
+async def enhance_image(req: EnhanceRequest):
+    """One-click enhance: face-restore -> upscale in optimal order."""
+    from functools import partial
+    from PIL import Image as PILImage
+    import time as _time
+    import uuid
+
+    src = _resolve_gallery_image(req.gallery_id)
+
+    engine.check_enhance_memory(
+        need_face=not req.skip_face_restore,
+        need_upscale=not req.skip_upscale,
+    )
+
+    async with inference_lock:
+        loop = asyncio.get_running_loop()
+        img = PILImage.open(src).convert("RGB")
+        original_size = img.size
+        total_start = _time.perf_counter()
+
+        faces_restored = 0
+        face_time = None
+        upscale_time = None
+        face_model_used = None
+        upscaler_model_used = None
+
+        # Step 1: Face restore (at native resolution -- optimal for GFPGAN)
+        if not req.skip_face_restore:
+            face_fn = partial(
+                engine.restore_faces, img,
+                model=req.face_model,
+                only_center_face=req.only_center_face,
+                weight=req.face_weight,
+                use_bg_upsampler=False,
+            )
+            face_result = await loop.run_in_executor(None, face_fn)
+            img = face_result.image
+            faces_restored = face_result.num_faces_restored
+            face_time = face_result.time_seconds
+            face_model_used = face_result.model_name
+
+        # Step 2: Upscale (on the face-restored image)
+        if not req.skip_upscale:
+            upscale_fn = partial(
+                engine.upscale_image, img,
+                scale=req.scale,
+                model=req.upscaler_model,
+            )
+            upscale_result = await loop.run_in_executor(None, upscale_fn)
+            img = upscale_result.image
+            upscale_time = upscale_result.time_seconds
+            upscaler_model_used = upscale_result.model_name
+
+        total_time = round(_time.perf_counter() - total_start, 2)
+
+    short_id = uuid.uuid4().hex[:6]
+    suffix = src.suffix or ".png"
+    output_path = src.parent / f"{src.stem}_enhanced_{short_id}{suffix}"
+    save_kwargs = {}
+    if suffix.lower() in (".jpg", ".jpeg", ".webp"):
+        save_kwargs["quality"] = 95
+    img.save(str(output_path), **save_kwargs)
+
+    return EnhanceResponse(
+        output_path=str(output_path),
+        original_size=list(original_size),
+        output_size=list(img.size),
+        faces_restored=faces_restored,
+        face_restore_time=face_time,
+        upscale_time=upscale_time,
+        total_time=total_time,
+        face_model_used=face_model_used,
+        upscaler_model_used=upscaler_model_used,
+    )
+
+
+# ── Gallery routes ───────────────────────────────────────────────
 
 
 def _validate_gallery_id(gallery_id: str) -> None:
