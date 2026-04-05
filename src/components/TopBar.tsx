@@ -1,12 +1,11 @@
 /**
  * TopBar — model-as-hero, always visible.
  *
- * Inspired by LM Studio: the loaded model sits dead center
- * as the single most prominent UI element. You always know
- * what you're running.
+ * Custom model dropdown (combobox), version badge, drag region.
  */
 
 import { ModelInfo } from "../lib/api";
+import ModelDropdown from "./ModelDropdown";
 
 interface Props {
   models: ModelInfo[];
@@ -17,68 +16,37 @@ interface Props {
   modelLoaded: boolean;
 }
 
-function compatDot(level: string) {
-  const colors: Record<string, string> = {
-    full: "#22c55e",
-    compatible: "#eab308",
-    tight: "#f97316",
-    incompatible: "#ef4444",
-  };
+export default function TopBar({
+  models,
+  selectedModel,
+  onSelectModel,
+  onEject,
+  onGetModels,
+  modelLoaded,
+}: Props) {
   return (
-    <span
-      className="topbar__compat-dot"
-      style={{ backgroundColor: colors[level] || "#6b7280" }}
-    />
-  );
-}
-
-export default function TopBar({ models, selectedModel, onSelectModel, onEject, onGetModels, modelLoaded }: Props) {
-  return (
-    <header className="topbar">
+    <header className="topbar" data-tauri-drag-region>
       <div className="topbar__brand">
         <span className="topbar__logo">🐰</span>
         <span className="topbar__name">Flopsy</span>
+        <span className="topbar__version">alpha</span>
       </div>
 
-      <div className="topbar__model-selector">
-        <select
-          className="topbar__select"
-          value={selectedModel?.id ?? ""}
-          onChange={(e) => {
-            const model = models.find((m) => m.id === e.target.value);
-            if (model) onSelectModel(model);
-          }}
-        >
-          <option value="" disabled>
-            Select a model...
-          </option>
-          {models.map((model) => (
-            <option
-              key={model.id}
-              value={model.id}
-              disabled={model.compatibility === "incompatible"}
-            >
-              {model.compatibility === "incompatible" ? "⛔ " : ""}
-              {model.name}
-              {model.compatibility === "full" ? " ✓" : ""}
-            </option>
-          ))}
-        </select>
-
-        <button className="topbar__get-models" onClick={onGetModels}>
-          Get Models →
-        </button>
-
-        {selectedModel && (
-          <div className="topbar__model-meta">
-            {compatDot(selectedModel.compatibility)}
-          </div>
-        )}
-      </div>
+      <ModelDropdown
+        models={models}
+        selectedModel={selectedModel}
+        onSelectModel={onSelectModel}
+        onBrowseModels={onGetModels}
+      />
 
       <div className="topbar__actions">
         {modelLoaded && (
-          <button className="topbar__eject" onClick={onEject} title="Unload model from memory" aria-label="Unload model">
+          <button
+            className="topbar__eject"
+            onClick={onEject}
+            data-tooltip="Unload model"
+            aria-label="Unload model"
+          >
             ⏏
           </button>
         )}
