@@ -44,7 +44,8 @@ Three-process stack communicating over HTTP:
 - **backend/flopsy/** — Python FastAPI server. Hardware detection, model registry, triple-backend inference engine (MLX + Core ML + Diffusers).
 
 Backend API base: `http://localhost:18423`
-WebSocket generation: `ws://localhost:18423/ws/generate`
+WebSocket job queue: `ws://localhost:18423/ws/queue`
+Legacy WebSocket: `ws://localhost:18423/ws/generate` (bridges to queue internally)
 
 ## Key Files
 
@@ -56,6 +57,8 @@ WebSocket generation: `ws://localhost:18423/ws/generate`
 - `backend/flopsy/engine.py` — Dispatch orchestrator: picks backend, resolution clamping, gallery saving
 - `backend/flopsy/backend_mlx.py` — MLX/mflux backend for FLUX models on Apple Silicon
 - `backend/flopsy/backend_diffusers.py` — Diffusers backend with MPS/CUDA optimizations
+- `backend/flopsy/job_queue.py` — Job queue: QueueManager, worker loop, WebSocket broadcasting
+- `backend/flopsy/job_store.py` — SQLite persistence for job history and crash recovery
 - `backend/flopsy/server.py` — FastAPI routes + WebSocket handler, entry point (`flopsy-backend` CLI)
 - `backend/flopsy/sources.py` — Model sources (HF/Civitai), download manager, featured models registry
 - `backend/flopsy/backend_coreml.py` — Core ML backend for SD/SDXL on Apple Silicon (~25% faster than MPS)
@@ -63,8 +66,9 @@ WebSocket generation: `ws://localhost:18423/ws/generate`
 - `backend/flopsy/benchmark.py` — Inference benchmark harness (CLI + API)
 - `backend/flopsy/upscaler.py` — Real-ESRGAN + SwinIR super-resolution upscaling with tile mode
 - `backend/flopsy/face_restore.py` — GFPGAN face restoration with MPS fallback
-- `src/hooks/useGenerate.ts` — WebSocket generation hook (progress, preview, cancel)
-- `src/components/GenerateView.tsx` — Generation UI with progress and metrics
+- `src/hooks/useJobQueue.ts` — Job queue WebSocket hook (submit, cancel, progress)
+- `src/components/QueuePanel.tsx` — Floating queue status panel with progress and cancel
+- `src/components/GenerateView.tsx` — Prompt form (submits to queue, non-blocking)
 - `src/components/SettingsPanel.tsx` — Generation settings with arch-aware resolution presets
 - `src-tauri/tauri.conf.json` — Tauri config, sidecar setup
 
@@ -96,8 +100,9 @@ The `api-contract-checker` agent can verify this.
 - Tauri sidecar config in `tauri.conf.json` under `plugins.shell.sidecar`
 
 ### Inference
-- `generate()` and `load_model()` run in `run_in_executor` — never call blocking PyTorch code directly in async routes
-- All inference is guarded by `inference_lock` (asyncio.Lock) — one generation at a time
+- All GPU work runs through a single-thread `ThreadPoolExecutor` owned by `QueueManager` — never call blocking PyTorch code directly in async routes
+- Jobs are queued via `asyncio.PriorityQueue`, processed sequentially by a single worker coroutine, persisted to SQLite (`~/.flopsy/queue.db`)
+- REST endpoints for upscale/face-restore/enhance submit to the queue internally and await completion
 - Safety checker is disabled (`safety_checker=None`) — many fine-tunes don't include it and it wastes 600MB VRAM
 - FLUX models need different generation args (no negative_prompt, guidance_scale=0 for schnell)
 
@@ -125,10 +130,11 @@ The `api-contract-checker` agent can verify this.
 
 ### MPS (Apple Silicon) Memory
 - Do NOT use SDPA (`AttnProcessor2_0`) on MPS — replaces attention slicing, causes 16GB Metal buffer crash at 1024x1024
-- Attention upcasting to fp32 required to avoid black images (NaN in fp16 softmax on MPS)
+- Attention upcasting (`upcast_attention` + `upcast_softmax`) to fp32 required to avoid black images (NaN in fp16 on MPS)
+- MPS warmup pass runs at model load time (1-step 256x256 latent-only) to trigger Metal shader compilation
+- Black image auto-retry: if mean pixel value < 1.0 after generation, retries with seed+1
 - VAE tiling always enabled on MPS — prevents Metal allocation crash during VAE decode
 - `PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0` must NOT be set — causes 16GB Metal pre-allocation crash on <32GB Macs
-- Memory decisions use live `psutil.virtual_memory().available`, not boot-time profile
 
 ### Upscaler & Face Restore
 - Upscaler models cached at `~/.flopsy/models/upscalers/`, face models at `~/.flopsy/models/face_restore/`
@@ -138,7 +144,9 @@ The `api-contract-checker` agent can verify this.
 - MPS warm-up run required (64x64 dummy) to avoid 2-3x slower first inference
 - GFPGAN needs `PYTORCH_ENABLE_MPS_FALLBACK=1` (set at module level in face_restore.py)
 - Face detection model (`detection_Resnet50_Final.pth`, 110MB) auto-downloaded by facexlib on first use
-- Upscaler/face-restorer auto-unload when memory < 6GB before generation
+- Upscaler/face-restorer always unloaded before generation (psutil can't see Metal allocations on unified memory)
+- 8x upscale supported (two passes through native 4x model)
+- Output cap: 8192px per dimension
 - Enhance pipeline: face-restore runs FIRST at native res, THEN upscale (not reverse)
 - `bg_upsampler` set at enhance-time, NOT load-time, to avoid stale references
 - API endpoints accept `gallery_id` (not file paths) for security

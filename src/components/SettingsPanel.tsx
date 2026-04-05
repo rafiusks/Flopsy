@@ -1,12 +1,16 @@
 /**
  * SettingsPanel — left sidebar with generation parameters.
  *
- * Inspired by Draw Things: vertical stack of settings sections,
- * each with a title, description, and sensible defaults.
- * Progressive disclosure comes later (Basic/Advanced/All tabs).
+ * Aspect ratio selector replaces the old flat resolution grid.
+ * Users pick a ratio (1:1, 4:3, 3:2, 16:9) and toggle landscape/portrait.
+ * Pixel dimensions are area-preserving per architecture.
  */
 
 import { ModelInfo } from "../lib/api";
+
+/* ─── Types ─── */
+
+export type Orientation = "landscape" | "portrait" | "square";
 
 export interface GenerationSettings {
   width: number;
@@ -14,6 +18,15 @@ export interface GenerationSettings {
   steps: number;
   guidanceScale: number;
   seed: number | null;
+  selectedRatio: string | null;
+  orientation: Orientation;
+  sizeMultiplier: number;
+}
+
+interface AspectRatio {
+  label: string;
+  w: number;
+  h: number;
 }
 
 interface Props {
@@ -21,6 +34,78 @@ interface Props {
   settings: GenerationSettings;
   onSettingsChange: (settings: GenerationSettings) => void;
 }
+
+/* ─── Constants ─── */
+
+const ASPECT_RATIOS: AspectRatio[] = [
+  { label: "1:1", w: 1, h: 1 },
+  { label: "4:3", w: 4, h: 3 },
+  { label: "3:2", w: 3, h: 2 },
+  { label: "16:9", w: 16, h: 9 },
+];
+
+/** Native training resolution per architecture. */
+const ARCH_BASE: Record<string, number> = {
+  sd: 512,
+  sdxl: 1024,
+  sd3: 1024,
+  flux: 1024,
+};
+
+/** Max dimension per side (matches RESOLUTION_LIMITS in engine.py). */
+const ARCH_MAX: Record<string, number> = {
+  sd: 768,
+  sdxl: 1536,
+  sd3: 1536,
+  flux: 1536,
+};
+
+const SIZE_MULTIPLIERS = [0.5, 0.75, 1, 1.25, 1.5];
+
+/* ─── Resolution computation ─── */
+
+function snapTo8(value: number): number {
+  return Math.max(8, Math.round(value / 8) * 8);
+}
+
+function computeDimensions(
+  ratio: AspectRatio,
+  arch: string,
+  orientation: Orientation,
+  multiplier: number = 1,
+): { width: number; height: number } {
+  const base = (ARCH_BASE[arch] ?? 1024) * multiplier;
+  const max = ARCH_MAX[arch] ?? 1536;
+  const targetArea = base * base;
+
+  let rw = ratio.w;
+  let rh = ratio.h;
+  if (orientation === "portrait") {
+    [rw, rh] = [rh, rw];
+  }
+
+  let width = Math.sqrt(targetArea * (rw / rh));
+  let height = Math.sqrt(targetArea * (rh / rw));
+
+  width = snapTo8(width);
+  height = snapTo8(height);
+
+  if (width > max) {
+    width = max;
+    height = snapTo8(width * (rh / rw));
+  }
+  if (height > max) {
+    height = max;
+    width = snapTo8(height * (rw / rh));
+  }
+
+  width = Math.max(128, width);
+  height = Math.max(128, height);
+
+  return { width, height };
+}
+
+/* ─── Sub-components ─── */
 
 function SettingsSection({
   title,
@@ -40,36 +125,45 @@ function SettingsSection({
   );
 }
 
-// Resolution presets per architecture.
-// max dimension per arch matches RESOLUTION_LIMITS in engine.py.
-const RESOLUTION_PRESETS: Record<string, { label: string; w: number; h: number }[]> = {
-  sd: [
-    { label: "512 × 512", w: 512, h: 512 },
-    { label: "512 × 768", w: 512, h: 768 },
-    { label: "768 × 512", w: 768, h: 512 },
-    { label: "768 × 768", w: 768, h: 768 },
-  ],
-  sdxl: [
-    { label: "1024 × 1024", w: 1024, h: 1024 },
-    { label: "1024 × 1280", w: 1024, h: 1280 },
-    { label: "1280 × 1024", w: 1280, h: 1024 },
-    { label: "768 × 1024", w: 768, h: 1024 },
-    { label: "1024 × 768", w: 1024, h: 768 },
-  ],
-  sd3: [
-    { label: "1024 × 1024", w: 1024, h: 1024 },
-    { label: "1024 × 1280", w: 1024, h: 1280 },
-    { label: "1280 × 1024", w: 1280, h: 1024 },
-    { label: "768 × 1024", w: 768, h: 1024 },
-    { label: "1024 × 768", w: 1024, h: 768 },
-  ],
-  flux: [
-    { label: "1024 × 1024", w: 1024, h: 1024 },
-    { label: "512 × 512", w: 512, h: 512 },
-    { label: "768 × 1024", w: 768, h: 1024 },
-    { label: "1024 × 768", w: 1024, h: 768 },
-  ],
-};
+function RatioIcon({ w, h }: { w: number; h: number }) {
+  const maxSize = 24;
+  const aspect = w / h;
+  let iconW: number;
+  let iconH: number;
+
+  if (aspect >= 1) {
+    iconW = maxSize;
+    iconH = Math.round(maxSize / aspect);
+  } else {
+    iconH = maxSize;
+    iconW = Math.round(maxSize * aspect);
+  }
+
+  return (
+    <div
+      className="ratio-icon"
+      style={{
+        width: maxSize,
+        height: maxSize,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <div
+        className="ratio-icon__shape"
+        style={{
+          width: iconW,
+          height: iconH,
+          border: "2px solid currentColor",
+          borderRadius: 2,
+        }}
+      />
+    </div>
+  );
+}
+
+/* ─── Main component ─── */
 
 export default function SettingsPanel({ selectedModel, settings, onSettingsChange }: Props) {
   if (!selectedModel) {
@@ -80,6 +174,70 @@ export default function SettingsPanel({ selectedModel, settings, onSettingsChang
         </div>
       </aside>
     );
+  }
+
+  const arch = selectedModel.arch ?? "sdxl";
+
+  function handleRatioSelect(ratio: AspectRatio) {
+    const isSquare = ratio.w === ratio.h;
+    const orientation: Orientation = isSquare
+      ? "square"
+      : settings.orientation === "square"
+        ? "landscape"
+        : settings.orientation;
+
+    const { width, height } = computeDimensions(ratio, arch, orientation, settings.sizeMultiplier);
+
+    onSettingsChange({
+      ...settings,
+      width,
+      height,
+      selectedRatio: ratio.label,
+      orientation,
+    });
+  }
+
+  function handleOrientationToggle() {
+    const newOrientation: Orientation =
+      settings.orientation === "landscape" ? "portrait" : "landscape";
+
+    const ratio = ASPECT_RATIOS.find((r) => r.label === settings.selectedRatio);
+    if (!ratio) return;
+
+    const { width, height } = computeDimensions(ratio, arch, newOrientation, settings.sizeMultiplier);
+
+    onSettingsChange({
+      ...settings,
+      width,
+      height,
+      orientation: newOrientation,
+    });
+  }
+
+  function handleMultiplierChange(multiplier: number) {
+    const ratio = ASPECT_RATIOS.find((r) => r.label === settings.selectedRatio);
+    if (!ratio) {
+      // No ratio selected — just update the multiplier state
+      onSettingsChange({ ...settings, sizeMultiplier: multiplier });
+      return;
+    }
+
+    const { width, height } = computeDimensions(ratio, arch, settings.orientation, multiplier);
+
+    onSettingsChange({
+      ...settings,
+      width,
+      height,
+      sizeMultiplier: multiplier,
+    });
+  }
+
+  function handleManualDimensionChange(field: "width" | "height", value: number) {
+    onSettingsChange({
+      ...settings,
+      [field]: snapTo8(value),
+      selectedRatio: null,
+    });
   }
 
   return (
@@ -96,27 +254,102 @@ export default function SettingsPanel({ selectedModel, settings, onSettingsChang
         </div>
       </SettingsSection>
 
-      {/* Resolution */}
+      {/* Aspect Ratio */}
+      <SettingsSection title="Aspect Ratio">
+        <div className="settings-panel__ratio-grid">
+          {ASPECT_RATIOS.map((ratio) => {
+            const isActive = settings.selectedRatio === ratio.label;
+            return (
+              <button
+                key={ratio.label}
+                className={`settings-panel__ratio-btn ${isActive ? "settings-panel__ratio-btn--active" : ""}`}
+                onClick={() => handleRatioSelect(ratio)}
+                title={`${ratio.label} aspect ratio`}
+              >
+                <RatioIcon w={ratio.w} h={ratio.h} />
+                <span>{ratio.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Orientation toggle — hidden for square */}
+        {settings.selectedRatio && settings.selectedRatio !== "1:1" && (
+          <button
+            className="settings-panel__orientation-toggle"
+            onClick={handleOrientationToggle}
+            title={`Switch to ${settings.orientation === "landscape" ? "portrait" : "landscape"}`}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4" />
+            </svg>
+            <span>
+              {settings.orientation === "landscape" ? "Landscape" : "Portrait"}
+            </span>
+          </button>
+        )}
+
+        {/* Size multiplier */}
+        {settings.selectedRatio && (
+          <div className="settings-panel__multiplier">
+            <span className="settings-panel__multiplier-label">Size</span>
+            <div className="settings-panel__multiplier-btns">
+              {SIZE_MULTIPLIERS.map((m) => (
+                <button
+                  key={m}
+                  className={`settings-panel__multiplier-btn ${settings.sizeMultiplier === m ? "settings-panel__multiplier-btn--active" : ""}`}
+                  onClick={() => handleMultiplierChange(m)}
+                  title={`${m}x base resolution`}
+                >
+                  {m}x
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Pixel dimensions display */}
+        <div className="settings-panel__dimensions">
+          <span className="settings-panel__dimensions-value">
+            {settings.width} &times; {settings.height} px
+          </span>
+          <span className="settings-panel__dimensions-info">
+            {arch.toUpperCase()} &mdash; native {ARCH_BASE[arch] ?? 1024}, max {ARCH_MAX[arch] ?? 1536}
+          </span>
+        </div>
+      </SettingsSection>
+
+      {/* Manual dimension overrides */}
       <SettingsSection
-        title="Image Size"
-        description={`Safe resolutions for ${selectedModel.arch?.toUpperCase() || "SD"} models.`}
+        title="Manual Size"
+        description="Override ratio with exact dimensions (multiples of 8)."
       >
-        <div className="settings-panel__res-grid">
-          {(RESOLUTION_PRESETS[selectedModel.arch] || RESOLUTION_PRESETS.sd).map((res) => (
-            <button
-              key={res.label}
-              className={`settings-panel__res-btn ${
-                settings.width === res.w && settings.height === res.h
-                  ? "settings-panel__res-btn--active"
-                  : ""
-              }`}
-              onClick={() =>
-                onSettingsChange({ ...settings, width: res.w, height: res.h })
-              }
-            >
-              {res.label}
-            </button>
-          ))}
+        <div className="settings-panel__manual-dims">
+          <label className="settings-panel__dim-field">
+            <span>W</span>
+            <input
+              type="number"
+              min={128}
+              max={ARCH_MAX[arch] ?? 1536}
+              step={8}
+              value={settings.width}
+              onChange={(e) => handleManualDimensionChange("width", +e.target.value)}
+              className="settings-panel__input"
+            />
+          </label>
+          <span className="settings-panel__dim-x">&times;</span>
+          <label className="settings-panel__dim-field">
+            <span>H</span>
+            <input
+              type="number"
+              min={128}
+              max={ARCH_MAX[arch] ?? 1536}
+              step={8}
+              value={settings.height}
+              onChange={(e) => handleManualDimensionChange("height", +e.target.value)}
+              className="settings-panel__input"
+            />
+          </label>
         </div>
       </SettingsSection>
 
@@ -142,7 +375,7 @@ export default function SettingsPanel({ selectedModel, settings, onSettingsChang
         </div>
       </SettingsSection>
 
-      {/* Guidance Scale — hidden for fast-gen models (they use guidance_scale=0) */}
+      {/* Guidance Scale — hidden for fast-gen models */}
       {!selectedModel.fast_gen && (
         <SettingsSection
           title="Guidance Scale"

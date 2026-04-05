@@ -17,6 +17,9 @@ interface Props {
   active: AppSection;
   onChange: (section: AppSection) => void;
   modelBrowserHasUpdate?: boolean;
+  queueCount?: number;
+  queueOpen?: boolean;
+  onToggleQueue?: () => void;
 }
 
 interface NavItem {
@@ -36,7 +39,7 @@ const BOTTOM_ITEMS: NavItem[] = [
   { id: "settings", icon: "⚙", label: "Settings", shortcut: "⌘," },
 ];
 
-export default function IconRail({ active, onChange, modelBrowserHasUpdate }: Props) {
+export default function IconRail({ active, onChange, modelBrowserHasUpdate, queueCount, queueOpen, onToggleQueue }: Props) {
   return (
     <nav className="icon-rail">
       <div className="icon-rail__top">
@@ -57,6 +60,21 @@ export default function IconRail({ active, onChange, modelBrowserHasUpdate }: Pr
       </div>
 
       <div className="icon-rail__bottom">
+        {onToggleQueue && (
+          <button
+            className={`icon-rail__btn ${queueOpen ? "icon-rail__btn--active" : ""}`}
+            onClick={onToggleQueue}
+            title="Job Queue"
+          >
+            <span className="icon-rail__icon">☰</span>
+            <span className="icon-rail__label">Queue</span>
+            {(queueCount ?? 0) > 0 && (
+              <span className="icon-rail__badge icon-rail__badge--count">
+                {queueCount}
+              </span>
+            )}
+          </button>
+        )}
         {BOTTOM_ITEMS.map((item) => (
           <button
             key={item.id}

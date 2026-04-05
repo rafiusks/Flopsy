@@ -41,7 +41,7 @@ UPSCALER_MODEL_DIR = Path.home() / ".flopsy" / "models" / "upscalers"
 
 # Max output dimension (width or height) in pixels.
 # Conservative default for Apple Silicon (24GB unified memory).
-MAX_OUTPUT_RESOLUTION = 4096
+MAX_OUTPUT_RESOLUTION = 8192
 
 
 class UpscalerModel(Enum):
@@ -328,18 +328,17 @@ def upscale(
       LANCZOS4 resampling to the 4x output. Still computes full 4x internally.
     - SwinIR: upscales 4x then downscales 2x via Lanczos.
     """
-    if scale not in (2, 4):
-        raise ValueError(f"Scale must be 2 or 4, got {scale}")
+    if scale not in (2, 4, 8):
+        raise ValueError(f"Scale must be 2, 4, or 8, got {scale}")
 
     original_size = image.size  # (width, height)
 
     # Validate output dimensions won't exceed the cap.
-    effective_scale = max(scale, state.native_scale)
-    out_w = original_size[0] * effective_scale
-    out_h = original_size[1] * effective_scale
+    out_w = original_size[0] * scale
+    out_h = original_size[1] * scale
     if out_w > MAX_OUTPUT_RESOLUTION or out_h > MAX_OUTPUT_RESOLUTION:
         raise ValueError(
-            f"Intermediate output {out_w}x{out_h} exceeds max {MAX_OUTPUT_RESOLUTION}px. "
+            f"Output {out_w}x{out_h} exceeds max {MAX_OUTPUT_RESOLUTION}px. "
             f"Use a smaller input or lower scale factor."
         )
 
@@ -352,14 +351,21 @@ def upscale(
         torch.mps.synchronize()
     start = time.perf_counter()
 
-    if state.model_key in (UpscalerModel.REALESRGAN_X4PLUS, UpscalerModel.REALESRGAN_ANIME):
-        output_array, _ = state.upsampler.enhance(img_array, outscale=scale)
-    elif state.model_key == UpscalerModel.SWINIR_CLASSICAL:
-        output_array = _swinir_inference(
-            state, img_array, tile_size=state.tile_size,
-        )
+    def _run_once(arr, outscale=4):
+        if state.model_key in (UpscalerModel.REALESRGAN_X4PLUS, UpscalerModel.REALESRGAN_ANIME):
+            out, _ = state.upsampler.enhance(arr, outscale=outscale)
+            return out
+        elif state.model_key == UpscalerModel.SWINIR_CLASSICAL:
+            return _swinir_inference(state, arr, tile_size=state.tile_size)
+        else:
+            raise ValueError(f"Unknown model: {state.model_key}")
+
+    if scale == 8:
+        # Two passes through the native 4x model for true 8x
+        output_array = _run_once(img_array, outscale=4)
+        output_array = _run_once(output_array, outscale=4)
     else:
-        raise ValueError(f"Unknown model: {state.model_key}")
+        output_array = _run_once(img_array, outscale=scale)
 
     if state.device == "mps":
         torch.mps.synchronize()

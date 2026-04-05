@@ -47,6 +47,11 @@ PERF_PRESETS = {
 }
 
 
+class GenerationCancelled(Exception):
+    """Raised inside step_callback when a generation is cancelled."""
+    pass
+
+
 @dataclass
 class GenerationRequest:
     model_id: str
@@ -64,6 +69,8 @@ class GenerationRequest:
     # Auto-upscale after generation (optional)
     auto_upscale: int | None = None         # None = off, 2 or 4 = scale factor
     upscaler_model: str = "realesrgan-x4plus"
+    # Skip gallery save (for benchmarks/tests)
+    save_to_gallery: bool = True
 
 
 @dataclass
@@ -349,17 +356,18 @@ class InferenceEngine:
     def generate(self, request: GenerationRequest, step_callback=None) -> GenerationResult:
         """Generate image via active backend, save to gallery."""
         import torch
-        import psutil
 
         # Memory check before generation -- unload post-processing models if tight
-        available_gb = psutil.virtual_memory().available / (1024**3)
-        if available_gb < 6.0:
-            if self._upscaler_state:
-                logger.info(f"Low memory ({available_gb:.1f}GB) -- unloading upscaler")
-                self.unload_upscaler()
-            if self._face_restore_state:
-                logger.info(f"Low memory ({available_gb:.1f}GB) -- unloading face restorer")
-                self.unload_face_restorer()
+        # Always unload post-processing models before generation.
+        # On unified memory (MPS), psutil can't see Metal allocations,
+        # so the old 6GB threshold was unreliable.  These models are
+        # lazy-loaded on demand, so the only cost is a reload on next enhance.
+        if self._upscaler_state:
+            logger.info("Unloading upscaler before generation")
+            self.unload_upscaler()
+        if self._face_restore_state:
+            logger.info("Unloading face restorer before generation")
+            self.unload_face_restorer()
 
         if self._current_model_id != request.model_id:
             self.load_model(request.model_id)
@@ -436,11 +444,13 @@ class InferenceEngine:
                 step_callback=step_callback,
             )
 
-        # Save to gallery
-        gallery_id = self._save_to_gallery(image, request, seed, metrics)
+        # Save to gallery (skip for benchmarks/tests)
+        gallery_id = ""
+        if request.save_to_gallery:
+            gallery_id = self._save_to_gallery(image, request, seed, metrics)
 
         # Auto-upscale as a follow-up step (generation result is already saved)
-        if request.auto_upscale and request.auto_upscale in (2, 4):
+        if request.save_to_gallery and request.auto_upscale and request.auto_upscale in (2, 4):
             try:
                 upscale_result = self.upscale_image(
                     image, scale=request.auto_upscale, model=request.upscaler_model

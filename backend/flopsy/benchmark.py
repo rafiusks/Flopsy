@@ -99,7 +99,7 @@ def run_benchmark(
         logger.info(f"  Warmup {i+1}/{warmup}...")
         req = GenerationRequest(
             model_id=model_id, prompt=prompt, width=w, height=h,
-            steps=steps, seed=BENCHMARK_SEED,
+            steps=steps, seed=BENCHMARK_SEED, save_to_gallery=False,
         )
         engine.generate(req)
 
@@ -113,6 +113,7 @@ def run_benchmark(
             height=h,
             steps=steps,
             seed=BENCHMARK_SEED,
+            save_to_gallery=False,
         )
 
         gen_result = engine.generate(req)

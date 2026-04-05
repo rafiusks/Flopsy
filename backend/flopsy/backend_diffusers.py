@@ -181,15 +181,19 @@ def _apply_mps_optimizations(pipeline) -> None:
     processor and on <32GB Macs the full attention matrix exceeds Metal buffer
     limits → hard crash.
 
-    Instead, keep attention slicing but upcast attention to float32.  Without
-    upcasting, float16 attention on MPS produces NaN → black images.  SDPA
-    handles this internally, but SlicedAttnProcessor needs explicit upcasting.
+    Instead, keep attention slicing but upcast attention AND softmax to float32.
+    Without upcasting, float16 attention on MPS produces NaN → black images.
+    SDPA handles this internally, but SlicedAttnProcessor needs explicit
+    upcasting via both upcast_attention (Q·K^T in fp32) and upcast_softmax
+    (softmax in fp32) to guard against intermittent NaN on MPS.
     """
     denoiser = getattr(pipeline, 'unet', None) or getattr(pipeline, 'transformer', None)
     if denoiser is not None:
+        from diffusers.models.attention_processor import Attention
         for module in denoiser.modules():
-            if hasattr(module, 'upcast_attention'):
+            if isinstance(module, Attention):
                 module.upcast_attention = True
+                module.upcast_softmax = True
         logger.info("MPS optimization: attention slicing + fp32 upcast (SDPA skipped)")
     else:
         logger.info("MPS optimization: no denoiser found")
@@ -255,8 +259,10 @@ def _try_compile(pipeline, device: str) -> None:
 
 def _warmup(pipeline, device: str, dtype) -> None:
     """
-    Run a 1-step 256x256 throwaway generation to pay torch.compile cost at load time.
+    Run a 1-step 256x256 throwaway generation to trigger shader/kernel compilation.
 
+    On CUDA: pays torch.compile cost at load time.
+    On MPS: triggers Metal shader compilation, avoiding first-inference NaN.
     Uses output_type="latent" to skip VAE decode (warms denoiser only).
     """
     import torch
@@ -511,6 +517,7 @@ def load_model(
 
     if device == "cuda":
         _try_compile(pipeline, device)
+    if device in ("cuda", "mps"):
         _warmup(pipeline, device, dtype)
 
     # TAESD live preview disabled for now — causes 16 GB Metal allocation crash
@@ -626,9 +633,28 @@ def generate(
         pipe_kwargs["callback_on_step_end_tensor_inputs"] = ["latents"]
 
     result = state.pipeline(**pipe_kwargs)
+    image = result.images[0]
+
+    # Black image detection: MPS fp16 can intermittently produce NaN latents
+    # that decode to all-black pixels.  Detect and retry once with a fresh seed.
+    import numpy as np
+    arr = np.array(image)
+    if arr.mean() < 1.0 and state.device == "mps":
+        logger.warning("Black image detected (MPS fp16 NaN) — retrying with different seed")
+        retry_seed = (actual_seed + 1) % (2**32)
+        generator = torch.Generator(device=generator_device).manual_seed(retry_seed)
+        pipe_kwargs["generator"] = generator
+        # Remove callback to avoid double-counting steps
+        pipe_kwargs.pop("callback_on_step_end", None)
+        pipe_kwargs.pop("callback_on_step_end_tensor_inputs", None)
+        result = state.pipeline(**pipe_kwargs)
+        image = result.images[0]
+        actual_seed = retry_seed
+        arr = np.array(image)
+        if arr.mean() < 1.0:
+            logger.error("Black image on retry — possible MPS driver issue")
 
     elapsed = time.perf_counter() - start
-    image = result.images[0]
 
     # Compute metrics
     its = steps / elapsed if elapsed > 0 else 0.0

@@ -28,6 +28,11 @@ from huggingface_hub.utils import RepositoryNotFoundError
 logger = logging.getLogger("flopsy.sources")
 
 
+class RegionBlockedError(Exception):
+    """Raised when an API blocks access based on region."""
+    pass
+
+
 # ── Data types ───────────────────────────────────────────────────
 
 class ModelSource(str, Enum):
@@ -254,7 +259,7 @@ FEATURED_MODELS: list[RemoteModel] = [
     RemoteModel(
         id="stabilityai/sdxl-turbo",
         name="SDXL Turbo",
-        description="Distilled SDXL for real-time generation. 1-4 steps, no negative prompt.",
+        description="Distilled SDXL for real-time generation. Designed for 1-4 steps, no negative prompt.",
         source=ModelSource.FEATURED,
         author="Stability AI",
         likes=4000, downloads=1200000,
@@ -266,7 +271,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         arch="sdxl",
         fast_gen=True,
         default_guidance_scale=0.0,
-        min_steps=1, max_steps=4,
+        min_steps=1,
         scheduler_class="EulerAncestralDiscreteScheduler",
         scheduler_config={"timestep_spacing": "trailing"},
     ),
@@ -472,6 +477,10 @@ class CivitaiSource:
                         logger.error(f"Civitai API returned {resp.status}")
                         return []
                     data = await resp.json()
+
+            # Check for region block
+            if "error" in data and "region" in data.get("error", "").lower():
+                raise RegionBlockedError(data["error"])
 
             results = []
             for item in data.get("items", []):

@@ -10,7 +10,6 @@ import asyncio
 import json
 import logging
 import re
-import threading
 import uvicorn
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,11 +22,13 @@ from pydantic import BaseModel
 from pydantic import field_validator, model_validator
 
 from flopsy.hardware import detect_hardware, SystemProfile
-from flopsy.engine import InferenceEngine, GenerationRequest
+from flopsy.engine import InferenceEngine
 from flopsy.sources import (
     HuggingFaceSource, CivitaiSource, DownloadManager,
     FEATURED_MODELS, RemoteModel, DownloadStatus,
 )
+from flopsy.job_queue import QueueManager, JobType, JobStatus
+from flopsy.job_store import JobStore
 
 logger = logging.getLogger("flopsy")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
@@ -39,24 +40,29 @@ hw_profile: SystemProfile | None = None
 download_mgr: DownloadManager | None = None
 hf_source: HuggingFaceSource | None = None
 civitai_source: CivitaiSource | None = None
-inference_lock = asyncio.Lock()
-
-
-class GenerationCancelled(Exception):
-    """Raised inside step_callback when the client cancels a WebSocket generation."""
-    pass
+queue_mgr: QueueManager | None = None
+job_store: JobStore | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup: detect hardware, initialize engine."""
+    """Startup: detect hardware, initialize engine and job queue."""
     global engine, hw_profile, download_mgr, hf_source, civitai_source
+    global queue_mgr, job_store
     logger.info("Flopsy backend starting up...")
     hw_profile = detect_hardware()
     engine = InferenceEngine(profile=hw_profile)
     download_mgr = DownloadManager()
     hf_source = HuggingFaceSource()
     civitai_source = CivitaiSource()
+
+    # Initialize job queue
+    job_store = JobStore()
+    job_store.connect()
+    job_store.delete_old_jobs(keep_days=30)
+    queue_mgr = QueueManager(engine, job_store)
+    await queue_mgr.start()
+
     logger.info(f"Platform: {hw_profile.os}/{hw_profile.arch}")
     logger.info(f"RAM: {hw_profile.ram_mb} MB")
     if hw_profile.has_gpu:
@@ -66,6 +72,10 @@ async def lifespan(app: FastAPI):
         logger.info("No GPU detected — will use CPU (slower)")
     logger.info(f"Recommended accelerator: {hw_profile.recommended_accelerator.value}")
     yield
+    if queue_mgr:
+        await queue_mgr.shutdown()
+    if job_store:
+        job_store.close()
     if engine:
         engine.unload()
     logger.info("Flopsy backend shut down.")
@@ -154,174 +164,124 @@ async def generate(req: GenerateRequest):
     if req.guidance_scale < 0 or req.guidance_scale > 30:
         raise HTTPException(400, "Guidance scale must be between 0 and 30")
 
-    async with inference_lock:
+    try:
+        job = await queue_mgr.submit(JobType.GENERATE, {
+            "model_id": req.model_id,
+            "prompt": req.prompt,
+            "negative_prompt": req.negative_prompt,
+            "width": req.width,
+            "height": req.height,
+            "steps": req.steps,
+            "guidance_scale": req.guidance_scale,
+            "seed": req.seed,
+        })
         try:
-            loop = asyncio.get_running_loop()
-            gen_req = GenerationRequest(
-                model_id=req.model_id,
-                prompt=req.prompt,
-                negative_prompt=req.negative_prompt,
-                width=req.width,
-                height=req.height,
-                steps=req.steps,
-                guidance_scale=req.guidance_scale,
-                seed=req.seed,
-            )
-            result = await loop.run_in_executor(None, engine.generate, gen_req)
-            return GenerateResponse(
-                gallery_id=result.gallery_id,
-                image_url=f"/api/gallery/{result.gallery_id}/image",
-                seed_used=result.seed_used,
-                time_seconds=result.time_seconds,
-                model_id=result.model_id,
-                iterations_per_second=result.iterations_per_second,
-                peak_memory_mb=result.peak_memory_mb,
-                backend_name=result.backend_name,
-            )
-        except Exception as e:
-            logger.error(f"Generation failed: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            job = await queue_mgr.wait_for_job(job.id, timeout=600)
+        except asyncio.TimeoutError:
+            raise HTTPException(504, "Generation timed out (10 min)")
+        if not job or job.status == JobStatus.FAILED:
+            raise HTTPException(500, (job.error if job else None) or "Generation failed")
+        r = job.result or {}
+        return GenerateResponse(
+            gallery_id=r.get("gallery_id", ""),
+            image_url=r.get("image_url", ""),
+            seed_used=r.get("seed_used", 0),
+            time_seconds=r.get("time_seconds", 0),
+            model_id=req.model_id,
+            iterations_per_second=r.get("iterations_per_second", 0),
+            peak_memory_mb=r.get("peak_memory_mb", 0),
+            backend_name=r.get("backend_name", ""),
+        )
+    except ValueError as e:
+        raise HTTPException(503, str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Generation failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.websocket("/ws/generate")
-async def ws_generate(websocket: WebSocket):
-    """WebSocket endpoint for image generation with live progress updates.
+async def ws_generate_legacy(websocket: WebSocket):
+    """Legacy WebSocket generation endpoint.
 
-    Protocol:
-    - Client sends: {"type": "generate", "model_id": ..., "prompt": ..., ...}
-    - Server sends: {"type": "started", ...}
-    - Server sends: {"type": "step", "step": N, "total_steps": M, "preview": ...} (repeated)
-    - Server sends: {"type": "complete", ...} or {"type": "error", ...} or {"type": "cancelled"}
-    - Client can send: {"type": "cancel"} at any time to abort generation.
+    Internally submits a job to the queue and bridges the queue's
+    broadcast events back to the legacy per-connection protocol.
     """
     await websocket.accept()
 
-    # These will be assigned inside the try block; declare here for finally cleanup
-    listener_task = None
-    sender_task = None
-    send_queue: asyncio.Queue = asyncio.Queue()
-    loop = asyncio.get_running_loop()
-
     try:
         data = await websocket.receive_json()
-
-        # Validate request — strip "type" key before constructing Pydantic model
-        req = GenerateRequest(**{k: v for k, v in data.items() if k != "type"})
-        logger.info(f"WebSocket generate request: model_id={req.model_id}")
-
-        if req.width < 128 or req.width > 2048 or req.height < 128 or req.height > 2048:
-            await websocket.send_json({"type": "error", "message": "Width/height must be 128-2048"})
-            return
-        if req.steps < 1 or req.steps > 150:
-            await websocket.send_json({"type": "error", "message": "Steps must be 1-150"})
+        if data.get("type") != "generate":
+            await websocket.close(code=1008, reason="Expected generate request")
             return
 
-        cancel_event = threading.Event()
+        # Submit to queue
+        params = {k: v for k, v in data.items() if k != "type"}
+        try:
+            job = await queue_mgr.submit(JobType.GENERATE, params)
+        except ValueError as e:
+            await websocket.send_json({"type": "error", "message": str(e)})
+            return
 
-        # Listener for cancel messages from client
-        async def listen_for_commands():
+        # Listen for cancel from client
+        async def listener():
             try:
                 while True:
                     msg = await websocket.receive_json()
                     if msg.get("type") == "cancel":
-                        cancel_event.set()
+                        await queue_mgr.cancel(job.id)
                         break
-            except WebSocketDisconnect:
-                cancel_event.set()
+            except (WebSocketDisconnect, Exception):
+                await queue_mgr.cancel(job.id)
 
-        listener_task = asyncio.create_task(listen_for_commands())
+        listener_task = asyncio.create_task(listener())
 
-        # Queue-based async bridge for sending from sync thread
-        async def sender():
+        # Bridge: listen for queue broadcasts for this job and translate
+        # to the legacy WebSocket protocol
+        client_queue: asyncio.Queue = asyncio.Queue(maxsize=100)
+        queue_mgr.register_ws_client(client_queue)
+
+        try:
             while True:
-                payload = await send_queue.get()
-                if payload is None:
-                    break
-                try:
-                    await websocket.send_json(payload)
-                except Exception:
+                msg = await client_queue.get()
+                if msg is None:
                     break
 
-        sender_task = asyncio.create_task(sender())
+                # Only forward events for our job
+                if msg["job"]["id"] != job.id:
+                    continue
 
-        # Step callback — runs in sync thread via run_in_executor
-        def step_callback(current_step: int, total_steps: int, preview_image=None):
-            if cancel_event.is_set():
-                raise GenerationCancelled()
+                event = msg["event"]
+                job_data = msg["job"]
 
-            payload = {
-                "type": "step",
-                "step": current_step,
-                "total_steps": total_steps,
-            }
-
-            if preview_image is not None:
-                import io as _io
-                import base64 as _b64
-                buf = _io.BytesIO()
-                preview_image.save(buf, format="JPEG", quality=50)
-                payload["preview"] = _b64.b64encode(buf.getvalue()).decode()
-
-            loop.call_soon_threadsafe(send_queue.put_nowait, payload)
-
-        async with inference_lock:
-            gen_req = GenerationRequest(
-                model_id=req.model_id,
-                prompt=req.prompt,
-                negative_prompt=req.negative_prompt,
-                width=req.width,
-                height=req.height,
-                steps=req.steps,
-                guidance_scale=req.guidance_scale,
-                seed=req.seed,
-            )
-
-            await websocket.send_json({
-                "type": "started",
-                "model_id": req.model_id,
-                "backend_name": engine.active_backend or "unknown",
-            })
-
-            try:
-                # Pre-load model if needed (sends "loading" status to client)
-                if engine.current_model_id != gen_req.model_id:
-                    await websocket.send_json({
-                        "type": "loading",
-                        "message": f"Loading {gen_req.model_id}...",
-                    })
-                    await loop.run_in_executor(
-                        None, lambda: engine.load_model(gen_req.model_id))
-                await websocket.send_json({
-                    "type": "generating",
-                })
-
-                result = await loop.run_in_executor(
-                    None, lambda: engine.generate(gen_req, step_callback=step_callback))
-
-                try:
+                if event == "started":
+                    await websocket.send_json({"type": "generating"})
+                elif event == "step":
+                    step_msg = {
+                        "type": "step",
+                        "step": job_data["current_step"],
+                        "total_steps": job_data["total_steps"],
+                    }
+                    if job_data.get("preview_b64"):
+                        step_msg["preview"] = job_data["preview_b64"]
+                    await websocket.send_json(step_msg)
+                elif event == "completed":
+                    result = job_data.get("result", {})
                     await websocket.send_json({
                         "type": "complete",
-                        "gallery_id": result.gallery_id,
-                        "image_url": f"/api/gallery/{result.gallery_id}/image",
-                        "seed_used": result.seed_used,
-                        "time_seconds": result.time_seconds,
-                        "iterations_per_second": result.iterations_per_second,
-                        "peak_memory_mb": result.peak_memory_mb,
-                        "backend_name": result.backend_name,
+                        **result,
                     })
-                except Exception:
-                    pass  # Client disconnected before we could send result
-            except GenerationCancelled:
-                try:
-                    await websocket.send_json({"type": "cancelled"})
-                except Exception:
-                    pass
-            except Exception as e:
-                logger.error(f"Generation error: {e}", exc_info=True)
-                try:
-                    await websocket.send_json({"type": "error", "message": str(e)})
-                except Exception:
-                    pass
+                    break
+                elif event in ("failed", "cancelled"):
+                    await websocket.send_json({
+                        "type": "error" if event == "failed" else "cancelled",
+                        "message": job_data.get("error", ""),
+                    })
+                    break
+        finally:
+            queue_mgr.unregister_ws_client(client_queue)
+            listener_task.cancel()
 
     except WebSocketDisconnect:
         pass
@@ -329,30 +289,184 @@ async def ws_generate(websocket: WebSocket):
         logger.error(f"WebSocket error: {e}", exc_info=True)
     finally:
         try:
-            loop.call_soon_threadsafe(send_queue.put_nowait, None)
-            if listener_task is not None:
-                listener_task.cancel()
-            if sender_task is not None:
-                await sender_task
-        except Exception:
-            pass
-        try:
             await websocket.close()
         except Exception:
             pass
 
 
+# ── Queue WebSocket ───────────────────────────────────────────────
+
+@app.websocket("/ws/queue")
+async def queue_ws(websocket: WebSocket):
+    """Persistent WebSocket for job queue status updates.
+
+    Client connects once, receives updates for all jobs.
+    """
+    await websocket.accept()
+
+    client_queue: asyncio.Queue = asyncio.Queue(maxsize=100)
+    queue_mgr.register_ws_client(client_queue)
+
+    async def sender():
+        try:
+            while True:
+                msg = await client_queue.get()
+                if msg is None:
+                    break
+                await websocket.send_json(msg)
+        except Exception:
+            pass
+
+    async def receiver():
+        try:
+            while True:
+                data = await websocket.receive_json()
+                msg_type = data.get("type")
+                if msg_type == "cancel" and "job_id" in data:
+                    await queue_mgr.cancel(data["job_id"])
+                elif msg_type == "get_queue":
+                    snapshot = queue_mgr.get_queue_snapshot()
+                    await websocket.send_json({
+                        "event": "queue_snapshot",
+                        "jobs": snapshot,
+                    })
+        except Exception:
+            pass
+
+    sender_task = asyncio.create_task(sender())
+    receiver_task = asyncio.create_task(receiver())
+
+    try:
+        # Send initial queue snapshot
+        snapshot = queue_mgr.get_queue_snapshot()
+        await websocket.send_json({
+            "event": "queue_snapshot",
+            "jobs": snapshot,
+        })
+
+        done, pending = await asyncio.wait(
+            [sender_task, receiver_task],
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+    finally:
+        queue_mgr.unregister_ws_client(client_queue)
+        try:
+            client_queue.put_nowait(None)
+        except asyncio.QueueFull:
+            pass
+
+
+# ── Queue REST endpoints ──────────────────────────────────────────
+
+class SubmitJobRequest(BaseModel):
+    type: str
+    params: dict
+    priority: int = 10
+
+    @field_validator("type")
+    @classmethod
+    def validate_type(cls, v: str) -> str:
+        valid = {t.value for t in JobType}
+        if v not in valid:
+            raise ValueError(f"Unknown job type '{v}'. Valid: {sorted(valid)}")
+        return v
+
+    @field_validator("priority")
+    @classmethod
+    def validate_priority(cls, v: int) -> int:
+        if not 0 <= v <= 100:
+            raise ValueError("Priority must be between 0 and 100")
+        return v
+
+
+class SubmitJobResponse(BaseModel):
+    job_id: str
+    status: str
+    position: int
+
+
+REQUIRED_PARAMS = {
+    "generate": ["model_id", "prompt"],
+    "upscale": ["gallery_id"],
+    "face_restore": ["gallery_id"],
+    "enhance": ["gallery_id"],
+}
+
+
+@app.post("/api/queue/submit", response_model=SubmitJobResponse)
+async def submit_job(req: SubmitJobRequest):
+    """Submit a job to the queue. Returns immediately with job ID."""
+    # Validate required params per job type
+    required = REQUIRED_PARAMS.get(req.type, [])
+    missing = [k for k in required if k not in req.params]
+    if missing:
+        raise HTTPException(400, f"Missing required params for {req.type}: {missing}")
+
+    job_type = JobType(req.type)
+    try:
+        job = await queue_mgr.submit(job_type, req.params, priority=req.priority)
+    except ValueError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+    snapshot = queue_mgr.get_queue_snapshot()
+    position = next(
+        (i for i, j in enumerate(snapshot) if j["id"] == job.id),
+        len(snapshot) - 1,
+    )
+
+    return SubmitJobResponse(
+        job_id=job.id,
+        status=job.status.value,
+        position=position,
+    )
+
+
+@app.get("/api/queue")
+async def get_queue():
+    """Get all active jobs (queued + running)."""
+    return {"jobs": queue_mgr.get_queue_snapshot()}
+
+
+@app.get("/api/queue/history")
+async def get_queue_history(limit: int = 50):
+    """Get recent completed/failed/cancelled jobs."""
+    return {"jobs": queue_mgr.get_history(limit=limit)}
+
+
+@app.get("/api/queue/{job_id}")
+async def get_job(job_id: str):
+    """Get a specific job by ID."""
+    job = queue_mgr.get_job(job_id)
+    if not job:
+        raise HTTPException(404, f"Job not found: {job_id}")
+    return {"job": job.to_dict()}
+
+
+@app.post("/api/queue/{job_id}/cancel")
+async def cancel_job(job_id: str):
+    """Cancel a queued or running job."""
+    success = await queue_mgr.cancel(job_id)
+    if not success:
+        raise HTTPException(400, f"Cannot cancel job {job_id}")
+    return {"status": "cancelled", "job_id": job_id}
+
+
+# ── Model management ─────────────────────────────────────────────
+
 @app.post("/api/model/load")
 async def load_model(model_id: str):
     """Pre-load a model so generation is faster."""
-    async with inference_lock:
-        try:
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, engine.load_model, model_id)
-            return {"status": "loaded", "model_id": model_id}
-        except Exception as e:
-            logger.error(f"Failed to load model: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+    try:
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(
+            queue_mgr._gpu_executor, engine.load_model, model_id,
+        )
+        return {"status": "loaded", "model_id": model_id}
+    except Exception as e:
+        logger.error(f"Failed to load model: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/model/unload")
@@ -367,10 +481,11 @@ async def run_benchmark_endpoint(model_id: str, runs: int = 3, resolution: str =
     """Run a quick benchmark on a model. Returns timing results."""
     from flopsy.benchmark import run_benchmark
 
-    async with inference_lock:
-        loop = asyncio.get_running_loop()
-        results = await loop.run_in_executor(
-            None, lambda: run_benchmark(engine, model_id, resolution, steps, "none", runs))
+    loop = asyncio.get_running_loop()
+    results = await loop.run_in_executor(
+        queue_mgr._gpu_executor,
+        lambda: run_benchmark(engine, model_id, resolution, steps, "none", runs),
+    )
 
     return {
         "results": [
@@ -390,20 +505,24 @@ async def run_benchmark_endpoint(model_id: str, runs: int = 3, resolution: str =
 @app.post("/api/model/lcm")
 async def enable_lcm_mode():
     """Enable LCM-LoRA on the currently loaded model."""
-    async with inference_lock:
-        try:
-            result = engine.enable_lcm()
-            return result
-        except Exception as e:
-            raise HTTPException(400, str(e))
+    try:
+        loop = asyncio.get_running_loop()
+        result = await loop.run_in_executor(
+            queue_mgr._gpu_executor, engine.enable_lcm,
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(400, str(e))
 
 
 @app.delete("/api/model/lcm")
 async def disable_lcm_mode():
     """Disable LCM-LoRA and restore normal generation."""
-    async with inference_lock:
-        result = engine.disable_lcm()
-        return result
+    loop = asyncio.get_running_loop()
+    result = await loop.run_in_executor(
+        queue_mgr._gpu_executor, engine.disable_lcm,
+    )
+    return result
 
 
 @app.get("/api/model/status")
@@ -638,7 +757,11 @@ async def search_huggingface(q: str, limit: int = 20):
 @app.get("/api/sources/search/civitai", response_model=list[RemoteModelResponse])
 async def search_civitai(q: str, limit: int = 20):
     """Search Civitai for image generation models."""
-    results = await civitai_source.search(q, limit=limit)
+    from flopsy.sources import RegionBlockedError
+    try:
+        results = await civitai_source.search(q, limit=limit)
+    except RegionBlockedError as e:
+        raise HTTPException(451, str(e))
     return [_model_to_response(m) for m in results]
 
 
@@ -883,6 +1006,46 @@ def _resolve_gallery_image(gallery_id: str) -> Path:
     return img_path
 
 
+def _save_postprocess_gallery(
+    image, output_path: Path, source_gallery_id: str, operation: str, extra_meta: dict,
+) -> str:
+    """Save a post-processed image with gallery metadata so it appears in the listing."""
+    from datetime import datetime, timezone
+
+    gallery_id = output_path.stem
+    meta_path = output_path.with_suffix(".json")
+
+    # Read source metadata for context
+    source_meta_path = GALLERY_DIR / f"{source_gallery_id}.json"
+    source_meta = {}
+    if source_meta_path.exists():
+        try:
+            source_meta = json.loads(source_meta_path.read_text())
+        except Exception:
+            pass
+
+    meta = {
+        "id": gallery_id,
+        "prompt": source_meta.get("prompt", ""),
+        "negative_prompt": source_meta.get("negative_prompt", ""),
+        "model_id": source_meta.get("model_id", ""),
+        "width": image.size[0],
+        "height": image.size[1],
+        "steps": source_meta.get("steps", 0),
+        "guidance_scale": source_meta.get("guidance_scale", 0),
+        "seed": source_meta.get("seed", 0),
+        "time_seconds": extra_meta.get("time_seconds", 0),
+        "iterations_per_second": 0,
+        "peak_memory_mb": 0,
+        "backend_name": operation,
+        "source_id": source_gallery_id,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        **extra_meta,
+    }
+    meta_path.write_text(json.dumps(meta, indent=2))
+    return gallery_id
+
+
 class UpscaleRequest(BaseModel):
     gallery_id: str
     scale: int = 4
@@ -891,8 +1054,8 @@ class UpscaleRequest(BaseModel):
     @field_validator("scale")
     @classmethod
     def validate_scale(cls, v: int) -> int:
-        if v not in (2, 4):
-            raise ValueError("Scale must be 2 or 4")
+        if v not in (2, 4, 8):
+            raise ValueError("Scale must be 2, 4, or 8")
         return v
 
     @field_validator("model")
@@ -914,36 +1077,28 @@ class UpscaleResponse(BaseModel):
 
 @app.post("/api/upscale", response_model=UpscaleResponse)
 async def upscale_image(req: UpscaleRequest):
-    """Upscale a gallery image. Returns path to the upscaled image."""
-    from PIL import Image as PILImage
+    """Upscale a gallery image via the job queue."""
+    _resolve_gallery_image(req.gallery_id)  # validate exists
 
-    src = _resolve_gallery_image(req.gallery_id)
-
-    async with inference_lock:
-        loop = asyncio.get_running_loop()
-        img = PILImage.open(src).convert("RGB")
-
-        result = await loop.run_in_executor(
-            None, engine.upscale_image, img, req.scale, req.model
-        )
-
-    # Save with unique suffix to avoid overwriting previous upscales
-    import uuid
-    short_id = uuid.uuid4().hex[:6]
-    suffix = src.suffix or ".png"
-    output_path = src.parent / f"{src.stem}_upscaled_{req.scale}x_{short_id}{suffix}"
-    save_kwargs = {}
-    if suffix.lower() in (".jpg", ".jpeg", ".webp"):
-        save_kwargs["quality"] = 95
-    result.image.save(str(output_path), **save_kwargs)
-
+    job = await queue_mgr.submit(JobType.UPSCALE, {
+        "gallery_id": req.gallery_id,
+        "scale": req.scale,
+        "model": req.model,
+    })
+    try:
+        job = await queue_mgr.wait_for_job(job.id, timeout=300)
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "Upscale timed out")
+    if not job or job.status == JobStatus.FAILED:
+        raise HTTPException(500, (job.error if job else None) or "Upscale failed")
+    r = job.result or {}
     return UpscaleResponse(
-        output_path=str(output_path),
-        original_size=list(result.original_size),
-        upscaled_size=list(result.upscaled_size),
-        scale_factor=result.scale_factor,
-        model=result.model_name,
-        time_seconds=result.time_seconds,
+        output_path=r.get("output_path", ""),
+        original_size=r.get("original_size", [0, 0]),
+        upscaled_size=r.get("upscaled_size", [0, 0]),
+        scale_factor=r.get("scale_factor", 0),
+        model=r.get("model", ""),
+        time_seconds=r.get("time_seconds", 0),
     )
 
 
@@ -1036,36 +1191,30 @@ class FaceRestoreResponse(BaseModel):
 
 @app.post("/api/face-restore", response_model=FaceRestoreResponse)
 async def face_restore(req: FaceRestoreRequest):
-    """Restore faces in a gallery image using GFPGAN."""
-    from PIL import Image as PILImage
+    """Restore faces in a gallery image via the job queue."""
+    _resolve_gallery_image(req.gallery_id)  # validate exists
 
-    src = _resolve_gallery_image(req.gallery_id)
-
-    async with inference_lock:
-        loop = asyncio.get_running_loop()
-        img = PILImage.open(src).convert("RGB")
-        result = await loop.run_in_executor(
-            None, engine.restore_faces, img, req.model,
-            req.only_center_face, req.weight,
-        )
-
-    import uuid
-    short_id = uuid.uuid4().hex[:6]
-    suffix = src.suffix or ".png"
-    output_path = src.parent / f"{src.stem}_facefix_{short_id}{suffix}"
-    save_kwargs = {}
-    if suffix.lower() in (".jpg", ".jpeg", ".webp"):
-        save_kwargs["quality"] = 95
-    result.image.save(str(output_path), **save_kwargs)
-
+    job = await queue_mgr.submit(JobType.FACE_RESTORE, {
+        "gallery_id": req.gallery_id,
+        "model": req.model,
+        "only_center_face": req.only_center_face,
+        "weight": req.weight,
+    })
+    try:
+        job = await queue_mgr.wait_for_job(job.id, timeout=300)
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "Face restore timed out")
+    if not job or job.status == JobStatus.FAILED:
+        raise HTTPException(500, (job.error if job else None) or "Face restore failed")
+    r = job.result or {}
     return FaceRestoreResponse(
-        output_path=str(output_path),
-        original_size=list(result.original_size),
-        output_size=list(result.output_size),
-        num_faces_detected=result.num_faces_detected,
-        num_faces_restored=result.num_faces_restored,
-        model=result.model_name,
-        time_seconds=result.time_seconds,
+        output_path=r.get("output_path", ""),
+        original_size=r.get("original_size", [0, 0]),
+        output_size=r.get("output_size", [0, 0]),
+        num_faces_detected=r.get("num_faces_detected", 0),
+        num_faces_restored=r.get("num_faces_restored", 0),
+        model=r.get("model", ""),
+        time_seconds=r.get("time_seconds", 0),
     )
 
 
@@ -1147,8 +1296,8 @@ class EnhanceRequest(BaseModel):
     @field_validator("scale")
     @classmethod
     def validate_scale(cls, v: int) -> int:
-        if v not in (2, 4):
-            raise ValueError("Scale must be 2 or 4")
+        if v not in (2, 4, 8):
+            raise ValueError("Scale must be 2, 4, or 8")
         return v
 
     @field_validator("upscaler_model")
@@ -1187,78 +1336,36 @@ class EnhanceResponse(BaseModel):
 
 @app.post("/api/enhance", response_model=EnhanceResponse)
 async def enhance_image(req: EnhanceRequest):
-    """One-click enhance: face-restore -> upscale in optimal order."""
-    from functools import partial
-    from PIL import Image as PILImage
-    import time as _time
-    import uuid
+    """One-click enhance via the job queue."""
+    _resolve_gallery_image(req.gallery_id)  # validate exists
 
-    src = _resolve_gallery_image(req.gallery_id)
-
-    engine.check_enhance_memory(
-        need_face=not req.skip_face_restore,
-        need_upscale=not req.skip_upscale,
-    )
-
-    async with inference_lock:
-        loop = asyncio.get_running_loop()
-        img = PILImage.open(src).convert("RGB")
-        original_size = img.size
-        total_start = _time.perf_counter()
-
-        faces_restored = 0
-        face_time = None
-        upscale_time = None
-        face_model_used = None
-        upscaler_model_used = None
-
-        # Step 1: Face restore (at native resolution -- optimal for GFPGAN)
-        if not req.skip_face_restore:
-            face_fn = partial(
-                engine.restore_faces, img,
-                model=req.face_model,
-                only_center_face=req.only_center_face,
-                weight=req.face_weight,
-                use_bg_upsampler=False,
-            )
-            face_result = await loop.run_in_executor(None, face_fn)
-            img = face_result.image
-            faces_restored = face_result.num_faces_restored
-            face_time = face_result.time_seconds
-            face_model_used = face_result.model_name
-
-        # Step 2: Upscale (on the face-restored image)
-        if not req.skip_upscale:
-            upscale_fn = partial(
-                engine.upscale_image, img,
-                scale=req.scale,
-                model=req.upscaler_model,
-            )
-            upscale_result = await loop.run_in_executor(None, upscale_fn)
-            img = upscale_result.image
-            upscale_time = upscale_result.time_seconds
-            upscaler_model_used = upscale_result.model_name
-
-        total_time = round(_time.perf_counter() - total_start, 2)
-
-    short_id = uuid.uuid4().hex[:6]
-    suffix = src.suffix or ".png"
-    output_path = src.parent / f"{src.stem}_enhanced_{short_id}{suffix}"
-    save_kwargs = {}
-    if suffix.lower() in (".jpg", ".jpeg", ".webp"):
-        save_kwargs["quality"] = 95
-    img.save(str(output_path), **save_kwargs)
-
+    job = await queue_mgr.submit(JobType.ENHANCE, {
+        "gallery_id": req.gallery_id,
+        "scale": req.scale,
+        "upscaler_model": req.upscaler_model,
+        "face_model": req.face_model,
+        "face_weight": req.face_weight,
+        "only_center_face": req.only_center_face,
+        "skip_face_restore": req.skip_face_restore,
+        "skip_upscale": req.skip_upscale,
+    })
+    try:
+        job = await queue_mgr.wait_for_job(job.id, timeout=600)
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "Enhance timed out")
+    if not job or job.status == JobStatus.FAILED:
+        raise HTTPException(500, (job.error if job else None) or "Enhance failed")
+    r = job.result or {}
     return EnhanceResponse(
-        output_path=str(output_path),
-        original_size=list(original_size),
-        output_size=list(img.size),
-        faces_restored=faces_restored,
-        face_restore_time=face_time,
-        upscale_time=upscale_time,
-        total_time=total_time,
-        face_model_used=face_model_used,
-        upscaler_model_used=upscaler_model_used,
+        output_path=r.get("output_path", ""),
+        original_size=r.get("original_size", [0, 0]),
+        output_size=r.get("output_size", [0, 0]),
+        faces_restored=r.get("faces_restored", 0),
+        face_restore_time=r.get("face_restore_time"),
+        upscale_time=r.get("upscale_time"),
+        total_time=r.get("total_time", 0),
+        face_model_used=r.get("face_model_used"),
+        upscaler_model_used=r.get("upscaler_model_used"),
     )
 
 

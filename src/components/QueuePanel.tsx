@@ -1,0 +1,137 @@
+/**
+ * QueuePanel — persistent panel showing active and recent jobs.
+ *
+ * Mounts at the app level. Shows running job progress, queued jobs
+ * with position indicators, and auto-hides when the queue is empty.
+ */
+
+import { QueueJob } from "@/hooks/useJobQueue";
+
+interface Props {
+  activeJobs: QueueJob[];
+  connected: boolean;
+  onCancel: (jobId: string) => void;
+  onClose?: () => void;
+}
+
+export default function QueuePanel({
+  activeJobs,
+  connected,
+  onCancel,
+  onClose,
+}: Props) {
+  return (
+    <div className="queue-panel">
+      <div className="queue-panel__header">
+        <span className="queue-panel__title">
+          Queue {activeJobs.length > 0 ? `(${activeJobs.length})` : ""}
+        </span>
+        <div className="queue-panel__header-right">
+          {!connected && (
+            <span className="queue-panel__disconnected">Reconnecting...</span>
+          )}
+          {onClose && (
+            <button className="queue-panel__close" onClick={onClose} title="Close">
+              \u2715
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="queue-panel__list">
+        {activeJobs.length === 0 && (
+          <div className="queue-panel__empty">No active jobs</div>
+        )}
+        {activeJobs.map((job, idx) => (
+          <QueueJobCard
+            key={job.id}
+            job={job}
+            position={idx}
+            onCancel={() => onCancel(job.id)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+
+function QueueJobCard({
+  job,
+  position,
+  onCancel,
+}: {
+  job: QueueJob;
+  position: number;
+  onCancel: () => void;
+}) {
+  const isRunning = job.status === "running";
+  const progress =
+    job.total_steps > 0
+      ? Math.round((job.current_step / job.total_steps) * 100)
+      : 0;
+
+  return (
+    <div className={`queue-card queue-card--${job.status}`}>
+      <div className="queue-card__header">
+        <span className="queue-card__icon">
+          {isRunning ? "\u25B6" : "\u23F3"}
+        </span>
+        <span className="queue-card__type">{formatJobType(job)}</span>
+        <button
+          className="queue-card__cancel"
+          onClick={onCancel}
+          title="Cancel job"
+        >
+          \u2715
+        </button>
+      </div>
+
+      {isRunning && job.type === "generate" && (
+        <div className="queue-card__progress">
+          <div className="queue-card__progress-bar">
+            <div
+              className="queue-card__progress-fill"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          <span className="queue-card__step">
+            Step {job.current_step}/{job.total_steps}
+          </span>
+        </div>
+      )}
+
+      {isRunning && job.preview_b64 && (
+        <img
+          className="queue-card__preview"
+          src={`data:image/jpeg;base64,${job.preview_b64}`}
+          alt="Preview"
+        />
+      )}
+
+      {!isRunning && (
+        <span className="queue-card__position">
+          #{position + 1} in queue
+        </span>
+      )}
+    </div>
+  );
+}
+
+
+function formatJobType(job: QueueJob): string {
+  switch (job.type) {
+    case "generate": {
+      const prompt = (job.params.prompt as string) ?? "";
+      return `Generate "${prompt.slice(0, 30)}${prompt.length > 30 ? "\u2026" : ""}"`;
+    }
+    case "upscale":
+      return `Upscale ${job.params.scale ?? 4}x`;
+    case "face_restore":
+      return "Fix Faces";
+    case "enhance":
+      return "Enhance";
+    default:
+      return job.type;
+  }
+}

@@ -3,48 +3,23 @@
  */
 
 import { useState, useEffect } from "react";
-import {
-  api,
-  GalleryEntry,
-  UpscaleResult,
-  FaceRestoreResult,
-  EnhanceResult,
-} from "../lib/api";
+import { api, GalleryEntry } from "../lib/api";
 
 interface Props {
   isOpen: boolean;
+  refreshTrigger?: string | null;
+  submitJob?: (
+    type: "generate" | "upscale" | "face_restore" | "enhance",
+    params: Record<string, unknown>,
+    priority?: number,
+  ) => Promise<{ job_id: string; position: number }>;
 }
 
-export default function Gallery({ isOpen }: Props) {
+export default function Gallery({ isOpen, refreshTrigger, submitJob }: Props) {
   const [entries, setEntries] = useState<GalleryEntry[]>([]);
   const [selected, setSelected] = useState<GalleryEntry | null>(null);
   const [loading, setLoading] = useState(true);
-
-  // Post-processing state
-  const [upscaling, setUpscaling] = useState(false);
-  const [upscaleResult, setUpscaleResult] = useState<UpscaleResult | null>(null);
-  const [upscaleError, setUpscaleError] = useState<string | null>(null);
-
-  const [faceRestoring, setFaceRestoring] = useState(false);
-  const [faceRestoreResult, setFaceRestoreResult] = useState<FaceRestoreResult | null>(null);
-  const [faceRestoreError, setFaceRestoreError] = useState<string | null>(null);
-
-  const [enhancing, setEnhancing] = useState(false);
-  const [enhanceResult, setEnhanceResult] = useState<EnhanceResult | null>(null);
-  const [enhanceError, setEnhanceError] = useState<string | null>(null);
-
-  const refreshGallery = () => {
-    api.getGallery().then(setEntries).catch(() => {});
-  };
-
-  const clearPostProcessState = () => {
-    setUpscaleResult(null);
-    setUpscaleError(null);
-    setFaceRestoreResult(null);
-    setFaceRestoreError(null);
-    setEnhanceResult(null);
-    setEnhanceError(null);
-  };
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -55,48 +30,39 @@ export default function Gallery({ isOpen }: Props) {
       .finally(() => setLoading(false));
   }, [isOpen]);
 
+  // Auto-refresh when a queue job completes (new gallery entries)
+  useEffect(() => {
+    if (!isOpen || !refreshTrigger) return;
+    api.getGallery().then(setEntries).catch(() => {});
+  }, [refreshTrigger]);
+
   const handleUpscale = async (id: string, scale: number) => {
-    setUpscaling(true);
-    setUpscaleError(null);
-    setUpscaleResult(null);
+    if (!submitJob) return;
+    setSubmitError(null);
     try {
-      const result = await api.upscaleImage(id, scale);
-      setUpscaleResult(result);
-      refreshGallery();
+      await submitJob("upscale", { gallery_id: id, scale, model: "realesrgan-x4plus" });
     } catch (err) {
-      setUpscaleError(err instanceof Error ? err.message : "Upscale failed");
-    } finally {
-      setUpscaling(false);
+      setSubmitError(err instanceof Error ? err.message : "Failed to queue upscale");
     }
   };
 
   const handleFaceRestore = async (id: string) => {
-    setFaceRestoring(true);
-    setFaceRestoreError(null);
-    setFaceRestoreResult(null);
+    if (!submitJob) return;
+    setSubmitError(null);
     try {
-      const result = await api.restoreFaces(id);
-      setFaceRestoreResult(result);
-      refreshGallery();
+      await submitJob("face_restore", { gallery_id: id, model: "gfpgan-v1.4" });
     } catch (err) {
-      setFaceRestoreError(err instanceof Error ? err.message : "Face restore failed");
-    } finally {
-      setFaceRestoring(false);
+      setSubmitError(err instanceof Error ? err.message : "Failed to queue face restore");
     }
   };
 
   const handleEnhance = async (id: string) => {
-    setEnhancing(true);
-    setEnhanceError(null);
-    setEnhanceResult(null);
+    if (!submitJob) return;
+    setSubmitError(null);
     try {
-      const result = await api.enhanceImage(id, 4);
-      setEnhanceResult(result);
-      refreshGallery();
+      await submitJob("enhance", { gallery_id: id, scale: 4 });
     } catch (err) {
-      setEnhanceError(err instanceof Error ? err.message : "Enhance failed");
-    } finally {
-      setEnhancing(false);
+      setSubmitError(err instanceof Error ? err.message : "Failed to queue enhance");
     }
   };
 
@@ -137,11 +103,55 @@ export default function Gallery({ isOpen }: Props) {
       {selected && (
         <div className="gallery__overlay" onClick={() => setSelected(null)}>
           <div className="gallery__detail" onClick={(e) => e.stopPropagation()}>
-            <img
-              src={api.getGalleryImageUrl(selected.id)}
-              alt={selected.prompt}
-              className="gallery__detail-img"
-            />
+            <div className="gallery__detail-img-wrap">
+              <img
+                src={api.getGalleryImageUrl(selected.id)}
+                alt={selected.prompt}
+                className="gallery__detail-img"
+              />
+              <div className="gallery__img-toolbar">
+                <button
+                  className="gallery__toolbar-btn"
+                  onClick={() => handleUpscale(selected.id, 2)}
+                  disabled={!submitJob}
+                  title="Upscale 2x with Real-ESRGAN"
+                >
+                  2x
+                </button>
+                <button
+                  className="gallery__toolbar-btn"
+                  onClick={() => handleUpscale(selected.id, 4)}
+                  disabled={!submitJob}
+                  title="Upscale 4x with Real-ESRGAN"
+                >
+                  4x
+                </button>
+                <button
+                  className="gallery__toolbar-btn"
+                  onClick={() => handleUpscale(selected.id, 8)}
+                  disabled={!submitJob}
+                  title="Upscale 8x with Real-ESRGAN"
+                >
+                  8x
+                </button>
+                <button
+                  className="gallery__toolbar-btn"
+                  onClick={() => handleFaceRestore(selected.id)}
+                  disabled={!submitJob}
+                  title="Restore faces using GFPGAN"
+                >
+                  Fix Faces
+                </button>
+                <button
+                  className="gallery__toolbar-btn gallery__toolbar-btn--enhance"
+                  onClick={() => handleEnhance(selected.id)}
+                  disabled={!submitJob}
+                  title="Fix faces + upscale 4x (optimal order)"
+                >
+                  Enhance
+                </button>
+              </div>
+            </div>
             <div className="gallery__detail-meta">
               <p className="gallery__detail-prompt">{selected.prompt}</p>
               {selected.negative_prompt && (
@@ -156,71 +166,7 @@ export default function Gallery({ isOpen }: Props) {
                 <span>{selected.time_seconds}s</span>
               </div>
               <div className="gallery__detail-actions">
-                <div className="gallery__post-process">
-                  <button
-                    className="gallery__action-btn"
-                    onClick={() => handleUpscale(selected.id, 2)}
-                    disabled={upscaling || faceRestoring || enhancing}
-                    title="Upscale 2x with Real-ESRGAN"
-                  >
-                    2x
-                  </button>
-                  <button
-                    className="gallery__action-btn"
-                    onClick={() => handleUpscale(selected.id, 4)}
-                    disabled={upscaling || faceRestoring || enhancing}
-                    title="Upscale 4x with Real-ESRGAN"
-                  >
-                    4x
-                  </button>
-                  <button
-                    className="gallery__action-btn"
-                    onClick={() => handleFaceRestore(selected.id)}
-                    disabled={upscaling || faceRestoring || enhancing}
-                    title="Restore faces using GFPGAN"
-                  >
-                    Fix Faces
-                  </button>
-                  <button
-                    className="gallery__action-btn gallery__action-btn--enhance"
-                    onClick={() => handleEnhance(selected.id)}
-                    disabled={upscaling || faceRestoring || enhancing}
-                    title="Fix faces + upscale 4x (optimal order)"
-                  >
-                    Enhance
-                  </button>
-                  {(upscaling || faceRestoring || enhancing) && (
-                    <span className="gallery__spinner" />
-                  )}
-                </div>
-
-                {upscaleResult && (
-                  <div className="gallery__result-info">
-                    {upscaleResult.upscaled_size[0]}x{upscaleResult.upscaled_size[1]} &middot;
-                    {upscaleResult.model} &middot; {upscaleResult.time_seconds}s
-                  </div>
-                )}
-                {upscaleError && <div className="gallery__result-error">{upscaleError}</div>}
-
-                {faceRestoreResult && (
-                  <div className="gallery__result-info">
-                    {faceRestoreResult.num_faces_restored} face{faceRestoreResult.num_faces_restored !== 1 ? "s" : ""} restored &middot;
-                    {faceRestoreResult.model} &middot; {faceRestoreResult.time_seconds}s
-                  </div>
-                )}
-                {faceRestoreResult?.num_faces_detected === 0 && (
-                  <div className="gallery__result-info">No faces detected</div>
-                )}
-                {faceRestoreError && <div className="gallery__result-error">{faceRestoreError}</div>}
-
-                {enhanceResult && (
-                  <div className="gallery__result-info">
-                    {enhanceResult.output_size[0]}x{enhanceResult.output_size[1]} &middot;
-                    {enhanceResult.faces_restored} face{enhanceResult.faces_restored !== 1 ? "s" : ""} fixed &middot;
-                    {enhanceResult.total_time}s
-                  </div>
-                )}
-                {enhanceError && <div className="gallery__result-error">{enhanceError}</div>}
+                {submitError && <div className="gallery__result-error">{submitError}</div>}
 
                 <div className="gallery__detail-btns">
                   <button
@@ -248,7 +194,7 @@ export default function Gallery({ isOpen }: Props) {
           <button
             key={entry.id}
             className="gallery__card"
-            onClick={() => { clearPostProcessState(); setSelected(entry); }}
+            onClick={() => { setSubmitError(null); setSelected(entry); }}
           >
             {entry.has_image ? (
               <img

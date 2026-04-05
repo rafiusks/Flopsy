@@ -351,6 +351,19 @@ export const api = {
       }),
     }),
 
+  // ── Queue ────────────────────────────────────────────────
+  submitJob: (type: string, params: Record<string, unknown>, priority: number = 10) =>
+    request<{ job_id: string; status: string; position: number }>("/api/queue/submit", {
+      method: "POST",
+      body: JSON.stringify({ type, params, priority }),
+    }),
+  getQueue: () =>
+    request<{ jobs: unknown[] }>("/api/queue"),
+  cancelJob: (jobId: string) =>
+    request<{ status: string }>(`/api/queue/${encodeURIComponent(jobId)}/cancel`, {
+      method: "POST",
+    }),
+
   // ── Gallery ───────────────────────────────────────────────
   getGallery: () =>
     request<GalleryEntry[]>("/api/gallery"),

@@ -26,23 +26,23 @@ import GenerateView from "./components/GenerateView";
 import ModelBrowser from "./components/ModelBrowser";
 import Gallery from "./components/Gallery";
 import ToastContainer, { ToastData } from "./components/Toast";
+import QueuePanel from "./components/QueuePanel";
 import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
-import { useGenerate } from "./hooks/useGenerate";
+import { useJobQueue } from "./hooks/useJobQueue";
 import { ModelInfo, api } from "./lib/api";
 
 export default function App() {
   const { connected, checking } = useBackendStatus();
   const { hardware, refresh: refreshHw } = useHardware();
   const { models, refresh: refreshModels } = useModels();
-  const { generate, cancel, status, progress, preview, result, error, loadingMessage } = useGenerate();
-  const generating = status === "generating";
-  const modelLoading = status === "loading";
+  const { activeJobs, connected: queueConnected, cancelJob, submitJob, lastCompleted } = useJobQueue();
   const [selectedModel, setSelectedModel] = useState<ModelInfo | null>(null);
   const [modelLoaded, setModelLoaded] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(
     () => !localStorage.getItem("flopsy:onboarding-done")
   );
   const [activeSection, setActiveSection] = useState<AppSection>("generate");
+  const [queueOpen, setQueueOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastData[]>([]);
 
   const [settings, setSettings] = useState<GenerationSettings>({
@@ -51,6 +51,9 @@ export default function App() {
     steps: 25,
     guidanceScale: 7.5,
     seed: null,
+    selectedRatio: "1:1",
+    orientation: "square",
+    sizeMultiplier: 1,
   });
 
   // Toast helpers
@@ -81,11 +84,16 @@ export default function App() {
   // Sync defaults when model changes
   useEffect(() => {
     if (selectedModel) {
+      const isSquare = selectedModel.default_width === selectedModel.default_height;
+      const isLandscape = selectedModel.default_width > selectedModel.default_height;
       setSettings((prev) => ({
         ...prev,
         width: selectedModel.default_width,
         height: selectedModel.default_height,
         steps: selectedModel.default_steps,
+        selectedRatio: isSquare ? "1:1" : null,
+        orientation: isSquare ? "square" : isLandscape ? "landscape" : "portrait",
+        sizeMultiplier: 1,
       }));
       setModelLoaded(false);
     }
@@ -124,19 +132,34 @@ export default function App() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  const handleGenerate = (prompt: string, negativePrompt: string) => {
+  const handleGenerate = async (prompt: string, negativePrompt: string) => {
     if (!selectedModel) return;
     setModelLoaded(true);
-    generate({
-      model_id: selectedModel.id,
-      prompt,
-      negative_prompt: negativePrompt,
-      width: settings.width,
-      height: settings.height,
-      steps: settings.steps,
-      guidance_scale: settings.guidanceScale,
-      seed: settings.seed,
-    });
+    try {
+      await submitJob("generate", {
+        model_id: selectedModel.id,
+        prompt,
+        negative_prompt: negativePrompt,
+        width: settings.width,
+        height: settings.height,
+        steps: settings.steps,
+        guidance_scale: settings.guidanceScale,
+        seed: settings.seed,
+      });
+      addToast({
+        type: "info",
+        title: "Added to queue",
+        message: `Generating "${prompt.slice(0, 40)}${prompt.length > 40 ? "…" : ""}"`,
+        autoDismiss: 3000,
+      });
+    } catch (e) {
+      addToast({
+        type: "error",
+        title: "Queue error",
+        message: e instanceof Error ? e.message : "Failed to submit job",
+        autoDismiss: 5000,
+      });
+    }
   };
 
   const handleEject = async () => {
@@ -204,7 +227,13 @@ export default function App() {
   return (
     <div className="app">
       <div className="app__body">
-        <IconRail active={activeSection} onChange={setActiveSection} />
+        <IconRail
+          active={activeSection}
+          onChange={setActiveSection}
+          queueCount={activeJobs.length}
+          queueOpen={queueOpen}
+          onToggleQueue={() => setQueueOpen((o) => !o)}
+        />
 
         <div className="app__workspace">
           <TopBar
@@ -226,15 +255,8 @@ export default function App() {
               />
               <GenerateView
                 selectedModel={selectedModel}
-                generating={generating}
-                loading={modelLoading}
-                loadingMessage={loadingMessage}
-                result={result}
-                error={error}
-                progress={progress}
-                preview={preview}
                 onGenerate={handleGenerate}
-                onCancel={cancel}
+                lastCompleted={lastCompleted}
               />
             </div>
           )}
@@ -254,7 +276,7 @@ export default function App() {
           {/* Section: Gallery */}
           {activeSection === "gallery" && (
             <div className="app__section">
-              <Gallery isOpen={true} />
+              <Gallery isOpen={true} refreshTrigger={lastCompleted?.id ?? null} submitJob={submitJob} />
             </div>
           )}
 
@@ -269,6 +291,15 @@ export default function App() {
           )}
         </div>
       </div>
+
+      {queueOpen && (
+        <QueuePanel
+          activeJobs={activeJobs}
+          connected={queueConnected}
+          onCancel={cancelJob}
+          onClose={() => setQueueOpen(false)}
+        />
+      )}
 
       <HardwareFooter hardware={hardware} backendConnected={connected} />
 

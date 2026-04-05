@@ -1,60 +1,38 @@
 /**
- * GenerateView — canvas + prompt bar only.
+ * GenerateView — prompt form + canvas showing the latest result.
  *
- * Settings have moved to the SettingsPanel sidebar.
- * This component is now focused: canvas on top, prompt at bottom.
+ * Submits to the job queue (non-blocking). Progress is shown in QueuePanel.
+ * The canvas displays the most recent completed generation.
  */
 
-import { useState, useCallback } from "react";
+import { useState } from "react";
 import { ModelInfo } from "../lib/api";
-import { GenerateResult } from "../hooks/useGenerate";
+import { QueueJob } from "@/hooks/useJobQueue";
 
 interface Props {
   selectedModel: ModelInfo | null;
-  generating: boolean;
-  loading: boolean;
-  loadingMessage: string | null;
-  result: GenerateResult | null;
-  error: string | null;
-  progress: { step: number; total: number };
-  preview: string | null;
   onGenerate: (prompt: string, negativePrompt: string) => void;
-  onCancel: () => void;
+  lastCompleted: QueueJob | null;
 }
 
-export default function GenerateView({ selectedModel, generating, loading, loadingMessage, result, error, progress, preview, onGenerate, onCancel }: Props) {
+export default function GenerateView({ selectedModel, onGenerate, lastCompleted }: Props) {
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("ugly, deformed, noisy, blurry, low contrast");
   const [showNegative, setShowNegative] = useState(false);
-  const [copied, setCopied] = useState(false);
 
-  const copyMetadata = useCallback(() => {
-    if (!result) return;
-    const meta = {
-      seed: result.seed_used,
-      model: selectedModel?.id,
-      resolution: `${selectedModel?.default_width ?? "?"}x${selectedModel?.default_height ?? "?"}`,
-      time_seconds: result.time_seconds,
-      iterations_per_second: result.iterations_per_second,
-      peak_memory_mb: result.peak_memory_mb,
-      backend: result.backend_name,
-      gallery_id: result.gallery_id,
-    };
-    navigator.clipboard.writeText(JSON.stringify(meta, null, 2));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }, [result, selectedModel]);
+  // Show latest completed generation result on the canvas
+  const lastResult = lastCompleted?.type === "generate" ? lastCompleted.result : null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt.trim() || !selectedModel || generating || loading) return;
+    if (!prompt.trim() || !selectedModel) return;
     onGenerate(prompt, negativePrompt);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      if (prompt.trim() && selectedModel && !generating && !loading) {
+      if (prompt.trim() && selectedModel) {
         onGenerate(prompt, negativePrompt);
       }
     }
@@ -72,7 +50,7 @@ export default function GenerateView({ selectedModel, generating, loading, loadi
           </div>
         )}
 
-        {selectedModel && !generating && !result && (
+        {selectedModel && !lastResult && (
           <div className="generate-view__placeholder">
             <span className="generate-view__rabbit">🐰</span>
             <p>Type a prompt and hit Generate.</p>
@@ -80,69 +58,28 @@ export default function GenerateView({ selectedModel, generating, loading, loadi
           </div>
         )}
 
-        {loading && (
-          <div className="gen__loading">
-            <div className="gen__loading-spinner" />
-            <div className="gen__loading-message">{loadingMessage || "Loading model..."}</div>
-          </div>
-        )}
-
-        {generating && (
-          <div className="gen__progress">
-            <div className="gen__progress-bar">
-              <div
-                className="gen__progress-fill"
-                style={{ width: `${progress.total > 0 ? (progress.step / progress.total) * 100 : 0}%` }}
-              />
-            </div>
-            <div className="gen__progress-label">
-              Step {progress.step}/{progress.total}
-            </div>
-            {preview && (
-              <img className="gen__preview" src={preview} alt="Generation preview" />
-            )}
-            <button className="gen__cancel-btn" onClick={onCancel}>
-              Cancel
-            </button>
-          </div>
-        )}
-
-        {!generating && result && (
+        {lastResult && (
           <div className="generate-view__result">
             <img
-              src={`http://127.0.0.1:18423${result.image_url}`}
+              src={`http://127.0.0.1:18423${lastResult.image_url}`}
               alt="Generated image"
               className="generate-view__image"
             />
             <div className="gen__metrics">
-              <span className="gen__metric">Seed: {result.seed_used}</span>
-              <span className="gen__metric">{result.time_seconds}s</span>
+              <span className="gen__metric">Seed: {String(lastResult.seed_used)}</span>
+              <span className="gen__metric">{String(lastResult.time_seconds)}s</span>
               <span className="gen__metric">
-                {result.iterations_per_second > 0.1
-                  ? `${result.iterations_per_second.toFixed(1)} it/s`
-                  : `${(result.time_seconds / (result.iterations_per_second > 0 ? result.time_seconds * result.iterations_per_second : 1)).toFixed(1)}s/it`}
+                {Number(lastResult.iterations_per_second) > 0.1
+                  ? `${Number(lastResult.iterations_per_second).toFixed(1)} it/s`
+                  : ""}
               </span>
-              {result.peak_memory_mb > 0 && (
-                <span className="gen__metric">
-                  {(result.peak_memory_mb / 1024).toFixed(1)} GB peak
-                </span>
-              )}
               <span className="gen__metric gen__metric--backend">
-                {result.backend_name.startsWith("mflux") ? "MLX" :
-                 result.backend_name.includes("cuda") ? "CUDA" :
-                 result.backend_name.includes("mps") ? "MPS" : result.backend_name}
+                {String(lastResult.backend_name).startsWith("mflux") ? "MLX" :
+                 String(lastResult.backend_name).includes("cuda") ? "CUDA" :
+                 String(lastResult.backend_name).includes("mps") ? "MPS" :
+                 String(lastResult.backend_name)}
               </span>
-              <button className="gen__copy-btn" onClick={copyMetadata} title="Copy metadata">
-                {copied ? "Copied!" : "Copy"}
-              </button>
             </div>
-          </div>
-        )}
-
-        {error && (
-          <div className="generate-view__error">
-            <strong>Generation failed</strong>
-            <p>{error}</p>
           </div>
         )}
       </div>
@@ -188,19 +125,15 @@ export default function GenerateView({ selectedModel, generating, loading, loadi
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={handleKeyDown}
             rows={2}
-            disabled={!selectedModel || generating}
+            disabled={!selectedModel}
           />
 
           <button
             type="submit"
             className="prompt-bar__generate"
-            disabled={!prompt.trim() || !selectedModel || generating}
+            disabled={!prompt.trim() || !selectedModel}
           >
-            {generating ? (
-              <span className="prompt-bar__generate-spinner" />
-            ) : (
-              "Generate"
-            )}
+            Generate
           </button>
         </div>
       </form>

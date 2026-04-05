@@ -81,6 +81,7 @@ export default function ModelBrowser({
   const [deleting, setDeleting] = useState(false);
   const [brokenThumbs, setBrokenThumbs] = useState<Set<string>>(new Set());
   const [heroImgError, setHeroImgError] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pollTimer = useRef<ReturnType<typeof setInterval>>(undefined);
 
@@ -150,15 +151,22 @@ export default function ModelBrowser({
       return;
     }
     setLoading(true);
+    setSearchError(null);
     const searchFn = source === "civitai" ? api.searchCivitai : api.searchHuggingFace;
     searchFn(query)
       .then((results) => {
         setSearchResults(results);
         setLoading(false);
       })
-      .catch(() => {
+      .catch((err) => {
         setSearchResults([]);
         setLoading(false);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes("451") || msg.toLowerCase().includes("region")) {
+          setSearchError("Civitai is not available in your region. Use a VPN to access Civitai models.");
+        } else {
+          setSearchError(msg);
+        }
       });
   }, []);
 
@@ -170,6 +178,7 @@ export default function ModelBrowser({
 
   const handleSourceSwitch = (source: SearchSource) => {
     setSearchSource(source);
+    setSearchError(null);
     if (searchQuery.trim()) {
       doSearch(searchQuery, source);
     }
@@ -297,9 +306,14 @@ export default function ModelBrowser({
             {loading && (
               <div className="mbrowser__loading">Searching...</div>
             )}
-            {!loading && tab === "search" && !searchQuery.trim() && (
+            {!loading && tab === "search" && !searchQuery.trim() && !searchError && (
               <div className="mbrowser__empty">
                 Type to search {searchSource === "huggingface" ? "HuggingFace" : "Civitai"}
+              </div>
+            )}
+            {!loading && searchError && (
+              <div className="mbrowser__empty mbrowser__empty--error">
+                {searchError}
               </div>
             )}
             {!loading && filtered.map((model) => {

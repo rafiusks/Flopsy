@@ -1,7 +1,6 @@
 ---
 name: restart-backend
 description: Kill the running Flopsy backend on port 18423 and start a fresh instance in the background
-disable-model-invocation: true
 ---
 
 # Restart Backend
