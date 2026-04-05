@@ -5,9 +5,9 @@
  */
 
 :root {
-  --bg-primary: #0f0f13;
-  --bg-secondary: #16161d;
-  --bg-tertiary: #1e1e28;
+  --bg-primary: #0c0c10;
+  --bg-secondary: #131318;
+  --bg-tertiary:  #1c1c26;
   --bg-hover: #252532;
   --bg-input: #1a1a24;
   --border: #2a2a3a;
@@ -23,8 +23,45 @@
   --orange: #f97316;
   --red: #ef4444;
   --radius: 8px;
-  --radius-sm: 6px;
+  --radius-sm:  4px;
   --radius-lg: 12px;
+
+  /* Type scale */
+  --font-xs:   0.7rem;
+  --font-sm:   0.75rem;
+  --font-base: 0.85rem;
+  --font-md:   0.95rem;
+  --font-lg:   1.15rem;
+  --font-xl:   1.5rem;
+
+  /* Surface elevation */
+  --bg-surface:   #24243a;
+  --bg-surface-2: #2e2e42;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-up:   0 -1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-down: 0 1px 2px rgba(0, 0, 0, 0.3);
+
+  /* Z-index scale */
+  --z-canvas:   0;
+  --z-panel:    1;
+  --z-rail:     2;
+  --z-queue:    30;
+  --z-dropdown: 50;
+  --z-overlay:  100;
+
+  /* Focus */
+  --focus-ring: 0 0 0 2px var(--bg-primary), 0 0 0 4px var(--accent);
+
+  /* Borders */
+  --border-accent: rgba(139, 92, 246, 0.25);
+
+  /* Radii */
+  --radius-md:   8px;
+  --radius-full: 99px;
 }
 
 * {
@@ -34,8 +71,8 @@
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 /* Suppress default outline on non-keyboard focus */
