@@ -5,20 +5,32 @@
  * The canvas displays the most recent completed generation.
  */
 
-import { useState } from "react";
-import { ModelInfo } from "../lib/api";
+import { useState, useEffect } from "react";
+import { ModelInfo, GalleryEntry } from "../lib/api";
 import { QueueJob } from "@/hooks/useJobQueue";
 
 interface Props {
   selectedModel: ModelInfo | null;
   onGenerate: (prompt: string, negativePrompt: string) => void;
   lastCompleted: QueueJob | null;
+  remixEntry?: GalleryEntry | null;
 }
 
-export default function GenerateView({ selectedModel, onGenerate, lastCompleted }: Props) {
+export default function GenerateView({ selectedModel, onGenerate, lastCompleted, remixEntry }: Props) {
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("ugly, deformed, noisy, blurry, low contrast");
   const [showNegative, setShowNegative] = useState(false);
+
+  // Apply remix data when it arrives
+  useEffect(() => {
+    if (remixEntry) {
+      setPrompt(remixEntry.prompt);
+      if (remixEntry.negative_prompt) {
+        setNegativePrompt(remixEntry.negative_prompt);
+        setShowNegative(true);
+      }
+    }
+  }, [remixEntry]);
 
   // Show latest completed generation result on the canvas
   const lastResult = lastCompleted?.type === "generate" ? lastCompleted.result : null;
@@ -113,8 +125,10 @@ export default function GenerateView({ selectedModel, onGenerate, lastCompleted 
               className={`prompt-bar__neg-toggle ${showNegative ? "prompt-bar__neg-toggle--active" : ""}`}
               onClick={() => setShowNegative(!showNegative)}
               title="Toggle negative prompt"
+              aria-label={showNegative ? "Hide negative prompt" : "Show negative prompt"}
+              aria-expanded={showNegative}
             >
-              ⊖
+              {"\u2296"}
             </button>
           )}
 

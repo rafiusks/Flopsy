@@ -29,7 +29,7 @@ import ToastContainer, { ToastData } from "./components/Toast";
 import QueuePanel from "./components/QueuePanel";
 import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
 import { useJobQueue } from "./hooks/useJobQueue";
-import { ModelInfo, api } from "./lib/api";
+import { ModelInfo, GalleryEntry, api } from "./lib/api";
 
 export default function App() {
   const { connected, checking } = useBackendStatus();
@@ -44,6 +44,7 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<AppSection>("generate");
   const [queueOpen, setQueueOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastData[]>([]);
+  const [remixEntry, setRemixEntry] = useState<GalleryEntry | null>(null);
 
   const [settings, setSettings] = useState<GenerationSettings>({
     width: 1024,
@@ -192,6 +193,27 @@ export default function App() {
     });
   };
 
+  const handleRemix = useCallback((entry: GalleryEntry) => {
+    // Find matching model
+    const model = models.find((m) => m.id === entry.model_id);
+    if (model) setSelectedModel(model);
+
+    // Apply settings from the gallery entry
+    setSettings((prev) => ({
+      ...prev,
+      width: entry.width,
+      height: entry.height,
+      steps: entry.steps,
+      guidanceScale: entry.guidance_scale,
+      seed: entry.seed,
+      selectedRatio: null, // Manual dimensions from the original generation
+      sizeMultiplier: 1,
+    }));
+
+    setRemixEntry(entry);
+    setActiveSection("generate");
+  }, [models]);
+
   const handleModelSelectFromBrowser = (model: ModelInfo) => {
     setSelectedModel(model);
     setActiveSection("generate");
@@ -257,6 +279,7 @@ export default function App() {
                 selectedModel={selectedModel}
                 onGenerate={handleGenerate}
                 lastCompleted={lastCompleted}
+                remixEntry={remixEntry}
               />
             </div>
           )}
@@ -276,7 +299,7 @@ export default function App() {
           {/* Section: Gallery */}
           {activeSection === "gallery" && (
             <div className="app__section">
-              <Gallery isOpen={true} refreshTrigger={lastCompleted?.id ?? null} submitJob={submitJob} />
+              <Gallery isOpen={true} refreshTrigger={lastCompleted?.id ?? null} submitJob={submitJob} onRemix={handleRemix} />
             </div>
           )}
 

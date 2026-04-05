@@ -416,6 +416,7 @@ export default function SettingsPanel({ selectedModel, settings, onSettingsChang
               })
             }
             className="settings-panel__input"
+            aria-label="Seed value"
           />
           <button
             className="settings-panel__seed-random"

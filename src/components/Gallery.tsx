@@ -13,9 +13,10 @@ interface Props {
     params: Record<string, unknown>,
     priority?: number,
   ) => Promise<{ job_id: string; position: number }>;
+  onRemix?: (entry: GalleryEntry) => void;
 }
 
-export default function Gallery({ isOpen, refreshTrigger, submitJob }: Props) {
+export default function Gallery({ isOpen, refreshTrigger, submitJob, onRemix }: Props) {
   const [entries, setEntries] = useState<GalleryEntry[]>([]);
   const [selected, setSelected] = useState<GalleryEntry | null>(null);
   const [loading, setLoading] = useState(true);
@@ -67,6 +68,7 @@ export default function Gallery({ isOpen, refreshTrigger, submitJob }: Props) {
   };
 
   const handleDelete = async (id: string) => {
+    if (!window.confirm("Delete this image? This cannot be undone.")) return;
     try {
       await api.deleteGalleryEntry(id);
       setEntries((prev) => prev.filter((e) => e.id !== id));
@@ -162,13 +164,27 @@ export default function Gallery({ isOpen, refreshTrigger, submitJob }: Props) {
                 <span>{selected.width}×{selected.height}</span>
                 <span>{selected.steps} steps</span>
                 <span>CFG {selected.guidance_scale}</span>
-                <span>Seed {selected.seed}</span>
+                <button
+                  className="gallery__tag-copy"
+                  onClick={() => navigator.clipboard.writeText(String(selected.seed))}
+                  title="Copy seed to clipboard"
+                >
+                  Seed {selected.seed} 📋
+                </button>
                 <span>{selected.time_seconds}s</span>
               </div>
               <div className="gallery__detail-actions">
                 {submitError && <div className="gallery__result-error">{submitError}</div>}
 
                 <div className="gallery__detail-btns">
+                  {onRemix && (
+                    <button
+                      className="gallery__remix-btn"
+                      onClick={() => { onRemix(selected); setSelected(null); }}
+                    >
+                      Remix
+                    </button>
+                  )}
                   <button
                     className="gallery__delete-btn"
                     onClick={() => handleDelete(selected.id)}

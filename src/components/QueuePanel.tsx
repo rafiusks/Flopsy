@@ -5,6 +5,7 @@
  * with position indicators, and auto-hides when the queue is empty.
  */
 
+import { useEffect, useRef } from "react";
 import { QueueJob } from "@/hooks/useJobQueue";
 
 interface Props {
@@ -20,8 +21,29 @@ export default function QueuePanel({
   onCancel,
   onClose,
 }: Props) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Focus panel on mount, handle Escape to close
+  useEffect(() => {
+    panelRef.current?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && onClose) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="queue-panel">
+    <div
+      className="queue-panel"
+      role="region"
+      aria-label="Job Queue"
+      ref={panelRef}
+      tabIndex={-1}
+    >
       <div className="queue-panel__header">
         <span className="queue-panel__title">
           Queue {activeJobs.length > 0 ? `(${activeJobs.length})` : ""}
@@ -31,14 +53,14 @@ export default function QueuePanel({
             <span className="queue-panel__disconnected">Reconnecting...</span>
           )}
           {onClose && (
-            <button className="queue-panel__close" onClick={onClose} title="Close">
-              \u2715
+            <button className="queue-panel__close" onClick={onClose} title="Close" aria-label="Close queue panel">
+              {"\u2715"}
             </button>
           )}
         </div>
       </div>
 
-      <div className="queue-panel__list">
+      <div className="queue-panel__list" role="list" aria-live="polite">
         {activeJobs.length === 0 && (
           <div className="queue-panel__empty">No active jobs</div>
         )}
@@ -72,7 +94,7 @@ function QueueJobCard({
       : 0;
 
   return (
-    <div className={`queue-card queue-card--${job.status}`}>
+    <div className={`queue-card queue-card--${job.status}`} role="listitem">
       <div className="queue-card__header">
         <span className="queue-card__icon">
           {isRunning ? "\u25B6" : "\u23F3"}
@@ -82,8 +104,9 @@ function QueueJobCard({
           className="queue-card__cancel"
           onClick={onCancel}
           title="Cancel job"
+          aria-label="Cancel job"
         >
-          \u2715
+          {"\u2715"}
         </button>
       </div>
 

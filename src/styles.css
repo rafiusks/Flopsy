@@ -33,6 +33,16 @@
   box-sizing: border-box;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Suppress default outline on non-keyboard focus */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   background: var(--bg-primary);
@@ -2588,12 +2598,25 @@ body {
   gap: 6px;
 }
 
-.gallery__detail-tags span {
+.gallery__detail-tags span,
+.gallery__detail-tags button.gallery__tag-copy {
   font-size: 0.7rem;
   padding: 3px 8px;
   border-radius: 4px;
   background: var(--surface, #1e1e2e);
   color: var(--text-secondary);
+  user-select: text;
+}
+
+.gallery__tag-copy {
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s;
+}
+
+.gallery__tag-copy:hover {
+  border-color: var(--accent);
 }
 
 .gallery__detail-actions {
@@ -2629,6 +2652,24 @@ body {
 .gallery__detail-btns {
   display: flex;
   gap: 8px;
+}
+
+.gallery__remix-btn {
+  padding: 6px 14px;
+  background: var(--accent-subtle);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm, 6px);
+  color: var(--accent);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: background-color 0.15s;
+}
+
+.gallery__remix-btn:hover {
+  background: var(--accent);
+  color: var(--text-primary);
 }
 
 .gallery__delete-btn {
