@@ -15,8 +15,10 @@ npm run tauri dev        # Full Tauri dev (launches backend sidecar + frontend)
 ### Backend
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"  # Install with dev deps (pytest, ruff)
+/opt/homebrew/opt/python@3.12/libexec/bin/python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev,perf]"       # Dev + perf optimizations (DeepCache, ToMe, peft)
+pip install -e ".[coreml]"         # Optional: Core ML backend (macOS only)
+pip install --no-deps "git+https://github.com/apple/ml-stable-diffusion.git"  # Optional: Core ML pipeline
 flopsy-backend           # Start FastAPI server on :18423
 ```
 
@@ -26,12 +28,19 @@ cd backend && ruff check .       # Python lint
 cd backend && pytest             # Python tests
 ```
 
+### Benchmarking
+```bash
+cd backend
+python -m flopsy.benchmark --model Lykon/dreamshaper-8 --runs 3    # Single model
+python -m flopsy.benchmark --all                                    # Full matrix
+```
+
 ## Architecture
 
 Three-process stack communicating over HTTP:
 - **src-tauri/** — Rust/Tauri 2.0 shell. Window management, Python sidecar lifecycle. Entry: `src/lib.rs`
 - **src/** — React 19 + TypeScript frontend. Path alias `@/` → `src/`. Vite build.
-- **backend/flopsy/** — Python FastAPI server. Hardware detection, model registry, dual-backend inference engine (MLX + Diffusers).
+- **backend/flopsy/** — Python FastAPI server. Hardware detection, model registry, triple-backend inference engine (MLX + Core ML + Diffusers).
 
 Backend API base: `http://localhost:18423`
 WebSocket generation: `ws://localhost:18423/ws/generate`
