@@ -123,13 +123,15 @@ export default function SettingsPanel({ selectedModel, settings, onSettingsChang
       {/* Steps */}
       <SettingsSection
         title="Steps"
-        description="More steps = higher quality but slower. Most models look good at 20-30."
+        description={selectedModel.fast_gen
+          ? "Fast-gen model — uses distillation instead of many steps."
+          : "More steps = higher quality but slower. Most models look good at 20-30."}
       >
         <div className="settings-panel__slider-row">
           <input
             type="range"
-            min={1}
-            max={100}
+            min={selectedModel.min_steps ?? 1}
+            max={selectedModel.max_steps ?? 100}
             value={settings.steps}
             onChange={(e) =>
               onSettingsChange({ ...settings, steps: +e.target.value })
@@ -140,28 +142,30 @@ export default function SettingsPanel({ selectedModel, settings, onSettingsChang
         </div>
       </SettingsSection>
 
-      {/* Guidance Scale */}
-      <SettingsSection
-        title="Guidance Scale"
-        description="How closely the image follows your prompt. Higher = more literal, lower = more creative."
-      >
-        <div className="settings-panel__slider-row">
-          <input
-            type="range"
-            min={1}
-            max={30}
-            step={0.5}
-            value={settings.guidanceScale}
-            onChange={(e) =>
-              onSettingsChange({ ...settings, guidanceScale: +e.target.value })
-            }
-            className="settings-panel__slider"
-          />
-          <span className="settings-panel__slider-value">
-            {settings.guidanceScale}
-          </span>
-        </div>
-      </SettingsSection>
+      {/* Guidance Scale — hidden for fast-gen models (they use guidance_scale=0) */}
+      {!selectedModel.fast_gen && (
+        <SettingsSection
+          title="Guidance Scale"
+          description="How closely the image follows your prompt. Higher = more literal, lower = more creative."
+        >
+          <div className="settings-panel__slider-row">
+            <input
+              type="range"
+              min={1}
+              max={30}
+              step={0.5}
+              value={settings.guidanceScale}
+              onChange={(e) =>
+                onSettingsChange({ ...settings, guidanceScale: +e.target.value })
+              }
+              className="settings-panel__slider"
+            />
+            <span className="settings-panel__slider-value">
+              {settings.guidanceScale}
+            </span>
+          </div>
+        </SettingsSection>
+      )}
 
       {/* Seed */}
       <SettingsSection

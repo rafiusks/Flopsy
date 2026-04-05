@@ -26,6 +26,15 @@ mlx = [
 cuda = [
     "xformers>=0.0.25",
 ]
+perf = [
+    "DeepCache>=0.1.1",
+    "tomesd>=0.1.3",
+    "peft>=0.10.0",
+]
+coreml = [
+    "coremltools>=8.0",
+    "scipy>=1.10.0",
+]
 dev = ["pytest", "ruff"]
 
 [project.scripts]

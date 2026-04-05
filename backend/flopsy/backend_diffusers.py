@@ -37,6 +37,8 @@ class DiffusersState:
     model_id: str
     pipeline_type: str  # "sd" | "sdxl" | "sd3" | "flux"
     device: str         # "cuda" | "mps" | "cpu"
+    deepcache_helper: object | None = None  # DeepCacheSDHelper instance
+    tome_applied: bool = False               # Whether ToMe patch is active
 
 
 # ---------------------------------------------------------------------------
@@ -275,6 +277,120 @@ def _warmup(pipeline, device: str, dtype) -> None:
 
 
 # ---------------------------------------------------------------------------
+# LCM-LoRA — fast generation via adapter
+# ---------------------------------------------------------------------------
+
+LCM_LORA_MAP = {
+    "sd": "latent-consistency/lcm-lora-sdv1-5",
+    "sdxl": "latent-consistency/lcm-lora-sdxl",
+    # No LCM-LoRA for SD3 or FLUX
+}
+
+
+def apply_lcm_mode(state: DiffusersState) -> DiffusersState:
+    """Apply LCM-LoRA adapter to current pipeline for fast generation.
+
+    Modifies the pipeline in-place:
+    1. Loads LCM-LoRA weights
+    2. Swaps scheduler to LCMScheduler
+
+    After this, generate with steps=4-8, guidance_scale=0.0.
+    Negative prompts have no effect in LCM mode.
+    """
+    from diffusers import LCMScheduler
+
+    lora_id = LCM_LORA_MAP.get(state.pipeline_type)
+    if not lora_id:
+        raise ValueError(f"LCM-LoRA not available for pipeline type: {state.pipeline_type}")
+
+    state.pipeline.load_lora_weights(lora_id)
+    state.pipeline.scheduler = LCMScheduler.from_config(state.pipeline.scheduler.config)
+
+    logger.info(f"LCM mode enabled ({lora_id})")
+    return state
+
+
+def remove_lcm_mode(state: DiffusersState) -> DiffusersState:
+    """Remove LCM-LoRA and restore original scheduler."""
+    state.pipeline.unload_lora_weights()
+    _apply_optimal_scheduler(state.pipeline)  # Restore DPM++ 2M Karras
+    logger.info("LCM mode disabled, scheduler restored")
+    return state
+
+
+# ---------------------------------------------------------------------------
+# DeepCache — cross-step feature reuse
+# ---------------------------------------------------------------------------
+
+def _apply_deepcache(state: DiffusersState, cache_interval: int = 3) -> None:
+    """Enable DeepCache for cross-step feature reuse.
+
+    cache_interval=3 means: compute full UNet every 3rd step,
+    reuse cached features for the 2 steps in between.
+    Higher = faster but lower quality.
+
+    Stores the helper on state.deepcache_helper.
+    """
+    try:
+        from DeepCache import DeepCacheSDHelper
+        helper = DeepCacheSDHelper(pipe=state.pipeline)
+        helper.set_params(
+            cache_interval=cache_interval,
+            cache_branch_id=0,  # Shallowest branch — fastest, slight quality tradeoff
+        )
+        helper.enable()
+        state.deepcache_helper = helper
+        logger.info(f"DeepCache enabled (interval={cache_interval}, branch=0)")
+    except ImportError:
+        logger.info("DeepCache not installed, skipping (pip install DeepCache)")
+    except Exception as e:
+        logger.warning(f"DeepCache failed to enable: {e}")
+
+
+def _disable_deepcache(state: DiffusersState) -> None:
+    if state.deepcache_helper is not None:
+        try:
+            state.deepcache_helper.disable()
+        except Exception:
+            pass
+        state.deepcache_helper = None
+
+
+# ---------------------------------------------------------------------------
+# Token Merging (ToMe) — intra-step token reduction
+# ---------------------------------------------------------------------------
+
+def _apply_tome(state: DiffusersState, ratio: float = 0.4) -> None:
+    """Apply Token Merging to reduce attention computation.
+
+    ratio=0.4 means 40% of tokens are merged. Conservative default.
+    Works on SD 1.5 and SDXL. Does NOT work on FLUX (different attention arch).
+    """
+    if state.pipeline_type == "flux":
+        logger.info("Token merging skipped (not compatible with FLUX)")
+        return
+    try:
+        import tomesd
+        tomesd.apply_patch(state.pipeline, ratio=ratio)
+        state.tome_applied = True
+        logger.info(f"Token merging enabled (ratio={ratio})")
+    except ImportError:
+        logger.info("tomesd not installed, skipping (pip install tomesd)")
+    except Exception as e:
+        logger.warning(f"Token merging failed: {e}")
+
+
+def _remove_tome(state: DiffusersState) -> None:
+    if state.tome_applied:
+        try:
+            import tomesd
+            tomesd.remove_patch(state.pipeline)
+        except Exception:
+            pass
+        state.tome_applied = False
+
+
+# ---------------------------------------------------------------------------
 # Core API
 # ---------------------------------------------------------------------------
 
@@ -404,12 +520,19 @@ def load_model(
     if on_progress:
         on_progress({"stage": "ready", "message": "Model loaded and ready"})
 
-    return DiffusersState(
+    state = DiffusersState(
         pipeline=pipeline,
         model_id=model_id,
         pipeline_type=detected_type,
         device=device,
     )
+
+    # DeepCache + ToMe — after all pipeline modifications, works on any device.
+    # Both are optional (graceful ImportError fallback).
+    _apply_deepcache(state, cache_interval=3)
+    _apply_tome(state, ratio=0.4)
+
+    return state
 
 
 def generate(
@@ -541,6 +664,10 @@ def unload(state: DiffusersState | None) -> None:
 
     if state is None:
         return
+
+    # Unload order: DeepCache first (holds pipeline ref), then ToMe, then pipeline
+    _disable_deepcache(state)
+    _remove_tome(state)
 
     state.pipeline = None
     _taesd = None

@@ -74,6 +74,10 @@ function remoteToModelInfo(r: RemoteModelInfo): ModelInfo {
     default_width: r.default_width,
     default_height: r.default_height,
     default_steps: r.default_steps,
+    fast_gen: r.fast_gen ?? false,
+    default_guidance_scale: r.default_guidance_scale ?? 7.5,
+    min_steps: r.min_steps ?? 1,
+    max_steps: r.max_steps ?? 150,
   };
 }
 

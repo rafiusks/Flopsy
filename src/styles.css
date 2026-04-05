@@ -780,6 +780,17 @@ body {
   gap: 8px;
 }
 
+/* Fast-gen badge */
+
+.prompt-bar__fast-badge {
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 4px 8px;
+  background: rgba(255, 200, 50, 0.1);
+  border-radius: 4px;
+  text-align: center;
+}
+
 /* Negative prompt */
 
 .prompt-bar__negative {

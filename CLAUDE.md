@@ -48,6 +48,9 @@ WebSocket generation: `ws://localhost:18423/ws/generate`
 - `backend/flopsy/backend_diffusers.py` — Diffusers backend with MPS/CUDA optimizations
 - `backend/flopsy/server.py` — FastAPI routes + WebSocket handler, entry point (`flopsy-backend` CLI)
 - `backend/flopsy/sources.py` — Model sources (HF/Civitai), download manager, featured models registry
+- `backend/flopsy/backend_coreml.py` — Core ML backend for SD/SDXL on Apple Silicon (~25% faster than MPS)
+- `backend/flopsy/coreml_convert.py` — Diffusers → Core ML conversion utility
+- `backend/flopsy/benchmark.py` — Inference benchmark harness (CLI + API)
 - `src/hooks/useGenerate.ts` — WebSocket generation hook (progress, preview, cancel)
 - `src/components/GenerateView.tsx` — Generation UI with progress and metrics
 - `src/components/SettingsPanel.tsx` — Generation settings with arch-aware resolution presets
@@ -86,11 +89,27 @@ The `api-contract-checker` agent can verify this.
 - Safety checker is disabled (`safety_checker=None`) — many fine-tunes don't include it and it wastes 600MB VRAM
 - FLUX models need different generation args (no negative_prompt, guidance_scale=0 for schnell)
 
-### Dual Backend (MLX vs Diffusers)
-- engine.py dispatches: FLUX models → MLX (via mflux), everything else → Diffusers
+### Triple Backend (MLX → Core ML → Diffusers)
+- engine.py dispatches: FLUX → MLX (mflux), SD/SDXL with Core ML cache → Core ML, everything else → Diffusers
 - MLX models use HF Hub cache (`~/.cache/huggingface/`), NOT flopsy's `~/.flopsy/models/`
+- Core ML models cached at `~/.flopsy/models/coreml/`. Pre-converted from Apple's HF repos or local conversion via `coreml_convert.py`
 - `import torch` is lazy in backend_diffusers.py — don't move to module level (adds 3-5s startup)
 - Resolution limits enforced per pipeline type in engine.py `RESOLUTION_LIMITS` — SD max 768, SDXL/FLUX max 1536
+
+### Performance Optimizations (DeepCache + ToMe + LCM)
+- DeepCache (cross-step feature reuse) + ToMe (token merging) applied by default on Diffusers load
+- LCM-LoRA: toggle via `POST/DELETE /api/model/lcm`, works on SD 1.5 and SDXL only. Requires `peft` package.
+- Fast-gen models (Turbo/Lightning): `fast_gen=True` in sources.py forces guidance_scale=0, drops negative prompt, clamps steps to 8
+- Perf presets: "quality", "balanced" (default), "speed", "maximum" — see `PERF_PRESETS` in engine.py
+- DeepCache/ToMe don't work on Core ML (uses its own UNet). LCM also requires Diffusers.
+- Python 3.12 required (coremltools + ml-stable-diffusion incompatible with 3.13)
+
+### Core ML
+- `backend_coreml.py` uses Apple's `ml-stable-diffusion` (unmaintained — requires monkey-patch for CLIPFeatureExtractor → CLIPImageProcessor)
+- `get_coreml_pipe()` expects `compute_unit` as string ("CPU_AND_GPU"), not `ct.ComputeUnit` enum
+- Pre-converted models available: `apple/coreml-stable-diffusion-v1-5`, `apple/coreml-stable-diffusion-xl-base`
+- Apple's repo uses verbose filenames (`Stable_Diffusion_version_..._unet.mlpackage`), not `Unet.mlpackage`
+- Core ML ~25% faster than Diffusers/MPS on raw inference, but can't stack with DeepCache/ToMe/LCM
 
 ### MPS (Apple Silicon) Memory
 - Do NOT use SDPA (`AttnProcessor2_0`) on MPS — replaces attention slicing, causes 16GB Metal buffer crash at 1024x1024

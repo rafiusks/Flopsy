@@ -277,12 +277,12 @@ async def ws_generate(websocket: WebSocket):
             await websocket.send_json({
                 "type": "started",
                 "model_id": req.model_id,
-                "backend_name": engine._active_backend or "unknown",
+                "backend_name": engine.active_backend or "unknown",
             })
 
             try:
                 # Pre-load model if needed (sends "loading" status to client)
-                if engine._current_model_id != gen_req.model_id:
+                if engine.current_model_id != gen_req.model_id:
                     await websocket.send_json({
                         "type": "loading",
                         "message": f"Loading {gen_req.model_id}...",
@@ -360,6 +360,139 @@ async def unload_model():
     return {"status": "unloaded"}
 
 
+@app.post("/api/benchmark/run")
+async def run_benchmark_endpoint(model_id: str, runs: int = 3, resolution: str = "512x512", steps: int = 20):
+    """Run a quick benchmark on a model. Returns timing results."""
+    from flopsy.benchmark import run_benchmark
+
+    async with inference_lock:
+        loop = asyncio.get_running_loop()
+        results = await loop.run_in_executor(
+            None, lambda: run_benchmark(engine, model_id, resolution, steps, "none", runs))
+
+    return {
+        "results": [
+            {
+                "backend": r.backend,
+                "time_seconds": r.time_seconds,
+                "iterations_per_second": r.iterations_per_second,
+                "peak_memory_mb": r.peak_memory_mb,
+            }
+            for r in results
+        ],
+        "average_time": round(sum(r.time_seconds for r in results) / len(results), 2),
+        "average_its": round(sum(r.iterations_per_second for r in results) / len(results), 2),
+    }
+
+
+@app.post("/api/model/lcm")
+async def enable_lcm_mode():
+    """Enable LCM-LoRA on the currently loaded model."""
+    async with inference_lock:
+        try:
+            result = engine.enable_lcm()
+            return result
+        except Exception as e:
+            raise HTTPException(400, str(e))
+
+
+@app.delete("/api/model/lcm")
+async def disable_lcm_mode():
+    """Disable LCM-LoRA and restore normal generation."""
+    async with inference_lock:
+        result = engine.disable_lcm()
+        return result
+
+
+@app.get("/api/model/status")
+async def get_model_status():
+    """Return current model state including LCM and backend info."""
+    return {
+        "model_id": engine.current_model_id,
+        "backend": engine.active_backend,
+        "lcm_active": engine.lcm_active,
+        "pipeline_type": engine.get_pipeline_type(),
+        "optimizations": engine.get_active_optimizations(),
+    }
+
+
+@app.post("/api/models/optimize-coreml")
+async def optimize_for_coreml(model_id: str):
+    """Optimize a downloaded model for Core ML. Tries pre-converted first, then local conversion."""
+    if not download_mgr.is_downloaded(model_id):
+        raise HTTPException(400, "Model must be downloaded first")
+
+    try:
+        from flopsy.backend_coreml import has_cached_model
+        if has_cached_model(model_id):
+            return {"status": "already_optimized", "model_id": model_id}
+    except ImportError:
+        raise HTTPException(501, "Core ML not available (coremltools not installed)")
+
+    asyncio.create_task(_run_coreml_optimization(model_id))
+    return {"status": "started", "model_id": model_id}
+
+
+_coreml_conversion_status: dict[str, dict] = {}
+
+
+async def _run_coreml_optimization(model_id: str):
+    """Try pre-converted download first, fall back to local conversion."""
+    _coreml_conversion_status[model_id] = {
+        "status": "checking", "progress": 0,
+        "message": "Checking for pre-converted model...",
+    }
+    try:
+        loop = asyncio.get_running_loop()
+        from flopsy.backend_coreml import download_preconverted, has_cached_model
+
+        result = await loop.run_in_executor(None, download_preconverted, model_id)
+        if result and has_cached_model(model_id):
+            _coreml_conversion_status[model_id] = {
+                "status": "completed", "progress": 100,
+                "message": "Pre-converted model downloaded",
+            }
+            return
+
+        # No pre-converted model — fall back to local conversion
+        _coreml_conversion_status[model_id] = {
+            "status": "converting", "progress": 0,
+            "message": "Starting Core ML conversion (~15 min)...",
+        }
+        from flopsy.coreml_convert import convert_model
+        await loop.run_in_executor(None, convert_model, model_id)
+        _coreml_conversion_status[model_id] = {
+            "status": "completed", "progress": 100,
+            "message": "Conversion complete",
+        }
+    except Exception as e:
+        status = _coreml_conversion_status.get(model_id, {})
+        if status.get("status") != "cancelled":
+            _coreml_conversion_status[model_id] = {
+                "status": "failed", "progress": 0, "message": str(e),
+            }
+
+
+@app.get("/api/models/convert-coreml/status")
+async def get_coreml_conversion_status(model_id: str):
+    return _coreml_conversion_status.get(model_id, {"status": "none"})
+
+
+@app.delete("/api/models/convert-coreml")
+async def cancel_coreml_conversion(model_id: str):
+    """Cancel an in-progress Core ML conversion."""
+    from flopsy.coreml_convert import _active_processes
+    proc = _active_processes.get(model_id)
+    if proc is None:
+        raise HTTPException(404, f"No active conversion for {model_id}")
+    proc.terminate()
+    _coreml_conversion_status[model_id] = {
+        "status": "cancelled", "progress": 0,
+        "message": "Conversion cancelled by user",
+    }
+    return {"status": "cancelled", "model_id": model_id}
+
+
 @app.get("/api/models/resolution-limits")
 async def get_resolution_limits(model_id: str):
     """Return safe resolution limits for a model (based on pipeline type)."""
@@ -392,6 +525,10 @@ class RemoteModelResponse(BaseModel):
     download_url: str
     compatibility: str
     arch: str = "sd"
+    fast_gen: bool = False
+    default_guidance_scale: float = 7.5
+    min_steps: int = 1
+    max_steps: int = 150
 
 
 class FileProgressResponse(BaseModel):
@@ -475,6 +612,10 @@ def _model_to_response(m: RemoteModel) -> RemoteModelResponse:
         download_url=m.download_url,
         compatibility=compat,
         arch=m.arch,
+        fast_gen=m.fast_gen,
+        default_guidance_scale=m.default_guidance_scale,
+        min_steps=m.min_steps,
+        max_steps=m.max_steps,
     )
 
 
@@ -619,7 +760,7 @@ async def get_model_usage(model_id: str):
 async def delete_local_model(model_id: str):
     """Delete a downloaded model (flopsy dir + HF cache)."""
     # Unload from engine if currently loaded
-    if engine and engine._current_model_id == model_id:
+    if engine and engine.current_model_id == model_id:
         engine.unload()
     if download_mgr.delete_model(model_id):
         return {"status": "deleted", "model_id": model_id}

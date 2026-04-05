@@ -34,6 +34,10 @@ export interface ModelInfo {
   default_width: number;
   default_height: number;
   default_steps: number;
+  fast_gen: boolean;
+  default_guidance_scale: number;
+  min_steps: number;
+  max_steps: number;
 }
 
 export interface GenerateRequest {
@@ -109,6 +113,18 @@ export interface RemoteModelInfo {
   download_url: string;
   compatibility: "full" | "compatible" | "tight" | "incompatible" | "unknown";
   arch: string;
+  fast_gen: boolean;
+  default_guidance_scale: number;
+  min_steps: number;
+  max_steps: number;
+}
+
+export interface ModelStatus {
+  model_id: string | null;
+  backend: string | null;
+  lcm_active: boolean;
+  pipeline_type: "sd" | "sdxl" | "sd3" | "flux" | null;
+  optimizations: string[];
 }
 
 export interface FileProgress {
@@ -162,6 +178,25 @@ export const api = {
     }),
   unloadModel: () =>
     request<{ status: string }>("/api/model/unload", { method: "POST" }),
+  enableLCM: () =>
+    request<{ status: string; model_id?: string }>("/api/model/lcm", { method: "POST" }),
+  disableLCM: () =>
+    request<{ status: string; model_id?: string }>("/api/model/lcm", { method: "DELETE" }),
+  getModelStatus: () =>
+    request<ModelStatus>("/api/model/status"),
+
+  // ── Core ML optimization ───────────────────────────────────
+  optimizeCoreML: (modelId: string) =>
+    request<{ status: string }>(`/api/models/optimize-coreml?model_id=${encodeURIComponent(modelId)}`, {
+      method: "POST",
+    }),
+  getCoreMLStatus: (modelId: string) =>
+    request<{ status: string; progress: number; message: string }>(
+      `/api/models/convert-coreml/status?model_id=${encodeURIComponent(modelId)}`),
+  cancelCoreMLConversion: (modelId: string) =>
+    request<{ status: string }>(`/api/models/convert-coreml?model_id=${encodeURIComponent(modelId)}`, {
+      method: "DELETE",
+    }),
 
   // ── Model sources ──────────────────────────────────────────
   getFeaturedModels: () =>

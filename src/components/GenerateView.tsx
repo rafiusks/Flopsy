@@ -149,8 +149,15 @@ export default function GenerateView({ selectedModel, generating, loading, loadi
 
       {/* Prompt bar */}
       <form className="prompt-bar" onSubmit={handleSubmit}>
-        {/* Negative prompt (collapsible) */}
-        {showNegative && (
+        {/* Fast-gen badge */}
+        {selectedModel?.fast_gen && (
+          <div className="prompt-bar__fast-badge">
+            Fast generation — {selectedModel.default_steps} steps, no negative prompt
+          </div>
+        )}
+
+        {/* Negative prompt (collapsible) — hidden for fast-gen models */}
+        {!selectedModel?.fast_gen && showNegative && (
           <div className="prompt-bar__negative">
             <input
               type="text"
@@ -163,14 +170,16 @@ export default function GenerateView({ selectedModel, generating, loading, loadi
         )}
 
         <div className="prompt-bar__main">
-          <button
-            type="button"
-            className={`prompt-bar__neg-toggle ${showNegative ? "prompt-bar__neg-toggle--active" : ""}`}
-            onClick={() => setShowNegative(!showNegative)}
-            title="Toggle negative prompt"
-          >
-            ⊖
-          </button>
+          {!selectedModel?.fast_gen && (
+            <button
+              type="button"
+              className={`prompt-bar__neg-toggle ${showNegative ? "prompt-bar__neg-toggle--active" : ""}`}
+              onClick={() => setShowNegative(!showNegative)}
+              title="Toggle negative prompt"
+            >
+              ⊖
+            </button>
+          )}
 
           <textarea
             className="prompt-bar__input"

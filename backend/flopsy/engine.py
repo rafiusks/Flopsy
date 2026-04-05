@@ -39,6 +39,14 @@ except ImportError:
     backend_mlx_available = False
 
 
+PERF_PRESETS = {
+    "quality":  {"deepcache_interval": None, "tome_ratio": None},
+    "balanced": {"deepcache_interval": 3,    "tome_ratio": 0.4},
+    "speed":    {"deepcache_interval": 5,    "tome_ratio": 0.6},
+    "maximum":  {"deepcache_interval": 5,    "tome_ratio": 0.75},
+}
+
+
 @dataclass
 class GenerationRequest:
     model_id: str
@@ -49,6 +57,10 @@ class GenerationRequest:
     steps: int = 20
     guidance_scale: float = 7.5
     seed: int | None = None
+    # Performance tuning (optional — defaults applied at load time)
+    deepcache_interval: int | None = None   # None = use load-time default (3)
+    tome_ratio: float | None = None         # None = use load-time default (0.4)
+    perf_preset: str | None = None          # "quality", "balanced", "speed", "maximum"
 
 
 @dataclass
@@ -94,12 +106,26 @@ class InferenceEngine:
 
         # Backend state — only one loaded at a time
         self._mlx_state = None
+        self._coreml_state = None
         self._diff_state = None
-        self._active_backend: str | None = None  # "mlx" or "diffusers"
+        self._active_backend: str | None = None  # "mlx", "coreml", or "diffusers"
         self._current_model_id: str | None = None
+        self._lcm_active: bool = False
 
         self._device = self._resolve_device()
         self._dtype = self._resolve_dtype()
+
+    @property
+    def current_model_id(self) -> str | None:
+        return self._current_model_id
+
+    @property
+    def active_backend(self) -> str | None:
+        return self._active_backend
+
+    @property
+    def lcm_active(self) -> bool:
+        return self._lcm_active
 
     def _resolve_device(self) -> str:
         """Map accelerator enum to torch device string."""
@@ -149,6 +175,16 @@ class InferenceEngine:
         except ImportError:
             return False
 
+    def _use_coreml(self, model_id: str) -> bool:
+        """Check if a cached Core ML conversion exists for this model."""
+        if self._device != "mps":
+            return False
+        try:
+            from flopsy.backend_coreml import is_available, has_cached_model
+            return is_available() and has_cached_model(model_id)
+        except ImportError:
+            return False
+
     def _detect_pipeline_type(self, model_id: str) -> str:
         """Detect model architecture: "sd", "sdxl", "sd3", "flux"."""
         # 1. Check local model_index.json first (most reliable)
@@ -187,6 +223,47 @@ class InferenceEngine:
             return "sd3"
         return "sd"
 
+    def _get_featured_model_meta(self, model_id: str):
+        """Look up featured model metadata, or None."""
+        try:
+            from flopsy.sources import FEATURED_MODELS
+            for fm in FEATURED_MODELS:
+                if fm.id == model_id:
+                    return fm
+        except ImportError:
+            pass
+        return None
+
+    def enable_lcm(self) -> dict:
+        """Apply LCM-LoRA to the currently loaded model."""
+        if self._active_backend != "diffusers" or self._diff_state is None:
+            raise ValueError("LCM requires a loaded Diffusers model")
+        if self._lcm_active:
+            return {"status": "already_active"}
+
+        # Prevent stacking: Turbo/Lightning already have their own distillation
+        model_meta = self._get_featured_model_meta(self._current_model_id)
+        if model_meta and getattr(model_meta, 'fast_gen', False):
+            raise ValueError(
+                "LCM cannot be applied to fast-gen models (Turbo/Lightning) — "
+                "they already use distillation for fast generation"
+            )
+
+        from flopsy import backend_diffusers
+        backend_diffusers.apply_lcm_mode(self._diff_state)
+        self._lcm_active = True
+        return {"status": "enabled", "model_id": self._current_model_id}
+
+    def disable_lcm(self) -> dict:
+        """Remove LCM-LoRA and restore original scheduler."""
+        if not self._lcm_active:
+            return {"status": "already_inactive"}
+
+        from flopsy import backend_diffusers
+        backend_diffusers.remove_lcm_mode(self._diff_state)
+        self._lcm_active = False
+        return {"status": "disabled", "model_id": self._current_model_id}
+
     def load_model(self, model_id: str, on_progress=None) -> dict:
         """Load model via appropriate backend."""
         if self._current_model_id == model_id:
@@ -194,8 +271,8 @@ class InferenceEngine:
 
         self.unload()
         model_path = self._resolve_model_path(model_id)
-        fallback_used = False
 
+        # Try MLX first (FLUX only)
         if self._use_mlx(model_id):
             try:
                 from flopsy import backend_mlx
@@ -210,11 +287,22 @@ class InferenceEngine:
                 self._mlx_state = backend_mlx.load_model(model_id, quantize=quantize)
                 self._active_backend = "mlx"
             except Exception as e:
-                logger.warning(f"MLX backend failed for {model_id}, falling back to Diffusers: {e}")
-                fallback_used = True
+                logger.warning(f"MLX backend failed for {model_id}, falling back: {e}")
 
-        if not self._use_mlx(model_id) or fallback_used:
-            # Diffusers path — model must be downloaded locally
+        # Try Core ML second (SD/SDXL with cached conversion)
+        if self._active_backend is None and self._use_coreml(model_id):
+            try:
+                from flopsy import backend_coreml
+                if on_progress:
+                    on_progress({"stage": "loading",
+                                 "message": "Loading via Core ML..."})
+                self._coreml_state = backend_coreml.load_model(model_id, on_progress=on_progress)
+                self._active_backend = "coreml"
+            except Exception as e:
+                logger.warning(f"Core ML failed for {model_id}, falling back to Diffusers: {e}")
+
+        # Diffusers fallback
+        if self._active_backend is None:
             if not Path(model_path).exists():
                 raise ValueError(
                     f"Model {model_id} is not downloaded. "
@@ -260,6 +348,20 @@ class InferenceEngine:
         if self._current_model_id != request.model_id:
             self.load_model(request.model_id)
 
+        # Resolve perf preset into concrete params
+        self._resolve_preset(request)
+
+        # Fast-gen override: force guidance_scale=0, drop negative prompt
+        model_meta = self._get_featured_model_meta(request.model_id)
+        is_fast_gen = getattr(model_meta, 'fast_gen', False) if model_meta else False
+
+        if is_fast_gen or self._lcm_active:
+            request.guidance_scale = 0.0
+            request.negative_prompt = ""
+            if request.steps > 8:
+                logger.info(f"Fast-gen model: clamping steps from {request.steps} to 8")
+                request.steps = 8
+
         # Clamp resolution to safe limits for this model type
         limits = self.get_resolution_limits(request.model_id)
         max_px = limits["max"]
@@ -291,6 +393,18 @@ class InferenceEngine:
                 seed=seed,
                 guidance_scale=request.guidance_scale,
                 step_callback=step_callback,
+            )
+        elif self._active_backend == "coreml":
+            from flopsy import backend_coreml
+            image, metrics = backend_coreml.generate(
+                state=self._coreml_state,
+                prompt=request.prompt,
+                negative_prompt=request.negative_prompt,
+                width=request.width,
+                height=request.height,
+                steps=request.steps,
+                guidance_scale=request.guidance_scale,
+                seed=seed,
             )
         else:
             from flopsy import backend_diffusers
@@ -331,12 +445,89 @@ class InferenceEngine:
             from flopsy import backend_diffusers
             backend_diffusers.unload(self._diff_state)
             self._diff_state = None
+        elif self._active_backend == "coreml" and self._coreml_state:
+            from flopsy import backend_coreml
+            backend_coreml.unload(self._coreml_state)
+            self._coreml_state = None
         elif self._active_backend == "mlx" and self._mlx_state:
             from flopsy import backend_mlx
             backend_mlx.unload(self._mlx_state)
             self._mlx_state = None
         self._active_backend = None
         self._current_model_id = None
+        self._lcm_active = False
+
+    # ------------------------------------------------------------------
+    # Optimization profile API (used by benchmark harness + future UI)
+    # ------------------------------------------------------------------
+
+    def _resolve_preset(self, request: GenerationRequest) -> None:
+        """Expand perf_preset into concrete DeepCache/ToMe params on the request."""
+        if not request.perf_preset:
+            return
+        preset = PERF_PRESETS.get(request.perf_preset)
+        if not preset:
+            logger.warning(f"Unknown perf_preset '{request.perf_preset}', ignoring")
+            return
+        request.deepcache_interval = preset["deepcache_interval"]
+        request.tome_ratio = preset["tome_ratio"]
+
+    def set_optimization_profile(self, opts: str) -> list[str]:
+        """Toggle optimizations to match a named profile.
+
+        Args:
+            opts: "none", "deepcache", "tome", "deepcache+tome", or "current".
+
+        Returns:
+            List of currently active optimization names after applying.
+        """
+        if opts == "current":
+            return self.get_active_optimizations()
+
+        if self._active_backend != "diffusers" or self._diff_state is None:
+            logger.warning("set_optimization_profile: no Diffusers model loaded, skipping")
+            return []
+
+        from flopsy import backend_diffusers
+        state = self._diff_state
+
+        # 1. Disable everything — clean slate
+        backend_diffusers._disable_deepcache(state)
+        backend_diffusers._remove_tome(state)
+        if self._lcm_active:
+            self.disable_lcm()
+
+        # 2. Enable what the profile asks for
+        if "deepcache" in opts:
+            backend_diffusers._apply_deepcache(state, cache_interval=3)
+        if "tome" in opts:
+            backend_diffusers._apply_tome(state, ratio=0.4)
+        if "lcm" in opts:
+            self.enable_lcm()
+
+        active = self.get_active_optimizations()
+        logger.info(f"Optimization profile applied: requested='{opts}', active={active}")
+        return active
+
+    def get_active_optimizations(self) -> list[str]:
+        """Return list of currently active optimization names."""
+        active = []
+        if self._diff_state is not None:
+            if self._diff_state.deepcache_helper is not None:
+                active.append("deepcache")
+            if self._diff_state.tome_applied:
+                active.append("tome")
+        if self._lcm_active:
+            active.append("lcm")
+        return active or ["none"]
+
+    def get_pipeline_type(self) -> str | None:
+        """Return the pipeline type of the loaded model."""
+        if self._diff_state is not None:
+            return self._diff_state.pipeline_type
+        if self._coreml_state is not None:
+            return self._coreml_state.pipeline_type
+        return None
 
     def _save_to_gallery(self, image, request: GenerationRequest, seed: int, metrics: BackendMetrics) -> str:
         """Save image + metadata JSON to gallery directory."""

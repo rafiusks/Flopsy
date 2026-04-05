@@ -87,6 +87,13 @@ class RemoteModel:
     precomputed_variants: list[dict] | None = None
     # Architecture type — used for backend routing ("sd", "sdxl", "sd3", "flux")
     arch: str = "sd"
+    # Fast generation metadata
+    fast_gen: bool = False
+    default_guidance_scale: float = 7.5
+    min_steps: int = 1
+    max_steps: int = 150
+    scheduler_class: str = ""             # Override scheduler on load
+    scheduler_config: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -241,6 +248,46 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=6900,
         is_featured=True, featured_badge="Cinematic",
         arch="sdxl",
+    ),
+
+    # --- Fast generation (Turbo / Lightning) ---
+    RemoteModel(
+        id="stabilityai/sdxl-turbo",
+        name="SDXL Turbo",
+        description="Distilled SDXL for real-time generation. 1-4 steps, no negative prompt.",
+        source=ModelSource.FEATURED,
+        author="Stability AI",
+        likes=4000, downloads=1200000,
+        tags=["sdxl", "turbo", "fast"],
+        min_vram_mb=6000, recommended_vram_mb=8000,
+        default_width=512, default_height=512, default_steps=4,
+        size_mb=6900,
+        is_featured=True, featured_badge="Turbo",
+        arch="sdxl",
+        fast_gen=True,
+        default_guidance_scale=0.0,
+        min_steps=1, max_steps=4,
+        scheduler_class="EulerAncestralDiscreteScheduler",
+        scheduler_config={"timestep_spacing": "trailing"},
+    ),
+    RemoteModel(
+        id="ByteDance/SDXL-Lightning",
+        name="SDXL Lightning",
+        description="4-step SDXL via progressive distillation. Best quality among fast-gen models.",
+        source=ModelSource.FEATURED,
+        author="ByteDance",
+        likes=3500, downloads=900000,
+        tags=["sdxl", "lightning", "fast"],
+        min_vram_mb=6000, recommended_vram_mb=8000,
+        default_width=1024, default_height=1024, default_steps=4,
+        size_mb=6900,
+        is_featured=True, featured_badge="Lightning",
+        arch="sdxl",
+        fast_gen=True,
+        default_guidance_scale=0.0,
+        min_steps=4, max_steps=4,
+        scheduler_class="EulerDiscreteScheduler",
+        scheduler_config={"timestep_spacing": "trailing"},
     ),
 
     # --- High-end, needs more VRAM ---

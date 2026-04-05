@@ -392,6 +392,10 @@ export default function ModelBrowser({
                 default_width: detail.default_width,
                 default_height: detail.default_height,
                 default_steps: detail.default_steps,
+                fast_gen: detail.fast_gen ?? false,
+                default_guidance_scale: detail.default_guidance_scale ?? 7.5,
+                min_steps: detail.min_steps ?? 1,
+                max_steps: detail.max_steps ?? 150,
               });
               onClose();
             };
