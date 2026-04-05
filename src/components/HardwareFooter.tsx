@@ -1,8 +1,9 @@
 /**
  * HardwareFooter — always-visible bottom status bar.
  *
- * Inspired by LM Studio's footer: GPU, VRAM, RAM, accelerator
- * always visible so you never forget what you're working with.
+ * Left group: connection + GPU + accelerator.
+ * Right group: memory + available backends.
+ * Right group hidden at <1000px.
  */
 
 import { HardwareProfile } from "../lib/api";
@@ -13,11 +14,24 @@ interface Props {
   backendConnected: boolean;
 }
 
+function Separator() {
+  return <span className="hw-footer__separator" aria-hidden="true">|</span>;
+}
+
+function backendDisplayName(backend: string): string {
+  const names: Record<string, string> = {
+    mlx: "MLX",
+    coreml: "Core ML",
+    diffusers: "Diffusers",
+  };
+  return names[backend] || backend;
+}
+
 export default function HardwareFooter({ hardware, backendConnected }: Props) {
   if (!backendConnected) {
     return (
       <footer className="hw-footer">
-        <div className="hw-footer__item">
+        <div className="hw-footer__group">
           <span className="hw-footer__dot hw-footer__dot--disconnected" />
           <span>Backend disconnected</span>
         </div>
@@ -28,7 +42,7 @@ export default function HardwareFooter({ hardware, backendConnected }: Props) {
   if (!hardware) {
     return (
       <footer className="hw-footer">
-        <div className="hw-footer__item">
+        <div className="hw-footer__group">
           <span className="hw-footer__dot hw-footer__dot--detecting" />
           <span>Detecting hardware...</span>
         </div>
@@ -38,21 +52,44 @@ export default function HardwareFooter({ hardware, backendConnected }: Props) {
 
   const acc = hardware.recommended_accelerator;
   const gpu = hardware.gpus[0];
+  const isMPS = acc === "mps";
 
   return (
     <footer className="hw-footer">
-      {/* Connection status */}
-      <div className="hw-footer__item">
+      {/* Left group — always visible */}
+      <div className="hw-footer__group">
         <span className="hw-footer__dot hw-footer__dot--connected" />
         <span>Connected</span>
-      </div>
-
-      <div className="hw-footer__separator" />
-
-      {/* GPU — simple name */}
-      <div className="hw-footer__item" title={`${formatMB(gpu?.vram_mb ?? 0)} memory | ${acceleratorLabel(acc)}`}>
+        <Separator />
         <span className="hw-footer__dot" style={{ backgroundColor: acceleratorColor(acc) }} />
         <span>{gpu ? gpu.name : "CPU only"}</span>
+        <Separator />
+        <span>{acceleratorLabel(acc)}</span>
+      </div>
+
+      {/* Right group — hidden at <1000px */}
+      <div className="hw-footer__group hw-footer__group--right">
+        {isMPS ? (
+          <span>Unified Memory {formatMB(hardware.ram_mb)}</span>
+        ) : gpu ? (
+          <>
+            <span>VRAM {formatMB(gpu.vram_mb)}</span>
+            <Separator />
+            <span>RAM {formatMB(hardware.ram_mb)}</span>
+          </>
+        ) : (
+          <span>RAM {formatMB(hardware.ram_mb)}</span>
+        )}
+        {hardware.available_backends && hardware.available_backends.length > 0 && (
+          <>
+            <Separator />
+            <span>
+              {hardware.available_backends
+                .map(backendDisplayName)
+                .join(" + ")}
+            </span>
+          </>
+        )}
       </div>
     </footer>
   );

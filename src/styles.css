@@ -1365,23 +1365,32 @@ body {
 .hw-footer {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   height: 28px;
   padding: 0 12px;
   background: var(--bg-secondary);
   border-top: 1px solid var(--border);
-  font-size: var(--font-sm);
+  font-size: var(--font-xs);
   color: var(--text-muted);
-  gap: 0;
   flex-shrink: 0;
   box-shadow: var(--shadow-up);
   z-index: var(--z-rail);
 }
 
-.hw-footer__item {
+.hw-footer__group {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 8px;
+  gap: 6px;
+}
+
+.hw-footer__group--right {
+  margin-left: auto;
+}
+
+@media (max-width: 999px) {
+  .hw-footer__group--right {
+    display: none;
+  }
 }
 
 .hw-footer__dot {
@@ -1409,17 +1418,10 @@ body {
   50% { opacity: 0.4; }
 }
 
-.hw-footer__label {
-  text-transform: uppercase;
-  font-size: var(--font-xs);
-  letter-spacing: 0.06em;
-  opacity: 0.6;
-}
-
 .hw-footer__separator {
-  width: 1px;
-  height: 14px;
-  background: var(--border);
+  color: var(--border);
+  margin: 0 2px;
+  user-select: none;
 }
 
 /* ═══════════════════════════════════════════════
