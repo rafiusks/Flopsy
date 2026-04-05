@@ -28,6 +28,16 @@ export function acceleratorColor(acc: string): string {
   return colors[acc] || "#6b7280";
 }
 
+export function compatibilityColor(level: string): string {
+  const colors: Record<string, string> = {
+    full: "#22c55e",
+    compatible: "#eab308",
+    tight: "#f97316",
+    incompatible: "#ef4444",
+  };
+  return colors[level] || "#6b7280";
+}
+
 export function acceleratorEmoji(acc: string): string {
   const emojis: Record<string, string> = {
     cuda: "🟢",

@@ -5,8 +5,9 @@
  * Trigger is div role="combobox", panel is div role="listbox".
  */
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo, memo } from "react";
 import { ModelInfo } from "../lib/api";
+import { compatibilityColor } from "../lib/formatting";
 import Icon from "./Icon";
 
 interface Props {
@@ -16,17 +17,7 @@ interface Props {
   onBrowseModels: () => void;
 }
 
-function compatDotColor(level: string): string {
-  const colors: Record<string, string> = {
-    full: "#22c55e",
-    compatible: "#eab308",
-    tight: "#f97316",
-    incompatible: "#ef4444",
-  };
-  return colors[level] || "#6b7280";
-}
-
-export default function ModelDropdown({
+export default memo(function ModelDropdown({
   models,
   selectedModel,
   onSelectModel,
@@ -38,8 +29,9 @@ export default function ModelDropdown({
   const triggerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const selectableModels = models.filter(
-    (m) => m.compatibility !== "incompatible"
+  const selectableModels = useMemo(
+    () => models.filter((m) => m.compatibility !== "incompatible"),
+    [models]
   );
 
   const open = useCallback(() => {
@@ -171,7 +163,7 @@ export default function ModelDropdown({
             <span
               className="model-dropdown__dot"
               style={{
-                backgroundColor: compatDotColor(
+                backgroundColor: compatibilityColor(
                   selectedModel.compatibility
                 ),
               }}
@@ -232,7 +224,7 @@ export default function ModelDropdown({
                     <span
                       className="model-dropdown__dot"
                       style={{
-                        backgroundColor: compatDotColor(
+                        backgroundColor: compatibilityColor(
                           model.compatibility
                         ),
                       }}
@@ -266,4 +258,4 @@ export default function ModelDropdown({
       )}
     </div>
   );
-}
+})

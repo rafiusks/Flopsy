@@ -51,7 +51,7 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 
 - `src/lib/api.ts` — Frontend API client (all backend communication)
 - `src/hooks/useBackend.ts` — React hooks: useBackendStatus, useHardware, useModels
-- `src/lib/formatting.ts` — Shared formatting utilities (formatMB, acceleratorLabel, acceleratorColor, acceleratorEmoji)
+- `src/lib/formatting.ts` — Shared formatting utilities (formatMB, acceleratorLabel, acceleratorColor, acceleratorEmoji, compatibilityColor)
 - `src/components/ModelBrowser.tsx` — Model discovery, download variants, progress tracking
 - `src/components/Gallery.tsx` — Past generations grid, lightbox with keyboard nav/focus trap/ARIA, post-processing toolbar
 - `backend/flopsy/hardware.py` — GPU/VRAM detection logic
@@ -70,9 +70,13 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file)
 - `src/hooks/useJobQueue.ts` — Job queue WebSocket hook (submit, cancel, progress)
 - `src/components/QueuePanel.tsx` — Floating queue status panel with progress and cancel
+- `src/components/Icon.tsx` — Inline SVG icon component with path data lookup
+- `src/components/IconRail.tsx` — Expandable vertical nav sidebar (collapsed icons / expanded labels)
+- `src/components/TopBar.tsx` — Window chrome: drag region, sidebar toggle, centered title
+- `src/components/ModelDropdown.tsx` — Custom ARIA combobox for model selection (keyboard nav, click-outside)
 - `src/components/GenerateView.tsx` — Prompt form, canvas with live generation progress/preview, example prompts
-- `src/components/SettingsPanel.tsx` — Aspect ratio selector, size multiplier, manual dimensions, steps/CFG/seed
-- `src-tauri/tauri.conf.json` — Tauri config, sidecar setup
+- `src/components/SettingsPanel.tsx` — Model selector (dropdown + eject), aspect ratio, size multiplier, steps/CFG/seed
+- `src-tauri/tauri.conf.json` — Tauri config, overlay title bar, traffic light positioning
 
 ## Backend Management
 
@@ -99,7 +103,8 @@ The `api-contract-checker` agent can verify this.
 - Backend must be running for most UI features to work — start it first or use `npm run tauri dev` which manages the sidecar
 - PyTorch install varies by GPU: CUDA index URL for NVIDIA, standard pip for Apple Silicon MPS
 - Python venv lives at `backend/.venv` — always activate before running backend commands
-- Tauri sidecar config in `tauri.conf.json` under `plugins.shell.sidecar`
+- Tauri uses overlay title bar (`titleBarStyle: "Overlay"`) — sidebar toggle in TopBar clears traffic lights via `trafficLightPosition` in tauri.conf.json
+- `@tauri-apps/plugin-os` required for macOS detection (platform check adds `app--macos` body class)
 
 ### Inference
 - All GPU work runs through a single-thread `ThreadPoolExecutor` owned by `QueueManager` — never call blocking PyTorch code directly in async routes

@@ -291,18 +291,18 @@ export default function App() {
           {activeSection === "generate" && (
             <div className="app__main">
               <SettingsPanel
+                models={models}
                 selectedModel={selectedModel}
+                onSelectModel={setSelectedModel}
+                onBrowseModels={() => setActiveSection("models")}
+                modelLoaded={modelLoaded}
+                onEject={handleEject}
                 settings={settings}
                 onSettingsChange={setSettings}
               />
               <GenerateView
-                models={models}
                 selectedModel={selectedModel}
-                onSelectModel={setSelectedModel}
                 onGenerate={handleGenerate}
-                onEject={handleEject}
-                onGetModels={() => setActiveSection("models")}
-                modelLoaded={modelLoaded}
                 lastCompleted={lastCompleted}
                 runningJob={runningJob}
                 remixEntry={remixEntry}

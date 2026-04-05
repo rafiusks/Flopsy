@@ -8,6 +8,7 @@
 
 import { useState } from "react";
 import { ModelInfo } from "../lib/api";
+import ModelDropdown from "./ModelDropdown";
 
 /* ─── Types ─── */
 
@@ -31,7 +32,12 @@ interface AspectRatio {
 }
 
 interface Props {
+  models: ModelInfo[];
   selectedModel: ModelInfo | null;
+  onSelectModel: (model: ModelInfo) => void;
+  onBrowseModels: () => void;
+  modelLoaded: boolean;
+  onEject: () => void;
   settings: GenerationSettings;
   onSettingsChange: (settings: GenerationSettings) => void;
 }
@@ -156,15 +162,22 @@ function RatioIcon({ w, h }: { w: number; h: number }) {
 
 /* ─── Main component ─── */
 
-export default function SettingsPanel({ selectedModel, settings, onSettingsChange }: Props) {
+export default function SettingsPanel({ models, selectedModel, onSelectModel, onBrowseModels, modelLoaded, onEject, settings, onSettingsChange }: Props) {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   if (!selectedModel) {
     return (
       <aside className="settings-panel">
-        <div className="settings-panel__empty">
-          <p>Select a model to configure settings.</p>
-        </div>
+        <SettingsSection title="Model">
+          <div className="settings-panel__model-row">
+            <ModelDropdown
+              models={models}
+              selectedModel={null}
+              onSelectModel={onSelectModel}
+              onBrowseModels={onBrowseModels}
+            />
+          </div>
+        </SettingsSection>
       </aside>
     );
   }
@@ -235,15 +248,25 @@ export default function SettingsPanel({ selectedModel, settings, onSettingsChang
 
   return (
     <aside className="settings-panel">
-      {/* Model info */}
+      {/* Model selector */}
       <SettingsSection title="Model">
-        <div className="settings-panel__model-info">
-          <span className="settings-panel__model-name">{selectedModel.name}</span>
-          <p className="settings-panel__model-desc">{selectedModel.description}</p>
-          <div className="settings-panel__model-meta">
-            <span>Min: {(selectedModel.min_vram_mb / 1024).toFixed(1)} GB</span>
-            <span>Rec: {(selectedModel.recommended_vram_mb / 1024).toFixed(1)} GB</span>
-          </div>
+        <div className="settings-panel__model-row">
+          <ModelDropdown
+            models={models}
+            selectedModel={selectedModel}
+            onSelectModel={onSelectModel}
+            onBrowseModels={onBrowseModels}
+          />
+          {modelLoaded && (
+            <button
+              className="btn-eject"
+              onClick={onEject}
+              data-tooltip="Unload model"
+              aria-label="Unload model"
+            >
+              ⏏
+            </button>
+          )}
         </div>
       </SettingsSection>
 

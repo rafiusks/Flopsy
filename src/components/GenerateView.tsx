@@ -9,16 +9,10 @@
 import { useState, useEffect } from "react";
 import { ModelInfo, GalleryEntry, BASE_URL } from "../lib/api";
 import { QueueJob } from "@/hooks/useJobQueue";
-import ModelDropdown from "./ModelDropdown";
 
 interface Props {
-  models: ModelInfo[];
   selectedModel: ModelInfo | null;
-  onSelectModel: (model: ModelInfo) => void;
   onGenerate: (prompt: string, negativePrompt: string) => void;
-  onEject: () => void;
-  onGetModels: () => void;
-  modelLoaded: boolean;
   lastCompleted: QueueJob | null;
   runningJob?: QueueJob | null;
   remixEntry?: GalleryEntry | null;
@@ -34,13 +28,8 @@ function formatBackendName(name: unknown): string {
 }
 
 export default function GenerateView({
-  models,
   selectedModel,
-  onSelectModel,
   onGenerate,
-  onEject,
-  onGetModels,
-  modelLoaded,
   lastCompleted,
   runningJob,
   remixEntry,
@@ -82,26 +71,6 @@ export default function GenerateView({
 
   return (
     <div className="generate-view">
-      {/* Model bar — dropdown + eject */}
-      <div className="generate-view__model-bar">
-        <ModelDropdown
-          models={models}
-          selectedModel={selectedModel}
-          onSelectModel={onSelectModel}
-          onBrowseModels={onGetModels}
-        />
-        {modelLoaded && (
-          <button
-            className="topbar__eject"
-            onClick={onEject}
-            data-tooltip="Unload model"
-            aria-label="Unload model"
-          >
-            ⏏
-          </button>
-        )}
-      </div>
-
       {/* Canvas */}
       <div className="generate-view__canvas">
         {!selectedModel && (
