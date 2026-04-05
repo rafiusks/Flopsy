@@ -30,10 +30,11 @@ MFLUX_MODEL_MAP = {
     "black-forest-labs/FLUX.1-dev": "dev",
     "black-forest-labs/FLUX.2-klein-4B": "flux2_klein_4b",
     "black-forest-labs/FLUX.2-klein-9B": "flux2_klein_9b",
+    "Tongyi-MAI/Z-Image-Turbo": "z_image_turbo",
 }
 
 # Models where guidance should be 0 or omitted (distilled, no CFG)
-NO_CFG_MODELS = {"schnell"}
+NO_CFG_MODELS = {"schnell", "z_image_turbo"}
 
 # Approximate fp16 model sizes in MB for quantization decisions
 MODEL_SIZES_MB = {
@@ -41,6 +42,7 @@ MODEL_SIZES_MB = {
     "dev": 22500,
     "flux2_klein_4b": 12000,
     "flux2_klein_9b": 18000,
+    "z_image_turbo": 12000,
 }
 
 # Config name → (class import path, class name)
@@ -49,6 +51,7 @@ _MODEL_CLASSES = {
     "dev": ("mflux.models.flux.variants.txt2img.flux", "Flux1"),
     "flux2_klein_4b": ("mflux.models.flux2.variants.txt2img.flux2_klein", "Flux2Klein"),
     "flux2_klein_9b": ("mflux.models.flux2.variants.txt2img.flux2_klein", "Flux2Klein"),
+    "z_image_turbo": ("mflux.models.z_image.variants.z_image", "ZImage"),
 }
 
 

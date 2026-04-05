@@ -72,3 +72,50 @@ class TestLoadModel:
         from flopsy.backend_mlx import load_model
         with pytest.raises(ValueError, match="not supported"):
             load_model("runwayml/stable-diffusion-v1-5")
+
+
+class TestZImageTurboMLX:
+    def test_z_image_turbo_in_model_map(self):
+        from flopsy.backend_mlx import MFLUX_MODEL_MAP
+        assert "Tongyi-MAI/Z-Image-Turbo" in MFLUX_MODEL_MAP
+        assert MFLUX_MODEL_MAP["Tongyi-MAI/Z-Image-Turbo"] == "z_image_turbo"
+
+    def test_z_image_turbo_in_model_sizes(self):
+        from flopsy.backend_mlx import MODEL_SIZES_MB
+        assert "z_image_turbo" in MODEL_SIZES_MB
+        assert MODEL_SIZES_MB["z_image_turbo"] == 12000
+
+    def test_z_image_turbo_is_no_cfg(self):
+        from flopsy.backend_mlx import NO_CFG_MODELS
+        assert "z_image_turbo" in NO_CFG_MODELS
+
+    def test_z_image_turbo_in_model_classes(self):
+        from flopsy.backend_mlx import _MODEL_CLASSES
+        assert "z_image_turbo" in _MODEL_CLASSES
+        mod_path, cls_name = _MODEL_CLASSES["z_image_turbo"]
+        assert "z_image" in mod_path
+        assert cls_name == "ZImage"
+
+    def test_z_image_turbo_quantization_32gb(self):
+        """32 GB Mac should select bf16 (no quantization) for Z Image Turbo."""
+        from flopsy.backend_mlx import choose_quantization
+        with patch("flopsy.backend_mlx.psutil") as mock_psutil:
+            mock_psutil.virtual_memory.return_value = MagicMock(
+                available=32 * 1024 * 1024 * 1024)  # 32 GB
+            assert choose_quantization(12000) is None
+
+    def test_z_image_turbo_quantization_16gb(self):
+        """16 GB Mac should select q8 for Z Image Turbo."""
+        from flopsy.backend_mlx import choose_quantization
+        with patch("flopsy.backend_mlx.psutil") as mock_psutil:
+            mock_psutil.virtual_memory.return_value = MagicMock(
+                available=16 * 1024 * 1024 * 1024)  # 16 GB
+            assert choose_quantization(12000) == 8
+
+    def test_z_image_turbo_quantization_8gb(self):
+        """8 GB Mac should select q4 for Z Image Turbo."""
+        from flopsy.backend_mlx import choose_quantization
+        with patch("flopsy.backend_mlx.psutil") as mock_psutil:
+            mock_psutil.virtual_memory.return_value = MagicMock(
+                available=8 * 1024 * 1024 * 1024)  # 8 GB
+            assert choose_quantization(12000) == 4
