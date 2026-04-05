@@ -21,7 +21,7 @@ from pydantic import BaseModel
 
 from pydantic import field_validator, model_validator
 
-from flopsy.hardware import detect_hardware, SystemProfile
+from flopsy.hardware import detect_hardware, SystemProfile, detect_available_backends
 from flopsy.engine import InferenceEngine
 from flopsy.sources import (
     HuggingFaceSource, CivitaiSource, DownloadManager,
@@ -37,6 +37,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message
 
 engine: InferenceEngine | None = None
 hw_profile: SystemProfile | None = None
+available_backends: list[str] = []
 download_mgr: DownloadManager | None = None
 hf_source: HuggingFaceSource | None = None
 civitai_source: CivitaiSource | None = None
@@ -47,10 +48,11 @@ job_store: JobStore | None = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup: detect hardware, initialize engine and job queue."""
-    global engine, hw_profile, download_mgr, hf_source, civitai_source
+    global engine, hw_profile, available_backends, download_mgr, hf_source, civitai_source
     global queue_mgr, job_store
     logger.info("Flopsy backend starting up...")
     hw_profile = detect_hardware()
+    available_backends = detect_available_backends()
     engine = InferenceEngine(profile=hw_profile)
     download_mgr = DownloadManager()
     hf_source = HuggingFaceSource()
@@ -101,6 +103,7 @@ class HardwareResponse(BaseModel):
     recommended_accelerator: str
     has_gpu: bool
     best_vram_mb: int
+    available_backends: list[str]
 
 
 class GenerateRequest(BaseModel):
@@ -151,6 +154,7 @@ async def get_hardware():
         recommended_accelerator=hw_profile.recommended_accelerator.value,
         has_gpu=hw_profile.has_gpu,
         best_vram_mb=hw_profile.best_vram_mb,
+        available_backends=available_backends,
     )
 
 

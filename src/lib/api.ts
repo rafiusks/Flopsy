@@ -21,6 +21,7 @@ export interface HardwareProfile {
   recommended_accelerator: string;
   has_gpu: boolean;
   best_vram_mb: number;
+  available_backends: string[];
 }
 
 export interface ModelInfo {

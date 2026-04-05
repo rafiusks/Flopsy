@@ -50,6 +50,27 @@ class SystemProfile:
         return len(self.gpus) > 0 and self.recommended_accelerator != Accelerator.CPU
 
 
+def detect_available_backends() -> list[str]:
+    """Detect which inference backends are importable on this system."""
+    backends = []
+    try:
+        import mflux  # noqa: F401
+        backends.append("mlx")
+    except ImportError:
+        pass
+    try:
+        import coremltools  # noqa: F401
+        backends.append("coreml")
+    except ImportError:
+        pass
+    try:
+        import diffusers  # noqa: F401
+        backends.append("diffusers")
+    except ImportError:
+        pass
+    return backends
+
+
 def detect_cuda_gpus() -> list[GPUInfo]:
     """Detect NVIDIA GPUs via PyTorch CUDA."""
     gpus = []
