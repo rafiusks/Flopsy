@@ -27,3 +27,14 @@ export function acceleratorColor(acc: string): string {
   };
   return colors[acc] || "#6b7280";
 }
+
+export function acceleratorEmoji(acc: string): string {
+  const emojis: Record<string, string> = {
+    cuda: "🟢",
+    mps: "🟣",
+    rocm: "🔴",
+    directml: "🔵",
+    cpu: "⚪",
+  };
+  return emojis[acc] || "⚪";
+}

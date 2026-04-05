@@ -12,7 +12,7 @@
 
 import { useState } from "react";
 import { HardwareProfile, ModelInfo } from "../lib/api";
-import { formatMB } from "../lib/formatting";
+import { formatMB, acceleratorEmoji } from "../lib/formatting";
 
 interface Props {
   hardware: HardwareProfile | null;
@@ -22,17 +22,6 @@ interface Props {
 }
 
 type Step = "welcome" | "hardware" | "first-model";
-
-function acceleratorEmoji(acc: string): string {
-  const emojis: Record<string, string> = {
-    cuda: "🟢",
-    mps: "🟣",
-    rocm: "🔴",
-    directml: "🔵",
-    cpu: "⚪",
-  };
-  return emojis[acc] || "⚪";
-}
 
 function hardwareVerdict(hw: HardwareProfile): { emoji: string; text: string } {
   const vram = hw.best_vram_mb;
@@ -86,10 +75,11 @@ export default function Onboarding({ hardware, models, onComplete, onDownloadMod
             <span className="onboarding__mascot">🐰</span>
             <h1 className="onboarding__title">Your hardware</h1>
 
-            {hardware ? (
-              <>
+            {hardware ? (() => {
+              const verdict = hardwareVerdict(hardware);
+              return <>
                 <p className="onboarding__verdict">
-                  {hardwareVerdict(hardware).emoji} {hardwareVerdict(hardware).text}
+                  {verdict.emoji} {verdict.text}
                 </p>
 
                 <details className="onboarding__hw-details">
@@ -124,8 +114,8 @@ export default function Onboarding({ hardware, models, onComplete, onDownloadMod
                     </div>
                   </div>
                 </details>
-              </>
-            ) : (
+              </>;
+            })() : (
               <div className="onboarding__hw-card">
                 <p className="onboarding__hw-detecting">Detecting hardware...</p>
               </div>

@@ -41,15 +41,19 @@ export default function Gallery({ isOpen, refreshTrigger, submitJob, onRemix }: 
 
   // --- Data loading ---
 
-  useEffect(() => {
-    if (!isOpen) return;
+  const loadGallery = useCallback(() => {
     setLoading(true);
     setLoadError(null);
     api.getGallery()
       .then(setEntries)
       .catch((err) => setLoadError(err instanceof Error ? err.message : "Failed to load gallery"))
       .finally(() => setLoading(false));
-  }, [isOpen]);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    loadGallery();
+  }, [isOpen, loadGallery]);
 
   useEffect(() => {
     if (!isOpen || !refreshTrigger) return;
@@ -198,14 +202,7 @@ export default function Gallery({ isOpen, refreshTrigger, submitJob, onRemix }: 
         <p className="gallery__error-text">{loadError}</p>
         <button
           className="gallery__retry-btn"
-          onClick={() => {
-            setLoadError(null);
-            setLoading(true);
-            api.getGallery()
-              .then(setEntries)
-              .catch((err) => setLoadError(err instanceof Error ? err.message : "Failed to load gallery"))
-              .finally(() => setLoading(false));
-          }}
+          onClick={loadGallery}
         >
           Retry
         </button>
@@ -269,46 +266,23 @@ export default function Gallery({ isOpen, refreshTrigger, submitJob, onRemix }: 
                 <span className="gallery__position">
                   {selectedIdx + 1} / {entries.length}
                 </span>
-                <button
-                  className={`gallery__toolbar-btn ${pendingAction === "upscale-2" ? "gallery__toolbar-btn--pending" : ""}`}
-                  onClick={() => handleUpscale(selected.id, 2)}
-                  disabled={!submitJob || isActionPending}
-                  title="Upscale 2x with Real-ESRGAN"
-                >
-                  {pendingAction === "upscale-2" ? <><span className="gallery__spinner" /> 2x</> : "2x"}
-                </button>
-                <button
-                  className={`gallery__toolbar-btn ${pendingAction === "upscale-4" ? "gallery__toolbar-btn--pending" : ""}`}
-                  onClick={() => handleUpscale(selected.id, 4)}
-                  disabled={!submitJob || isActionPending}
-                  title="Upscale 4x with Real-ESRGAN"
-                >
-                  {pendingAction === "upscale-4" ? <><span className="gallery__spinner" /> 4x</> : "4x"}
-                </button>
-                <button
-                  className={`gallery__toolbar-btn ${pendingAction === "upscale-8" ? "gallery__toolbar-btn--pending" : ""}`}
-                  onClick={() => handleUpscale(selected.id, 8)}
-                  disabled={!submitJob || isActionPending}
-                  title="Upscale 8x with Real-ESRGAN"
-                >
-                  {pendingAction === "upscale-8" ? <><span className="gallery__spinner" /> 8x</> : "8x"}
-                </button>
-                <button
-                  className={`gallery__toolbar-btn ${pendingAction === "face-restore" ? "gallery__toolbar-btn--pending" : ""}`}
-                  onClick={() => handleFaceRestore(selected.id)}
-                  disabled={!submitJob || isActionPending}
-                  title="Restore faces using GFPGAN"
-                >
-                  {pendingAction === "face-restore" ? <><span className="gallery__spinner" /> Fixing…</> : "Fix Faces"}
-                </button>
-                <button
-                  className={`gallery__toolbar-btn gallery__toolbar-btn--enhance ${pendingAction === "enhance" ? "gallery__toolbar-btn--pending" : ""}`}
-                  onClick={() => handleEnhance(selected.id)}
-                  disabled={!submitJob || isActionPending}
-                  title="Fix faces + upscale 4x (optimal order)"
-                >
-                  {pendingAction === "enhance" ? <><span className="gallery__spinner" /> Enhancing…</> : "Enhance"}
-                </button>
+                {([
+                  { key: "upscale-2", label: "2x", pendingLabel: "2x", title: "Upscale 2x with Real-ESRGAN", onClick: () => handleUpscale(selected.id, 2), className: "" },
+                  { key: "upscale-4", label: "4x", pendingLabel: "4x", title: "Upscale 4x with Real-ESRGAN", onClick: () => handleUpscale(selected.id, 4), className: "" },
+                  { key: "upscale-8", label: "8x", pendingLabel: "8x", title: "Upscale 8x with Real-ESRGAN", onClick: () => handleUpscale(selected.id, 8), className: "" },
+                  { key: "face-restore", label: "Fix Faces", pendingLabel: "Fixing\u2026", title: "Restore faces using GFPGAN", onClick: () => handleFaceRestore(selected.id), className: "" },
+                  { key: "enhance", label: "Enhance", pendingLabel: "Enhancing\u2026", title: "Fix faces + upscale 4x (optimal order)", onClick: () => handleEnhance(selected.id), className: "gallery__toolbar-btn--enhance" },
+                ]).map(({ key, label, pendingLabel, title, onClick, className }) => (
+                  <button
+                    key={key}
+                    className={`gallery__toolbar-btn ${className ?? ""} ${pendingAction === key ? "gallery__toolbar-btn--pending" : ""}`}
+                    onClick={onClick}
+                    disabled={!submitJob || isActionPending}
+                    title={title}
+                  >
+                    {pendingAction === key ? <><span className="gallery__spinner" /> {pendingLabel}</> : label}
+                  </button>
+                ))}
               </div>
             </div>
             <div className="gallery__detail-meta">

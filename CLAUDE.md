@@ -51,9 +51,9 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 
 - `src/lib/api.ts` — Frontend API client (all backend communication)
 - `src/hooks/useBackend.ts` — React hooks: useBackendStatus, useHardware, useModels
-- `src/lib/formatting.ts` — Shared formatting utilities (formatMB, acceleratorLabel, acceleratorColor)
+- `src/lib/formatting.ts` — Shared formatting utilities (formatMB, acceleratorLabel, acceleratorColor, acceleratorEmoji)
 - `src/components/ModelBrowser.tsx` — Model discovery, download variants, progress tracking
-- `src/components/Gallery.tsx` — Past generations grid with metadata
+- `src/components/Gallery.tsx` — Past generations grid, lightbox with keyboard nav/focus trap/ARIA, post-processing toolbar
 - `backend/flopsy/hardware.py` — GPU/VRAM detection logic
 - `backend/flopsy/engine.py` — Dispatch orchestrator: picks backend, resolution clamping, gallery saving
 - `backend/flopsy/backend_mlx.py` — MLX/mflux backend for FLUX models on Apple Silicon
@@ -70,7 +70,7 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file)
 - `src/hooks/useJobQueue.ts` — Job queue WebSocket hook (submit, cancel, progress)
 - `src/components/QueuePanel.tsx` — Floating queue status panel with progress and cancel
-- `src/components/GenerateView.tsx` — Prompt form (submits to queue, non-blocking)
+- `src/components/GenerateView.tsx` — Prompt form, canvas with live generation progress/preview, example prompts
 - `src/components/SettingsPanel.tsx` — Aspect ratio selector, size multiplier, manual dimensions, steps/CFG/seed
 - `src-tauri/tauri.conf.json` — Tauri config, sidecar setup
 
@@ -154,11 +154,18 @@ The `api-contract-checker` agent can verify this.
 - API endpoints accept `gallery_id` (not file paths) for security
 - `basicsr`/`realesrgan`/`gfpgan` import `torchvision.transforms.functional_tensor` (removed in torchvision 0.18+). Monkey-patched via `sys.modules` at top of `upscaler.py` and `face_restore.py` -- must run before any basicsr import
 
+### Memory Management
+- `torch.mps.empty_cache()` called after every generation in `backend_diffusers.py` — without this, Metal retains intermediate tensors and subsequent generations slow dramatically
+- `gc.collect()` runs after generation in both `backend_diffusers.py` and `engine.py` to free PIL images and base64 buffers
+- `preview_b64` cleared from job objects after completion in `job_queue.py` to prevent accumulation
+- Upscaler/face-restorer always unloaded before generation (psutil can't see Metal allocations on unified memory)
+
 ### Aspect Ratio System (Frontend)
 - Ratios defined in landscape-first normal form (w >= h); portrait via orientation toggle
 - `computeDimensions()` in SettingsPanel.tsx uses area-preserving formula: base^2 = target pixel count
-- `ARCH_BASE` / `ARCH_MAX` in SettingsPanel.tsx must match `RESOLUTION_LIMITS` in engine.py
-- Size multiplier (0.5x-1.5x) scales the base before computing — dimensions still clamped to arch max
+- Frontend does NOT clamp dimensions — backend `RESOLUTION_LIMITS` in engine.py handles clamping
+- Size multiplier (0.75x-2x) scales the base before computing
+- Advanced settings (Manual Size, Steps, Prompt Strength, Seed) collapsed behind toggle by default
 
 ### Downloads & Models
 - Downloaded models live at `~/.flopsy/models/`, gallery at `~/.flopsy/gallery/`, preview cache at `~/.flopsy/cache/previews/`
