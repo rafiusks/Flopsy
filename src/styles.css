@@ -2840,6 +2840,7 @@ body {
 
 .gallery {
   flex: 1;
+  height: 100%;
   overflow-y: auto;
   padding: 16px;
   position: relative;
@@ -2982,11 +2983,19 @@ body {
 
 /* ── Gallery detail ───────────────────────────────────────── */
 
+.gallery:has(.gallery-detail) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 .gallery-detail {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  outline: none;
+  flex: 1;
+  min-height: 0;
+  outline: none !important;
 }
 
 .gallery-detail__nav {
