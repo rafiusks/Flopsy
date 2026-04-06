@@ -75,56 +75,61 @@ class TestBackendMetrics:
 class TestUnload:
     """unload() clears the right device cache and handles None gracefully."""
 
-    @patch("flopsy.backend_diffusers.torch")
-    def test_unload_cuda_calls_cuda_empty_cache(self, mock_torch):
+    def test_unload_cuda_calls_cuda_empty_cache(self):
+        mock_torch = MagicMock()
         state = DiffusersState(
             pipeline=MagicMock(),
             model_id="test/model",
             pipeline_type="sd",
             device="cuda",
         )
-        unload(state)
+        with patch.dict("sys.modules", {"torch": mock_torch}):
+            unload(state)
         mock_torch.cuda.empty_cache.assert_called_once()
 
-    @patch("flopsy.backend_diffusers.torch")
-    def test_unload_mps_calls_mps_empty_cache(self, mock_torch):
+    def test_unload_mps_calls_mps_empty_cache(self):
+        mock_torch = MagicMock()
         state = DiffusersState(
             pipeline=MagicMock(),
             model_id="test/model",
             pipeline_type="sd",
             device="mps",
         )
-        unload(state)
+        with patch.dict("sys.modules", {"torch": mock_torch}):
+            unload(state)
         mock_torch.mps.empty_cache.assert_called_once()
 
-    @patch("flopsy.backend_diffusers.torch")
-    def test_unload_cpu_no_cache_clear(self, mock_torch):
+    def test_unload_cpu_no_cache_clear(self):
+        mock_torch = MagicMock()
         state = DiffusersState(
             pipeline=MagicMock(),
             model_id="test/model",
             pipeline_type="sd",
             device="cpu",
         )
-        unload(state)
+        with patch.dict("sys.modules", {"torch": mock_torch}):
+            unload(state)
         mock_torch.cuda.empty_cache.assert_not_called()
         mock_torch.mps.empty_cache.assert_not_called()
 
-    @patch("flopsy.backend_diffusers.torch")
-    def test_unload_none_does_not_crash(self, mock_torch):
+    def test_unload_none_does_not_crash(self):
         """Passing None should be a no-op."""
-        unload(None)
+        mock_torch = MagicMock()
+        with patch.dict("sys.modules", {"torch": mock_torch}):
+            unload(None)
         mock_torch.cuda.empty_cache.assert_not_called()
         mock_torch.mps.empty_cache.assert_not_called()
 
-    @patch("flopsy.backend_diffusers.torch")
-    def test_unload_sets_pipeline_to_none(self, mock_torch):
+    def test_unload_sets_pipeline_to_none(self):
+        mock_torch = MagicMock()
         state = DiffusersState(
             pipeline=MagicMock(),
             model_id="test/model",
             pipeline_type="sd",
             device="cuda",
         )
-        unload(state)
+        with patch.dict("sys.modules", {"torch": mock_torch}):
+            unload(state)
         assert state.pipeline is None
 
 
@@ -191,15 +196,15 @@ class TestApplyCudaOptimizations:
         pipeline.unet = MagicMock()
         pipeline.vae = MagicMock()
 
-        with patch("flopsy.backend_diffusers.torch") as mock_torch:
-            # Make xformers import fail so we go through SDPA fallback
-            mock_torch.backends.cuda.matmul = MagicMock()
-            mock_torch.backends.cudnn = MagicMock()
+        mock_torch = MagicMock()
+        mock_torch.backends.cuda.matmul = MagicMock()
+        mock_torch.backends.cudnn = MagicMock()
 
+        with patch.dict("sys.modules", {"torch": mock_torch}):
             _apply_cuda_optimizations(pipeline)
 
-            assert mock_torch.backends.cuda.matmul.allow_tf32 is True
-            assert mock_torch.backends.cudnn.allow_tf32 is True
+        assert mock_torch.backends.cuda.matmul.allow_tf32 is True
+        assert mock_torch.backends.cudnn.allow_tf32 is True
 
     def test_cudnn_benchmark_enabled(self):
         from flopsy.backend_diffusers import _apply_cuda_optimizations
@@ -208,13 +213,14 @@ class TestApplyCudaOptimizations:
         pipeline.unet = MagicMock()
         pipeline.vae = MagicMock()
 
-        with patch("flopsy.backend_diffusers.torch") as mock_torch:
-            mock_torch.backends.cuda.matmul = MagicMock()
-            mock_torch.backends.cudnn = MagicMock()
+        mock_torch = MagicMock()
+        mock_torch.backends.cuda.matmul = MagicMock()
+        mock_torch.backends.cudnn = MagicMock()
 
+        with patch.dict("sys.modules", {"torch": mock_torch}):
             _apply_cuda_optimizations(pipeline)
 
-            assert mock_torch.backends.cudnn.benchmark is True
+        assert mock_torch.backends.cudnn.benchmark is True
 
     def test_channels_last_applied_to_unet_and_vae(self):
         from flopsy.backend_diffusers import _apply_cuda_optimizations
@@ -225,13 +231,14 @@ class TestApplyCudaOptimizations:
         pipeline.unet = unet
         pipeline.vae = vae
 
-        with patch("flopsy.backend_diffusers.torch") as mock_torch:
-            mock_torch.channels_last = "channels_last_sentinel"
+        mock_torch = MagicMock()
+        mock_torch.channels_last = "channels_last_sentinel"
 
+        with patch.dict("sys.modules", {"torch": mock_torch}):
             _apply_cuda_optimizations(pipeline)
 
-            unet.to.assert_any_call(memory_format="channels_last_sentinel")
-            vae.to.assert_any_call(memory_format="channels_last_sentinel")
+        unet.to.assert_any_call(memory_format="channels_last_sentinel")
+        vae.to.assert_any_call(memory_format="channels_last_sentinel")
 
     def test_xformers_tried_first(self):
         from flopsy.backend_diffusers import _apply_cuda_optimizations
@@ -242,10 +249,10 @@ class TestApplyCudaOptimizations:
         # enable_xformers_memory_efficient_attention should be called
         pipeline.enable_xformers_memory_efficient_attention = MagicMock()
 
-        with patch("flopsy.backend_diffusers.torch"):
+        with patch.dict("sys.modules", {"torch": MagicMock()}):
             _apply_cuda_optimizations(pipeline)
 
-            pipeline.enable_xformers_memory_efficient_attention.assert_called_once()
+        pipeline.enable_xformers_memory_efficient_attention.assert_called_once()
 
     def test_falls_back_to_sdpa_when_xformers_missing(self):
         from flopsy.backend_diffusers import _apply_cuda_optimizations
@@ -257,22 +264,17 @@ class TestApplyCudaOptimizations:
         # xformers fails
         pipeline.enable_xformers_memory_efficient_attention.side_effect = Exception("no xformers")
 
-        mock_attn = MagicMock()
+        mock_attn_cls = MagicMock()
+        mock_attn_module = MagicMock()
+        mock_attn_cls.return_value = mock_attn_module
 
-        with patch("flopsy.backend_diffusers.torch"):
-            with patch(
-                "flopsy.backend_diffusers.AttnProcessor2_0",
-                create=True,
-                return_value=mock_attn,
-            ) as MockAttn:
-                # We need to patch the import inside the function
-                with patch.dict(
-                    "sys.modules",
-                    {"diffusers.models.attention_processor": MagicMock(AttnProcessor2_0=MockAttn)},
-                ):
-                    _apply_cuda_optimizations(pipeline)
+        with patch.dict("sys.modules", {
+            "torch": MagicMock(),
+            "diffusers.models.attention_processor": MagicMock(AttnProcessor2_0=mock_attn_cls),
+        }):
+            _apply_cuda_optimizations(pipeline)
 
-                    unet.set_attn_processor.assert_called()
+        unet.set_attn_processor.assert_called()
 
     def test_uses_transformer_when_no_unet(self):
         from flopsy.backend_diffusers import _apply_cuda_optimizations
@@ -288,15 +290,16 @@ class TestApplyCudaOptimizations:
             side_effect=Exception("no xformers")
         )
 
-        with patch("flopsy.backend_diffusers.torch") as mock_torch:
-            mock_torch.channels_last = "channels_last_sentinel"
-            with patch.dict(
-                "sys.modules",
-                {"diffusers.models.attention_processor": MagicMock()},
-            ):
-                _apply_cuda_optimizations(pipeline)
+        mock_torch = MagicMock()
+        mock_torch.channels_last = "channels_last_sentinel"
 
-                transformer.to.assert_any_call(memory_format="channels_last_sentinel")
+        with patch.dict("sys.modules", {
+            "torch": mock_torch,
+            "diffusers.models.attention_processor": MagicMock(),
+        }):
+            _apply_cuda_optimizations(pipeline)
+
+        transformer.to.assert_any_call(memory_format="channels_last_sentinel")
 
 
 # ---------------------------------------------------------------------------
@@ -306,38 +309,41 @@ class TestApplyCudaOptimizations:
 class TestApplyMpsOptimizations:
     """MPS optimizations: SDPA attention on denoiser."""
 
-    def test_sdpa_applied_to_unet(self):
+    def test_fp32_upcast_applied_to_unet_attention_modules(self):
         from flopsy.backend_diffusers import _apply_mps_optimizations
+        from diffusers.models.attention_processor import Attention
 
         pipeline = MagicMock()
+
+        # Create a real Attention-like module so isinstance check works
+        attn_module = MagicMock(spec=Attention)
+        other_module = MagicMock()  # Not an Attention instance
+
         unet = MagicMock()
+        unet.modules.return_value = [attn_module, other_module]
         pipeline.unet = unet
 
-        mock_attn_cls = MagicMock()
-        with patch.dict(
-            "sys.modules",
-            {"diffusers.models.attention_processor": MagicMock(AttnProcessor2_0=mock_attn_cls)},
-        ):
-            _apply_mps_optimizations(pipeline)
+        _apply_mps_optimizations(pipeline)
 
-            unet.set_attn_processor.assert_called_once()
+        assert attn_module.upcast_attention is True
+        assert attn_module.upcast_softmax is True
 
     def test_handles_transformer_instead_of_unet(self):
         from flopsy.backend_diffusers import _apply_mps_optimizations
+        from diffusers.models.attention_processor import Attention
 
         pipeline = MagicMock()
         pipeline.unet = None
+
+        attn_module = MagicMock(spec=Attention)
         transformer = MagicMock()
+        transformer.modules.return_value = [attn_module]
         pipeline.transformer = transformer
 
-        mock_attn_cls = MagicMock()
-        with patch.dict(
-            "sys.modules",
-            {"diffusers.models.attention_processor": MagicMock(AttnProcessor2_0=mock_attn_cls)},
-        ):
-            _apply_mps_optimizations(pipeline)
+        _apply_mps_optimizations(pipeline)
 
-            transformer.set_attn_processor.assert_called_once()
+        assert attn_module.upcast_attention is True
+        assert attn_module.upcast_softmax is True
 
     def test_handles_no_denoiser_gracefully(self):
         from flopsy.backend_diffusers import _apply_mps_optimizations
@@ -418,22 +424,23 @@ class TestTryCompile:
         compiled_unet = MagicMock()
         compiled_vae = MagicMock()
 
-        with patch("flopsy.backend_diffusers.torch") as mock_torch:
-            mock_torch.compile.side_effect = [compiled_unet, compiled_vae]
+        mock_torch = MagicMock()
+        mock_torch.compile.side_effect = [compiled_unet, compiled_vae]
 
+        with patch.dict("sys.modules", {"torch": mock_torch}):
             _try_compile(pipeline, "cuda")
 
-            assert mock_torch.compile.call_count == 2
-            # First call: denoiser
-            mock_torch.compile.assert_any_call(
-                unet, mode="reduce-overhead", fullgraph=False,
-            )
-            # Second call: VAE decode
-            mock_torch.compile.assert_any_call(
-                vae_decode, mode="reduce-overhead",
-            )
-            # The compiled UNet should be set back
-            assert pipeline.unet == compiled_unet
+        assert mock_torch.compile.call_count == 2
+        # First call: denoiser
+        mock_torch.compile.assert_any_call(
+            unet, mode="reduce-overhead", fullgraph=False,
+        )
+        # Second call: VAE decode
+        mock_torch.compile.assert_any_call(
+            vae_decode, mode="reduce-overhead",
+        )
+        # The compiled UNet should be set back
+        assert pipeline.unet == compiled_unet
 
     def test_compiles_transformer_when_no_unet(self):
         from flopsy.backend_diffusers import _try_compile
@@ -448,13 +455,14 @@ class TestTryCompile:
         compiled_transformer = MagicMock()
         compiled_vae = MagicMock()
 
-        with patch("flopsy.backend_diffusers.torch") as mock_torch:
-            mock_torch.compile.side_effect = [compiled_transformer, compiled_vae]
+        mock_torch = MagicMock()
+        mock_torch.compile.side_effect = [compiled_transformer, compiled_vae]
 
+        with patch.dict("sys.modules", {"torch": mock_torch}):
             _try_compile(pipeline, "cuda")
 
-            assert mock_torch.compile.call_count == 2
-            assert pipeline.transformer == compiled_transformer
+        assert mock_torch.compile.call_count == 2
+        assert pipeline.transformer == compiled_transformer
 
     def test_handles_compile_failure_gracefully(self):
         from flopsy.backend_diffusers import _try_compile
@@ -462,9 +470,10 @@ class TestTryCompile:
         pipeline = MagicMock()
         pipeline.unet = MagicMock()
 
-        with patch("flopsy.backend_diffusers.torch") as mock_torch:
-            mock_torch.compile.side_effect = Exception("compile failed")
+        mock_torch = MagicMock()
+        mock_torch.compile.side_effect = Exception("compile failed")
 
+        with patch.dict("sys.modules", {"torch": mock_torch}):
             # Should not raise
             _try_compile(pipeline, "cuda")
 

@@ -41,14 +41,14 @@ class TestChooseQuantization:
         from flopsy.backend_mlx import choose_quantization
         with patch("flopsy.backend_mlx.psutil") as mock_psutil:
             mock_psutil.virtual_memory.return_value = MagicMock(
-                available=40 * 1024 * 1024 * 1024)  # 40 GB
+                available=55 * 1024 * 1024 * 1024)  # 55 GB — usable ~52GB > 45GB runtime_fp16
             assert choose_quantization(22500) is None
 
     def test_8bit_when_moderate_memory(self):
         from flopsy.backend_mlx import choose_quantization
         with patch("flopsy.backend_mlx.psutil") as mock_psutil:
             mock_psutil.virtual_memory.return_value = MagicMock(
-                available=18 * 1024 * 1024 * 1024)  # 18 GB
+                available=30 * 1024 * 1024 * 1024)  # 30 GB — usable ~26.7GB >= 22.5GB runtime_q8, < 45GB runtime_fp16
             assert choose_quantization(22500) == 8
 
     def test_4bit_when_low_memory(self):

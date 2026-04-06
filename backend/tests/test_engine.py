@@ -204,6 +204,11 @@ class TestLoadModel:
         mock_state = MagicMock()
         mock_load.return_value = mock_state
 
+        # Create model directory with a dummy file so the path-exists + non-empty check passes
+        model_dir = tmp_path / "test--model"
+        model_dir.mkdir()
+        (model_dir / "model_index.json").write_text("{}")
+
         engine = InferenceEngine(profile=mps_profile, models_dir=str(tmp_path))
         result = engine.load_model("test/model")
 
@@ -219,6 +224,11 @@ class TestLoadModel:
         mock_state_old = MagicMock()
         mock_state_new = MagicMock()
         mock_load.return_value = mock_state_new
+
+        # Create model directory with a dummy file so the path-exists + non-empty check passes
+        new_model_dir = tmp_path / "new--model"
+        new_model_dir.mkdir()
+        (new_model_dir / "model_index.json").write_text("{}")
 
         engine = InferenceEngine(profile=mps_profile, models_dir=str(tmp_path))
         engine._diff_state = mock_state_old
