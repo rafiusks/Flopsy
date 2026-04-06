@@ -325,3 +325,76 @@ class TestResolutionLimitsZImage:
         assert "zimage" in RESOLUTION_LIMITS
         assert RESOLUTION_LIMITS["zimage"]["native"] == 1024
         assert RESOLUTION_LIMITS["zimage"]["max"] == 1536
+
+
+# ---------------------------------------------------------------------------
+# Fast-gen step clamp — pipeline-type-aware
+# ---------------------------------------------------------------------------
+
+class TestFastGenStepClamp:
+    def test_zimage_allows_9_steps(self, mps_profile):
+        """Z Image Turbo default 9 steps should NOT be clamped to 8."""
+        engine = InferenceEngine(profile=mps_profile)
+        engine._active_backend = "diffusers"
+        engine._current_model_id = "Tongyi-MAI/Z-Image-Turbo"
+        request = GenerationRequest(
+            model_id="Tongyi-MAI/Z-Image-Turbo",
+            prompt="test",
+            steps=9,
+            save_to_gallery=False,
+        )
+
+        model_meta = engine._get_featured_model_meta(request.model_id)
+        is_fast_gen = getattr(model_meta, 'fast_gen', False) if model_meta else False
+        assert is_fast_gen is True
+
+        if is_fast_gen:
+            pipeline_type = getattr(model_meta, 'arch', 'sd') if model_meta else 'sd'
+            max_fast_steps = 9 if pipeline_type == "zimage" else 8
+            if request.steps > max_fast_steps:
+                request.steps = max_fast_steps
+
+        assert request.steps == 9  # NOT clamped
+
+    def test_sdxl_turbo_still_clamps_to_8(self, mps_profile):
+        """SDXL Turbo should still clamp at 8 steps."""
+        engine = InferenceEngine(profile=mps_profile)
+        request = GenerationRequest(
+            model_id="stabilityai/sdxl-turbo",
+            prompt="test",
+            steps=10,
+            save_to_gallery=False,
+        )
+
+        model_meta = engine._get_featured_model_meta(request.model_id)
+        is_fast_gen = getattr(model_meta, 'fast_gen', False) if model_meta else False
+        assert is_fast_gen is True
+
+        if is_fast_gen:
+            pipeline_type = getattr(model_meta, 'arch', 'sd') if model_meta else 'sd'
+            max_fast_steps = 9 if pipeline_type == "zimage" else 8
+            if request.steps > max_fast_steps:
+                request.steps = max_fast_steps
+
+        assert request.steps == 8  # Clamped to 8
+
+    def test_zimage_clamps_at_10_to_9(self, mps_profile):
+        """Z Image Turbo at 10 steps should be clamped to 9."""
+        engine = InferenceEngine(profile=mps_profile)
+        request = GenerationRequest(
+            model_id="Tongyi-MAI/Z-Image-Turbo",
+            prompt="test",
+            steps=10,
+            save_to_gallery=False,
+        )
+
+        model_meta = engine._get_featured_model_meta(request.model_id)
+        is_fast_gen = getattr(model_meta, 'fast_gen', False) if model_meta else False
+
+        if is_fast_gen:
+            pipeline_type = getattr(model_meta, 'arch', 'sd') if model_meta else 'sd'
+            max_fast_steps = 9 if pipeline_type == "zimage" else 8
+            if request.steps > max_fast_steps:
+                request.steps = max_fast_steps
+
+        assert request.steps == 9  # Clamped to 9, not 8

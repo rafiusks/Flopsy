@@ -387,9 +387,12 @@ class InferenceEngine:
         if is_fast_gen or self._lcm_active:
             request.guidance_scale = 0.0
             request.negative_prompt = ""
-            if request.steps > 8:
-                logger.info(f"Fast-gen model: clamping steps from {request.steps} to 8")
-                request.steps = 8
+            # Pipeline-type-aware step clamp: zimage uses 9 steps (8 DiT forwards)
+            pipeline_type = getattr(model_meta, 'arch', 'sd') if model_meta else 'sd'
+            max_fast_steps = 9 if pipeline_type == "zimage" else 8
+            if request.steps > max_fast_steps:
+                logger.info(f"Fast-gen model: clamping steps from {request.steps} to {max_fast_steps}")
+                request.steps = max_fast_steps
 
         # Clamp resolution to safe limits for this model type
         limits = self.get_resolution_limits(request.model_id)
