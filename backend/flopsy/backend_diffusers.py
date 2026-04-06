@@ -25,6 +25,9 @@ from flopsy.engine import BackendMetrics
 
 logger = logging.getLogger(__name__)
 
+# DiT-based architectures that lack a UNet — skip scheduler swap, DeepCache, ToMe.
+_DIT_TYPES = frozenset({"flux", "zimage"})
+
 
 # ---------------------------------------------------------------------------
 # State
@@ -372,7 +375,7 @@ def _apply_tome(state: DiffusersState, ratio: float = 0.4) -> None:
     ratio=0.4 means 40% of tokens are merged. Conservative default.
     Works on SD 1.5 and SDXL. Does NOT work on FLUX (different attention arch).
     """
-    if state.pipeline_type in ("flux", "zimage"):
+    if state.pipeline_type in _DIT_TYPES:
         logger.info("Token merging skipped (not compatible with DiT architectures)")
         return
     try:
@@ -514,7 +517,7 @@ def load_model(
     elif device == "mps":
         _apply_mps_optimizations(pipeline)
 
-    if detected_type not in ("flux", "zimage"):
+    if detected_type not in _DIT_TYPES:
         _apply_optimal_scheduler(pipeline)
 
     if device == "cuda":
@@ -538,7 +541,7 @@ def load_model(
 
     # DeepCache + ToMe — skip for DiT architectures (no UNet).
     # DeepCacheSDHelper crashes (not just skips) when pipeline has no 'unet' attribute.
-    if detected_type not in ("flux", "zimage"):
+    if detected_type not in _DIT_TYPES:
         _apply_deepcache(state, cache_interval=3)
         _apply_tome(state, ratio=0.4)
 

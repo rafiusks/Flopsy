@@ -56,7 +56,7 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `src/components/Gallery.tsx` — Past generations grid, lightbox with keyboard nav/focus trap/ARIA, post-processing toolbar
 - `backend/flopsy/hardware.py` — GPU/VRAM detection logic
 - `backend/flopsy/engine.py` — Dispatch orchestrator: picks backend, resolution clamping, gallery saving
-- `backend/flopsy/backend_mlx.py` — MLX/mflux backend for FLUX models on Apple Silicon
+- `backend/flopsy/backend_mlx.py` — MLX/mflux backend for FLUX and Z-Image models on Apple Silicon
 - `backend/flopsy/backend_diffusers.py` — Diffusers backend with MPS/CUDA optimizations
 - `backend/flopsy/job_queue.py` — Job queue: QueueManager, worker loop, WebSocket broadcasting
 - `backend/flopsy/job_store.py` — SQLite persistence for job history and crash recovery
@@ -111,19 +111,19 @@ The `api-contract-checker` agent can verify this.
 - Jobs are queued via `asyncio.PriorityQueue`, processed sequentially by a single worker coroutine, persisted to SQLite (`~/.flopsy/queue.db`)
 - REST endpoints for upscale/face-restore/enhance submit to the queue internally and await completion
 - Safety checker is disabled (`safety_checker=None`) — many fine-tunes don't include it and it wastes 600MB VRAM
-- FLUX models need different generation args (no negative_prompt, guidance_scale=0 for schnell)
+- FLUX and Z Image Turbo need different generation args (no negative_prompt, guidance_scale=0 for distilled models)
 
 ### Triple Backend (MLX → Core ML → Diffusers)
-- engine.py dispatches: FLUX → MLX (mflux), SD/SDXL with Core ML cache → Core ML, everything else → Diffusers
+- engine.py dispatches: FLUX/Z-Image → MLX (mflux), SD/SDXL with Core ML cache → Core ML, everything else → Diffusers
 - MLX models use HF Hub cache (`~/.cache/huggingface/`), NOT flopsy's `~/.flopsy/models/`
 - Core ML models cached at `~/.flopsy/models/coreml/`. Pre-converted from Apple's HF repos or local conversion via `coreml_convert.py`
 - `import torch` is lazy in backend_diffusers.py — don't move to module level (adds 3-5s startup)
-- Resolution limits enforced per pipeline type in engine.py `RESOLUTION_LIMITS` — SD max 768, SDXL/FLUX max 1536
+- Resolution limits enforced per pipeline type in engine.py `RESOLUTION_LIMITS` — SD max 768, SDXL/FLUX/Z-Image max 1536
 
 ### Performance Optimizations (DeepCache + ToMe + LCM)
-- DeepCache (cross-step feature reuse) + ToMe (token merging) applied by default on Diffusers load
+- DeepCache (cross-step feature reuse) + ToMe (token merging) applied by default on Diffusers load for SD/SDXL only — skipped for DiT architectures (FLUX, Z-Image)
 - LCM-LoRA: toggle via `POST/DELETE /api/model/lcm`, works on SD 1.5 and SDXL only. Requires `peft` package.
-- Fast-gen models (Turbo/Lightning): `fast_gen=True` in sources.py forces guidance_scale=0, drops negative prompt, clamps steps to 8
+- Fast-gen models (Turbo/Lightning/Z-Image-Turbo): `fast_gen=True` in sources.py forces guidance_scale=0, drops negative prompt, clamps steps (8 for SDXL, 9 for Z-Image)
 - Perf presets: "quality", "balanced" (default), "speed", "maximum" — see `PERF_PRESETS` in engine.py
 - DeepCache/ToMe don't work on Core ML (uses its own UNet). LCM also requires Diffusers.
 - Python 3.12 required (coremltools + ml-stable-diffusion incompatible with 3.13)
@@ -163,7 +163,6 @@ The `api-contract-checker` agent can verify this.
 - `torch.mps.empty_cache()` called after every generation in `backend_diffusers.py` — without this, Metal retains intermediate tensors and subsequent generations slow dramatically
 - `gc.collect()` runs after generation in both `backend_diffusers.py` and `engine.py` to free PIL images and base64 buffers
 - `preview_b64` cleared from job objects after completion in `job_queue.py` to prevent accumulation
-- Upscaler/face-restorer always unloaded before generation (psutil can't see Metal allocations on unified memory)
 
 ### Aspect Ratio System (Frontend)
 - Ratios defined in landscape-first normal form (w >= h); portrait via orientation toggle

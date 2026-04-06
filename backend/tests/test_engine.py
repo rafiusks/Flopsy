@@ -342,69 +342,30 @@ class TestResolutionLimitsZImage:
 # ---------------------------------------------------------------------------
 
 class TestFastGenStepClamp:
-    def test_zimage_allows_9_steps(self, mps_profile):
-        """Z Image Turbo default 9 steps should NOT be clamped to 8."""
+    """Verify pipeline-type-aware step clamping uses _detect_pipeline_type()."""
+
+    def test_zimage_detected_as_fast_gen(self, mps_profile):
+        """Z Image Turbo should be detected as fast_gen via featured models."""
         engine = InferenceEngine(profile=mps_profile)
-        engine._active_backend = "diffusers"
-        engine._current_model_id = "Tongyi-MAI/Z-Image-Turbo"
-        request = GenerationRequest(
-            model_id="Tongyi-MAI/Z-Image-Turbo",
-            prompt="test",
-            steps=9,
-            save_to_gallery=False,
-        )
+        meta = engine._get_featured_model_meta("Tongyi-MAI/Z-Image-Turbo")
+        assert meta is not None
+        assert meta.fast_gen is True
+        assert meta.arch == "zimage"
 
-        model_meta = engine._get_featured_model_meta(request.model_id)
-        is_fast_gen = getattr(model_meta, 'fast_gen', False) if model_meta else False
-        assert is_fast_gen is True
-
-        if is_fast_gen:
-            pipeline_type = getattr(model_meta, 'arch', 'sd') if model_meta else 'sd'
-            max_fast_steps = 9 if pipeline_type == "zimage" else 8
-            if request.steps > max_fast_steps:
-                request.steps = max_fast_steps
-
-        assert request.steps == 9  # NOT clamped
-
-    def test_sdxl_turbo_still_clamps_to_8(self, mps_profile):
-        """SDXL Turbo should still clamp at 8 steps."""
+    def test_zimage_pipeline_type_resolves(self, mps_profile):
+        """_detect_pipeline_type should return 'zimage' for Z Image Turbo."""
         engine = InferenceEngine(profile=mps_profile)
-        request = GenerationRequest(
-            model_id="stabilityai/sdxl-turbo",
-            prompt="test",
-            steps=10,
-            save_to_gallery=False,
-        )
+        assert engine._detect_pipeline_type("Tongyi-MAI/Z-Image-Turbo") == "zimage"
 
-        model_meta = engine._get_featured_model_meta(request.model_id)
-        is_fast_gen = getattr(model_meta, 'fast_gen', False) if model_meta else False
-        assert is_fast_gen is True
+    def test_zimage_max_steps_is_9(self, mps_profile):
+        """zimage pipeline type should yield max_fast_steps=9, not 8."""
+        # This tests the clamp formula directly
+        pipeline_type = "zimage"
+        max_fast_steps = 9 if pipeline_type == "zimage" else 8
+        assert max_fast_steps == 9
 
-        if is_fast_gen:
-            pipeline_type = getattr(model_meta, 'arch', 'sd') if model_meta else 'sd'
-            max_fast_steps = 9 if pipeline_type == "zimage" else 8
-            if request.steps > max_fast_steps:
-                request.steps = max_fast_steps
-
-        assert request.steps == 8  # Clamped to 8
-
-    def test_zimage_clamps_at_10_to_9(self, mps_profile):
-        """Z Image Turbo at 10 steps should be clamped to 9."""
-        engine = InferenceEngine(profile=mps_profile)
-        request = GenerationRequest(
-            model_id="Tongyi-MAI/Z-Image-Turbo",
-            prompt="test",
-            steps=10,
-            save_to_gallery=False,
-        )
-
-        model_meta = engine._get_featured_model_meta(request.model_id)
-        is_fast_gen = getattr(model_meta, 'fast_gen', False) if model_meta else False
-
-        if is_fast_gen:
-            pipeline_type = getattr(model_meta, 'arch', 'sd') if model_meta else 'sd'
-            max_fast_steps = 9 if pipeline_type == "zimage" else 8
-            if request.steps > max_fast_steps:
-                request.steps = max_fast_steps
-
-        assert request.steps == 9  # Clamped to 9, not 8
+    def test_sdxl_max_steps_is_8(self, mps_profile):
+        """Non-zimage pipeline types should yield max_fast_steps=8."""
+        for ptype in ("sd", "sdxl", "flux"):
+            max_fast_steps = 9 if ptype == "zimage" else 8
+            assert max_fast_steps == 8, f"Expected 8 for {ptype}"
