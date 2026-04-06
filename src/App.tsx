@@ -32,6 +32,7 @@ import QueuePanel from "./components/QueuePanel";
 import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
 import { useJobQueue } from "./hooks/useJobQueue";
 import { ModelInfo, GalleryEntry, api } from "./lib/api";
+import { truncate, getErrorMessage } from "./lib/formatting";
 
 export default function App() {
   const { connected, checking } = useBackendStatus();
@@ -177,14 +178,14 @@ export default function App() {
       addToast({
         type: "info",
         title: "Added to queue",
-        message: `Generating "${prompt.slice(0, 40)}${prompt.length > 40 ? "…" : ""}"`,
+        message: `Generating "${truncate(prompt, 40)}"`,
         autoDismiss: 3000,
       });
     } catch (e) {
       addToast({
         type: "error",
         title: "Queue error",
-        message: e instanceof Error ? e.message : "Failed to submit job",
+        message: getErrorMessage(e, "Failed to submit job"),
         autoDismiss: 5000,
       });
     }
@@ -330,7 +331,7 @@ export default function App() {
           {/* Section: Gallery */}
           {activeSection === "gallery" && (
             <div className="app__section">
-              <Gallery isOpen={true} refreshTrigger={lastCompleted?.id ?? null} submitJob={submitJob} onRemix={handleRemix} />
+              <Gallery refreshTrigger={lastCompleted?.id ?? null} submitJob={submitJob} onRemix={handleRemix} />
             </div>
           )}
 

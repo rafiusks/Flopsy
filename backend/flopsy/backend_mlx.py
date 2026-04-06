@@ -6,11 +6,18 @@ Uses mflux library. Only imported on macOS when mflux is installed.
 from __future__ import annotations
 import gc
 import logging
+import os
 import platform
 import time
+import types
 from dataclasses import dataclass
 
 import psutil
+
+# Defer Metal kernel compilation to first use — reduces library load time.
+# The first invocation of each kernel has a one-time compilation cost (100ms–few seconds),
+# but subsequent runs are instant. Net positive for repeated generation sessions.
+os.environ.setdefault("MLX_METAL_JIT", "1")
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +75,8 @@ class MLXState:
     model_id: str
     mflux_name: str
     quantize: int | None   # None, 4, or 8
+    prompt_cache_hits: int = 0
+    prompt_cache_misses: int = 0
 
 
 def choose_quantization(model_size_mb: int) -> int | None:
@@ -141,8 +150,161 @@ def load_model(model_id: str, quantize: int | None = None) -> MLXState:
 
     model = model_cls(**load_kwargs)
 
-    return MLXState(model=model, model_id=model_id,
-                    mflux_name=mflux_name, quantize=display_quant)
+    _compile_vae_decode(model)
+    _compile_scheduler_step(model)
+
+    state = MLXState(model=model, model_id=model_id,
+                     mflux_name=mflux_name, quantize=display_quant)
+    _install_prompt_cache(model, state)
+    return state
+
+
+def _compile_vae_decode(model) -> None:
+    """Compile the VAE decoder forward pass with mx.compile().
+
+    The VAE decoder is a pure feed-forward conv network (16ch→3ch RGB via
+    four UpDecoderBlocks). Unlike the DiT transformer, mflux doesn't compile
+    this — but it's a fixed graph with no Python control flow, making it an
+    ideal mx.compile target.
+
+    Follows the same pattern as mflux's _predict(): wrap the nn.Module call
+    in a plain function, compile it, then monkey-patch VAE.decode to use it.
+    Skips M1/M2 where compilation overhead exceeds the benefit.
+    """
+    try:
+        from mflux.utils.apple_silicon import AppleSiliconUtil
+        import mlx.core as mx
+
+        if AppleSiliconUtil.is_m1_or_m2():
+            logger.debug("Skipping VAE decode compile on M1/M2 (compilation overhead)")
+            return
+
+        vae = model.vae
+        decoder = vae.decoder
+
+        # Wrap decoder __call__ in a plain function, then compile —
+        # same pattern mflux uses for the transformer predict function.
+        def _decode_fn(scaled_latents: mx.array) -> mx.array:
+            return decoder(scaled_latents)
+
+        compiled_decode = mx.compile(_decode_fn)
+
+        # Stash the compiled function on the VAE instance
+        vae._compiled_decoder = compiled_decode
+
+        # Monkey-patch VAE.decode to route through the compiled decoder.
+        # Reproduces the original VAE.decode logic (dim fixup + scaling)
+        # but calls _compiled_decoder instead of self.decoder().
+        def fast_decode(self, latents: mx.array) -> mx.array:
+            if latents.ndim == 5:
+                latents = latents[:, :, 0, :, :]
+            scaled_latents = (latents / self.scaling_factor) + self.shift_factor
+            decoded = self._compiled_decoder(scaled_latents)
+            return decoded[:, :, None, :, :]
+
+        vae.decode = types.MethodType(fast_decode, vae)
+        logger.info("VAE decoder compiled with mx.compile()")
+
+    except Exception as e:
+        logger.warning(f"Failed to compile VAE decoder, falling back to eager: {e}")
+
+
+def _compile_scheduler_step(model) -> None:
+    """Compile the LinearScheduler.step with mx.compile(shapeless=True).
+
+    FLUX's FlowMatchEulerDiscreteScheduler already has a compiled _step()
+    function, but Z-Image's LinearScheduler doesn't. The math is identical
+    (latents + noise * dt), so the same compilation approach applies.
+
+    Uses shapeless=True since the latent shape varies with resolution but
+    the computation graph is always the same. This lets MLX fuse the dtype
+    cast + multiply + add into a single kernel instead of materializing
+    intermediates.
+    """
+    try:
+        from functools import partial
+        from mflux.models.common.schedulers.linear_scheduler import LinearScheduler
+        import mlx.core as mx
+
+        # Check if the model will use LinearScheduler (Z-Image does)
+        # We patch the class method so any future scheduler instance gets it too.
+        if hasattr(LinearScheduler.step, '_flopsy_compiled'):
+            logger.debug("LinearScheduler.step already compiled")
+            return
+
+        @partial(mx.compile, shapeless=True)
+        def _compiled_step(noise, latents, sigma_next, sigma_curr):
+            dt = (sigma_next - sigma_curr).astype(latents.dtype)
+            return latents + noise.astype(latents.dtype) * dt
+
+        def fast_step(self, noise, timestep, latents, **kwargs):
+            return _compiled_step(noise, latents,
+                                  self._sigmas[timestep + 1],
+                                  self._sigmas[timestep])
+
+        fast_step._flopsy_compiled = True
+        LinearScheduler.step = fast_step
+        logger.info("LinearScheduler.step compiled with mx.compile(shapeless=True)")
+
+    except Exception as e:
+        logger.warning(f"Failed to compile scheduler step: {e}")
+
+
+# Maximum number of cached prompt embeddings before eviction.
+# Each entry is ~100-250 KB (tokens × 2560 × bf16). 16 entries ≈ 4 MB worst case.
+_PROMPT_CACHE_MAX = 16
+
+
+def _install_prompt_cache(model, state: MLXState) -> None:
+    """Cache text encoder outputs so repeated prompts skip the Qwen3 forward pass.
+
+    The Z-Image text encoder is a 36-layer, 2560-dim Qwen3 transformer (~7 GB).
+    For the common "same prompt, vary seeds" workflow, re-encoding the identical
+    prompt every generation is pure waste. This patches _encode_prompts on the
+    model instance to return cached embeddings when the prompt matches.
+
+    Cache key is (prompt, negative_prompt, guidance) — covers both CFG and
+    non-CFG paths. Embeddings are small (~100-250 KB each) so we keep up to
+    _PROMPT_CACHE_MAX entries before clearing the oldest.
+    """
+    try:
+        # Grab the original unbound method from the class so we can call it
+        # with self explicitly — avoids infinite recursion from instance lookup.
+        original_fn = type(model)._encode_prompts
+
+        # Stash the cache dict on the model so it's accessible from the patch
+        # and gets freed automatically when the model is unloaded.
+        model._prompt_cache = {}
+
+        def cached_encode_prompts(self, *, prompt, negative_prompt, guidance):
+            cache_key = (prompt, negative_prompt or "", guidance)
+            cached = self._prompt_cache.get(cache_key)
+            if cached is not None:
+                state.prompt_cache_hits += 1
+                logger.debug("Prompt cache hit (%d hits, %d misses)",
+                             state.prompt_cache_hits, state.prompt_cache_misses)
+                return cached
+
+            # Cache miss — run the full text encoder
+            state.prompt_cache_misses += 1
+            result = original_fn(
+                self, prompt=prompt, negative_prompt=negative_prompt, guidance=guidance,
+            )
+
+            # Evict all if we've hit the max (simple strategy, tiny entries)
+            if len(self._prompt_cache) >= _PROMPT_CACHE_MAX:
+                self._prompt_cache.clear()
+                logger.debug("Prompt cache evicted (hit max %d entries)", _PROMPT_CACHE_MAX)
+
+            self._prompt_cache[cache_key] = result
+            logger.debug("Prompt cached (%d entries)", len(self._prompt_cache))
+            return result
+
+        model._encode_prompts = types.MethodType(cached_encode_prompts, model)
+        logger.info("Prompt embedding cache installed (max %d entries)", _PROMPT_CACHE_MAX)
+
+    except Exception as e:
+        logger.warning(f"Failed to install prompt cache: {e}")
 
 
 def generate(
@@ -214,6 +376,14 @@ def generate(
         peak_memory_mb=peak_mem,
         backend_name=f"mflux{q_suffix}",
     )
+
+    # Log prompt cache stats when active
+    total_cache = state.prompt_cache_hits + state.prompt_cache_misses
+    if total_cache > 0:
+        logger.info("Prompt cache: %d/%d hits (%.0f%%)",
+                     state.prompt_cache_hits, total_cache,
+                     100 * state.prompt_cache_hits / total_cache)
+
     return image, metrics
 
 
@@ -225,6 +395,9 @@ def unload(state: MLXState | None) -> None:
     We must force MLX to release everything.
     """
     if state is not None:
+        # Clear prompt cache before dropping model references
+        if state.model is not None and hasattr(state.model, '_prompt_cache'):
+            state.model._prompt_cache.clear()
         # Clear all references to model internals
         state.model = None
         del state

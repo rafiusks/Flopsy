@@ -5,6 +5,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { api, HardwareProfile, ModelInfo, RemoteModelInfo } from "../lib/api";
+import { getErrorMessage } from "../lib/formatting";
 
 export function useBackendStatus() {
   const [connected, setConnected] = useState(false);
@@ -51,8 +52,8 @@ export function useHardware() {
       const hw = await api.getHardware();
       setHardware(hw);
       setError(null);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      setError(getErrorMessage(e, "Failed to load hardware info"));
     } finally {
       setLoading(false);
     }
@@ -61,7 +62,7 @@ export function useHardware() {
   return { hardware, loading, error, refresh };
 }
 
-function remoteToModelInfo(r: RemoteModelInfo): ModelInfo {
+export function remoteToModelInfo(r: RemoteModelInfo): ModelInfo {
   return {
     id: r.id,
     name: r.name,
@@ -92,8 +93,8 @@ export function useModels() {
       const featured = await api.getFeaturedModels();
       setModels(featured.filter((m) => m.is_local).map(remoteToModelInfo));
       setError(null);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      setError(getErrorMessage(e, "Failed to load models"));
     } finally {
       setLoading(false);
     }

@@ -4,6 +4,16 @@ export function truncate(text: string, max = 80): string {
   return text.length > max ? text.slice(0, max - 3) + "\u2026" : text;
 }
 
+export function getErrorMessage(err: unknown, fallback = "An error occurred"): string {
+  return err instanceof Error ? err.message : fallback;
+}
+
+export function formatNumber(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(n);
+}
+
 export function modelBaseName(modelId: string): string {
   return modelId.split("/").pop() ?? modelId;
 }

@@ -4,7 +4,6 @@ import asyncio
 import logging
 from collections import deque
 from datetime import datetime
-from typing import Any
 
 _clients: set[asyncio.Queue] = set()
 _buffer: deque[dict[str, str]] = deque(maxlen=200)

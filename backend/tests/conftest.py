@@ -1,7 +1,6 @@
 """Shared test fixtures for Flopsy backend tests."""
 
 import pytest
-from unittest.mock import MagicMock, patch
 from flopsy.hardware import SystemProfile, GPUInfo, Accelerator
 
 

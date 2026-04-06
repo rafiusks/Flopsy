@@ -17,9 +17,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-logger = logging.getLogger(__name__)
+from flopsy.backend_coreml import COREML_CACHE_DIR
+from flopsy.utils import safe_model_name
 
-COREML_CACHE_DIR = Path.home() / ".flopsy" / "models" / "coreml"
+logger = logging.getLogger(__name__)
 
 # Process registry for external cancellation
 _active_processes: dict[str, subprocess.Popen] = {}
@@ -45,8 +46,7 @@ def convert_model(
     NOTE: For Mac desktop, always use ORIGINAL attention.
     SPLIT_EINSUM is for iPhone/iPad where the ANE is relatively stronger.
     """
-    safe_name = model_id.replace("/", "--").replace(":", "--")
-    output_dir = COREML_CACHE_DIR / safe_name
+    output_dir = COREML_CACHE_DIR / safe_model_name(model_id)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     cmd = [

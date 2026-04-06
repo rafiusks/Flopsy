@@ -10,7 +10,8 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { api, BASE_URL, RemoteModelInfo, DownloadTask, DownloadVariant, HardwareProfile, ModelInfo } from "../lib/api";
-import { formatMB } from "../lib/formatting";
+import { formatMB, truncate, formatNumber } from "../lib/formatting";
+import { remoteToModelInfo } from "../hooks/useBackend";
 
 type Tab = "featured" | "search";
 type SearchSource = "huggingface" | "civitai";
@@ -20,12 +21,6 @@ interface Props {
   onSelect: (model: ModelInfo) => void;
   isOpen: boolean;
   onClose: () => void;
-}
-
-function formatNumber(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return String(n);
 }
 
 function FeaturedBadge({ badge }: { badge: string }) {
@@ -121,12 +116,14 @@ export default function ModelBrowser({
   }, [isOpen]);
 
   // Poll download status, refresh featured when a download completes
+  const downloadsRef = useRef(downloads);
+  downloadsRef.current = downloads;
+
   useEffect(() => {
     if (!isOpen) return;
     const poll = () => {
       api.getDownloads().then((dl) => {
-        // If any download just completed, refresh featured to update is_local
-        const hadActive = downloads.some((d) => d.status === "downloading");
+        const hadActive = downloadsRef.current.some((d) => d.status === "downloading");
         const nowDone = dl.every((d) => d.status !== "downloading");
         if (hadActive && nowDone) {
           api.getFeaturedModels().then(setFeatured).catch(() => {});
@@ -137,7 +134,7 @@ export default function ModelBrowser({
     poll();
     pollTimer.current = setInterval(poll, 2000);
     return () => clearInterval(pollTimer.current);
-  }, [isOpen, downloads]);
+  }, [isOpen]);
 
   // Debounced search
   const doSearch = useCallback((query: string, source: SearchSource) => {
@@ -205,8 +202,6 @@ export default function ModelBrowser({
       console.error("Cancel failed:", e);
     }
   };
-
-  if (!isOpen) return null;
 
   const models = tab === "featured" ? featured : searchResults;
   const filtered = models.filter((m) => {
@@ -348,8 +343,7 @@ export default function ModelBrowser({
                         </div>
                       </div>
                       <p className="mbrowser__model-item-desc">
-                        {model.description.substring(0, 80)}
-                        {model.description.length > 80 ? "..." : ""}
+                        {truncate(model.description, 80)}
                       </p>
                       <div className="mbrowser__model-item-meta">
                         {model.author && (
@@ -389,23 +383,7 @@ export default function ModelBrowser({
           {detail && (() => {
             const selVariant = variants.find((v) => v.key === selectedVariant);
             const selectModel = () => {
-              onSelect({
-                id: detail.id,
-                name: detail.name,
-                description: detail.description,
-                category: detail.tags[0] || "general",
-                arch: detail.arch || "sd",
-                min_vram_mb: detail.min_vram_mb,
-                recommended_vram_mb: detail.recommended_vram_mb,
-                compatibility: detail.compatibility === "unknown" ? "compatible" : detail.compatibility as "full" | "compatible" | "tight" | "incompatible",
-                default_width: detail.default_width,
-                default_height: detail.default_height,
-                default_steps: detail.default_steps,
-                fast_gen: detail.fast_gen ?? false,
-                default_guidance_scale: detail.default_guidance_scale ?? 7.5,
-                min_steps: detail.min_steps ?? 1,
-                max_steps: detail.max_steps ?? 150,
-              });
+              onSelect(remoteToModelInfo(detail));
               onClose();
             };
 
@@ -484,9 +462,7 @@ export default function ModelBrowser({
                       <span className="mbrowser__download-error-msg">
                         ⛔ {detailDownload.error.includes("gated")
                           ? "This model requires HuggingFace authentication. Run: huggingface-cli login"
-                          : detailDownload.error.length > 120
-                            ? detailDownload.error.substring(0, 120) + "..."
-                            : detailDownload.error}
+                          : truncate(detailDownload.error, 120)}
                       </span>
                       <button className="mbrowser__download-btn" onClick={() => handleDownload(detail)}>
                         Retry Download

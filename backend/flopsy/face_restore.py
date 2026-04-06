@@ -16,25 +16,18 @@ __all__ = [
 import gc
 import logging
 import os
-import sys as _sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from enum import Enum
 from typing import Callable
-from flopsy.utils import get_torch_device as _get_device, download_file as _download_file
+from flopsy.utils import get_torch_device as _get_device, download_file as _download_file, patch_torchvision_compat
 
 import numpy as np
 from PIL import Image
 
-# Monkey-patch: basicsr (via gfpgan) imports torchvision.transforms.functional_tensor
-# which was renamed to torchvision.transforms._functional_tensor in torchvision 0.18+.
-if "torchvision.transforms.functional_tensor" not in _sys.modules:
-    try:
-        import torchvision.transforms.functional_tensor  # noqa: F401
-    except ModuleNotFoundError:
-        import torchvision.transforms._functional_tensor as _ft
-        _sys.modules["torchvision.transforms.functional_tensor"] = _ft
+# Must run before any basicsr/gfpgan import
+patch_torchvision_compat()
 
 # Set MPS fallback BEFORE any torch import (via _get_device or GFPGANer).
 # If any GFPGAN/facexlib op isn't implemented on MPS, it silently falls back to CPU.

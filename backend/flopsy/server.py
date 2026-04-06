@@ -28,6 +28,7 @@ from flopsy.sources import (
     FEATURED_MODELS, RemoteModel, DownloadStatus,
 )
 from flopsy.job_queue import QueueManager, JobType, JobStatus
+from flopsy.utils import safe_model_name
 from flopsy.job_store import JobStore
 from flopsy.log_stream import install_log_handler, register_client, unregister_client, get_backfill
 
@@ -954,8 +955,8 @@ async def get_model_preview(model_id: str):
     """Return preview image for a model. Caches locally after first fetch."""
 
     # Check disk cache first
-    safe_name = model_id.replace("/", "--").replace(":", "--")
-    cached = list(PREVIEW_CACHE_DIR.glob(f"{safe_name}.*"))
+    safe = safe_model_name(model_id)
+    cached = list(PREVIEW_CACHE_DIR.glob(f"{safe}.*"))
     if cached:
         return FileResponse(cached[0], media_type="image/jpeg")
 
@@ -991,7 +992,7 @@ async def get_model_preview(model_id: str):
 
                     # Cache to disk
                     ext = ".jpg" if "jpeg" in content_type else ".png" if "png" in content_type else ".jpg"
-                    cache_path = PREVIEW_CACHE_DIR / f"{safe_name}{ext}"
+                    cache_path = PREVIEW_CACHE_DIR / f"{safe}{ext}"
                     cache_path.write_bytes(data)
 
                     return Response(content=data, media_type=content_type)
@@ -1005,8 +1006,18 @@ async def get_model_preview(model_id: str):
 # ── Upscale / Face-Restore / Enhance routes ─────────────────────
 
 GALLERY_DIR = Path.home() / ".flopsy" / "gallery"
-ALLOWED_IMAGE_DIRS = [GALLERY_DIR]
 _GALLERY_ID_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+
+
+def _resolve_gallery_image(gallery_id: str) -> Path:
+    """Validate gallery_id and return image path. Raises HTTPException on failure."""
+    if not _GALLERY_ID_RE.match(gallery_id):
+        raise HTTPException(400, "Invalid gallery ID")
+    img_path = GALLERY_DIR / f"{gallery_id}.png"
+    if not img_path.exists():
+        raise HTTPException(404, f"Gallery image not found: {gallery_id}")
+    return img_path
+
 
 # -- Upscale models --
 
@@ -1023,56 +1034,6 @@ try:
     VALID_FACE_MODELS = {m.value for m in FaceRestoreModel}
 except ImportError:
     VALID_FACE_MODELS = set()
-
-
-def _resolve_gallery_image(gallery_id: str) -> Path:
-    """Resolve a gallery_id to an image path, with validation."""
-    if not _GALLERY_ID_RE.match(gallery_id):
-        raise HTTPException(400, "Invalid gallery ID")
-    img_path = GALLERY_DIR / f"{gallery_id}.png"
-    if not img_path.exists():
-        raise HTTPException(404, f"Gallery image not found: {gallery_id}")
-    return img_path
-
-
-def _save_postprocess_gallery(
-    image, output_path: Path, source_gallery_id: str, operation: str, extra_meta: dict,
-) -> str:
-    """Save a post-processed image with gallery metadata so it appears in the listing."""
-    from datetime import datetime, timezone
-
-    gallery_id = output_path.stem
-    meta_path = output_path.with_suffix(".json")
-
-    # Read source metadata for context
-    source_meta_path = GALLERY_DIR / f"{source_gallery_id}.json"
-    source_meta = {}
-    if source_meta_path.exists():
-        try:
-            source_meta = json.loads(source_meta_path.read_text())
-        except Exception:
-            pass
-
-    meta = {
-        "id": gallery_id,
-        "prompt": source_meta.get("prompt", ""),
-        "negative_prompt": source_meta.get("negative_prompt", ""),
-        "model_id": source_meta.get("model_id", ""),
-        "width": image.size[0],
-        "height": image.size[1],
-        "steps": source_meta.get("steps", 0),
-        "guidance_scale": source_meta.get("guidance_scale", 0),
-        "seed": source_meta.get("seed", 0),
-        "time_seconds": extra_meta.get("time_seconds", 0),
-        "iterations_per_second": 0,
-        "peak_memory_mb": 0,
-        "backend_name": operation,
-        "source_id": source_gallery_id,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        **extra_meta,
-    }
-    meta_path.write_text(json.dumps(meta, indent=2))
-    return gallery_id
 
 
 class UpscaleRequest(BaseModel):
@@ -1429,7 +1390,11 @@ async def get_gallery_image(gallery_id: str):
     img_path = GALLERY_DIR / f"{gallery_id}.png"
     if not img_path.exists():
         raise HTTPException(404, "Image not found")
-    return FileResponse(img_path, media_type="image/png")
+    # Gallery images are immutable — cache aggressively
+    return FileResponse(
+        img_path, media_type="image/png",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @app.delete("/api/gallery/{gallery_id}")

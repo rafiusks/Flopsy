@@ -18,6 +18,7 @@ from pathlib import Path
 from dataclasses import dataclass
 
 from flopsy.hardware import SystemProfile, Accelerator, detect_hardware
+from flopsy.utils import safe_model_name
 
 logger = logging.getLogger(__name__)
 
@@ -164,8 +165,7 @@ class InferenceEngine:
 
     def _resolve_model_path(self, model_id: str) -> str:
         """Check if model exists in ~/.flopsy/models/, return local path or original ID."""
-        safe_name = model_id.replace("/", "--").replace(":", "--")
-        local_path = self.models_dir / safe_name
+        local_path = self.models_dir / safe_model_name(model_id)
         if local_path.exists() and any(local_path.iterdir()):
             logger.info(f"Using local model: {local_path}")
             return str(local_path)
@@ -487,11 +487,17 @@ class InferenceEngine:
             except Exception as e:
                 logger.error(f"Auto-upscale failed: {e}")
 
-        # Encode to base64
-        buffer = io.BytesIO()
-        image.save(buffer, format="PNG")
-        image_b64 = base64.b64encode(buffer.getvalue()).decode("utf-8")
-        del buffer, image
+        # Only encode to base64 if not saved to gallery (legacy REST path).
+        # The job queue path only needs gallery_id — base64 encoding a multi-MB
+        # PNG just to discard it wastes CPU and memory.
+        image_b64 = ""
+        if not request.save_to_gallery:
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            image_b64 = base64.b64encode(buffer.getvalue()).decode("utf-8")
+            del buffer
+
+        del image
 
         import gc
         gc.collect()

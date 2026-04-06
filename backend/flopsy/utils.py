@@ -1,10 +1,31 @@
 """Shared utilities for backend modules."""
 
 import logging
+import sys
 from pathlib import Path
 from typing import Callable
 
 logger = logging.getLogger(__name__)
+
+
+def safe_model_name(model_id: str) -> str:
+    """Convert a model ID (e.g. 'runwayml/stable-diffusion-v1-5') to a filesystem-safe name."""
+    return model_id.replace("/", "--").replace(":", "--")
+
+
+def patch_torchvision_compat() -> None:
+    """Monkey-patch torchvision for basicsr/realesrgan/gfpgan compatibility.
+
+    torchvision 0.18+ renamed transforms.functional_tensor to transforms._functional_tensor.
+    basicsr (used by realesrgan and gfpgan) imports the old name. This must run before
+    any basicsr import.
+    """
+    if "torchvision.transforms.functional_tensor" not in sys.modules:
+        try:
+            import torchvision.transforms.functional_tensor  # noqa: F401
+        except ModuleNotFoundError:
+            import torchvision.transforms._functional_tensor as _ft
+            sys.modules["torchvision.transforms.functional_tensor"] = _ft
 
 
 def get_torch_device() -> str:

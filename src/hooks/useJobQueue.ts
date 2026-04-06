@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { BASE_URL, WS_BASE_URL } from "../lib/api";
 
 const WS_URL = `${WS_BASE_URL}/ws/queue`;
@@ -52,7 +52,8 @@ export function useJobQueue() {
       };
 
       ws.onmessage = (event) => {
-        const msg: QueueEvent = JSON.parse(event.data);
+        let msg: QueueEvent;
+        try { msg = JSON.parse(event.data); } catch { return; }
 
         if (msg.event === "queue_snapshot" && msg.jobs) {
           setJobs(msg.jobs);
@@ -125,17 +126,19 @@ export function useJobQueue() {
     }
   }, []);
 
-  const activeJobs = jobs.filter(
-    (j) => j.status === "queued" || j.status === "running",
+  const activeJobs = useMemo(
+    () => jobs.filter((j) => j.status === "queued" || j.status === "running"),
+    [jobs],
   );
-  const runningJob = jobs.find((j) => j.status === "running") ?? null;
-  const queuedCount = jobs.filter((j) => j.status === "queued").length;
+  const runningJob = useMemo(
+    () => jobs.find((j) => j.status === "running") ?? null,
+    [jobs],
+  );
 
   return {
     jobs,
     activeJobs,
     runningJob,
-    queuedCount,
     connected,
     submitJob,
     cancelJob,

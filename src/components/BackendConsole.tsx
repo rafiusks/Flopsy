@@ -21,11 +21,20 @@ const MODULE_COLORS: Record<string, string> = {
 };
 
 const MODULE_NAMES = Object.keys(MODULE_COLORS);
-const LEVEL_NAMES = ["INFO", "WARNING", "ERROR"] as const;
+const LEVEL_NAMES: string[] = ["INFO", "WARNING", "ERROR"];
 const DEFAULT_COLOR = "rgba(255,255,255,0.5)";
 
 function getModuleColor(mod: string): string {
   return MODULE_COLORS[mod] ?? DEFAULT_COLOR;
+}
+
+function toggleSetItem<T>(setter: React.Dispatch<React.SetStateAction<Set<T>>>, item: T) {
+  setter((prev) => {
+    const next = new Set(prev);
+    if (next.has(item)) next.delete(item);
+    else next.add(item);
+    return next;
+  });
 }
 
 export default function BackendConsole() {
@@ -40,24 +49,6 @@ export default function BackendConsole() {
 
   const logRef = useRef<HTMLDivElement>(null);
   const [autoScroll, setAutoScroll] = useState(true);
-
-  const toggleModule = (mod: string) => {
-    setEnabledModules((prev) => {
-      const next = new Set(prev);
-      if (next.has(mod)) next.delete(mod);
-      else next.add(mod);
-      return next;
-    });
-  };
-
-  const toggleLevel = (level: string) => {
-    setEnabledLevels((prev) => {
-      const next = new Set(prev);
-      if (next.has(level)) next.delete(level);
-      else next.add(level);
-      return next;
-    });
-  };
 
   const filteredLogs = useMemo(
     () =>
@@ -77,7 +68,7 @@ export default function BackendConsole() {
     const el = logRef.current;
     if (!el) return;
     const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
-    setAutoScroll(atBottom);
+    if (atBottom !== autoScroll) setAutoScroll(atBottom);
   };
 
   const jumpToBottom = () => {
@@ -87,31 +78,24 @@ export default function BackendConsole() {
     setAutoScroll(true);
   };
 
-  const levelColor = (level: string) => {
-    if (level === "ERROR") return "#fca5a5";
-    if (level === "WARNING") return "#fde68a";
-    return undefined;
-  };
-
   return (
     <div className="console">
-      {/* Filter bar */}
       <div className="console__filters">
         <span className="console__filter-label">Modules</span>
-        {MODULE_NAMES.map((mod) => (
-          <button
-            key={mod}
-            className={`console__pill ${enabledModules.has(mod) ? "console__pill--active" : ""}`}
-            style={
-              enabledModules.has(mod)
-                ? { borderColor: getModuleColor(mod), color: getModuleColor(mod), background: `${getModuleColor(mod)}20` }
-                : undefined
-            }
-            onClick={() => toggleModule(mod)}
-          >
-            {mod}
-          </button>
-        ))}
+        {MODULE_NAMES.map((mod) => {
+          const color = getModuleColor(mod);
+          const active = enabledModules.has(mod);
+          return (
+            <button
+              key={mod}
+              className={`console__pill ${active ? "console__pill--active" : ""}`}
+              style={active ? { borderColor: color, color, background: `${color}20` } : undefined}
+              onClick={() => toggleSetItem(setEnabledModules, mod)}
+            >
+              {mod}
+            </button>
+          );
+        })}
 
         <span className="console__filter-sep" />
 
@@ -120,39 +104,39 @@ export default function BackendConsole() {
           <button
             key={level}
             className={`console__pill ${enabledLevels.has(level) ? "console__pill--active" : ""}`}
-            onClick={() => toggleLevel(level)}
+            onClick={() => toggleSetItem(setEnabledLevels, level)}
           >
             {level}
           </button>
         ))}
       </div>
 
-      {/* Log area */}
       <div className="console__log" ref={logRef} onScroll={handleScroll}>
-        {filteredLogs.map((line, i) => (
-          <div
-            key={i}
-            className={`console__line ${line.level === "ERROR" ? "console__line--error" : line.level === "WARNING" ? "console__line--warning" : ""}`}
-          >
-            <span className="console__timestamp">{line.timestamp}</span>
-            <span className="console__module" style={{ color: getModuleColor(line.module) }}>
-              {line.module}
-            </span>
-            <span className="console__message" style={levelColor(line.level) ? { color: levelColor(line.level) } : undefined}>
-              {line.message}
-            </span>
-          </div>
-        ))}
+        {filteredLogs.map((line, i) => {
+          const msgColor = line.level === "ERROR" ? "#fca5a5" : line.level === "WARNING" ? "#fde68a" : undefined;
+          return (
+            <div
+              key={`${line.timestamp}-${i}`}
+              className={`console__line ${({ ERROR: "console__line--error", WARNING: "console__line--warning" } as Record<string, string>)[line.level] ?? ""}`}
+            >
+              <span className="console__timestamp">{line.timestamp}</span>
+              <span className="console__module" style={{ color: getModuleColor(line.module) }}>
+                {line.module}
+              </span>
+              <span className="console__message" style={msgColor ? { color: msgColor } : undefined}>
+                {line.message}
+              </span>
+            </div>
+          );
+        })}
       </div>
 
-      {/* Jump to bottom */}
       {!autoScroll && (
         <button className="console__jump" onClick={jumpToBottom}>
           ↓ Jump to bottom
         </button>
       )}
 
-      {/* Status bar */}
       <div className="console__status">
         <span className={connected ? "console__dot console__dot--on" : "console__dot console__dot--off"} />
         <span>{connected ? "Connected" : "Disconnected"}</span>

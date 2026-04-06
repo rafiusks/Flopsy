@@ -211,6 +211,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         is_featured=True, featured_badge="Staff Pick",
         preview_url="https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/01.png",
         arch="sdxl",
+        default_guidance_scale=6.0,
     ),
     RemoteModel(
         id="SG161222/RealVisXL_V4.0",
@@ -225,6 +226,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=6900,
         is_featured=True, featured_badge="Best Photo",
         arch="sdxl",
+        default_guidance_scale=6.0,
     ),
     RemoteModel(
         id="Corcelio/mobius",
@@ -239,6 +241,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=6900,
         is_featured=True, featured_badge="Prompt Accurate",
         arch="sdxl",
+        default_guidance_scale=6.0,
     ),
     RemoteModel(
         id="stablediffusionapi/juggernaut-xl-v9",
@@ -253,6 +256,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=6900,
         is_featured=True, featured_badge="Cinematic",
         arch="sdxl",
+        default_guidance_scale=6.0,
     ),
 
     # --- Fast generation (Turbo / Lightning) ---
@@ -572,6 +576,8 @@ class CivitaiSource:
                     ),
                 ))
             return results
+        except RegionBlockedError:
+            raise
         except Exception as e:
             logger.error(f"Civitai search failed: {e}")
             return []
@@ -1027,6 +1033,4 @@ class DownloadManager:
             logger.info(f"Deleted HF cache for: {model_id}")
             deleted = True
 
-        if deleted:
-            return True
-        return False
+        return deleted

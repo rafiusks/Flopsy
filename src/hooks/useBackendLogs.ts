@@ -43,7 +43,8 @@ export function useBackendLogs() {
 
       ws.onmessage = (event) => {
         if (!mountedRef.current) return;
-        const msg: LogEvent = JSON.parse(event.data);
+        let msg: LogEvent;
+        try { msg = JSON.parse(event.data); } catch { return; }
 
         if (msg.event === "backfill" && msg.lines) {
           setLogs(msg.lines.slice(-MAX_LINES));

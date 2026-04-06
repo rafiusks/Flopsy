@@ -7,11 +7,11 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { api, GalleryEntry } from "../lib/api";
+import { getErrorMessage } from "../lib/formatting";
 import MasonryGrid from "./MasonryGrid";
 import GalleryDetail from "./GalleryDetail";
 
 interface Props {
-  isOpen: boolean;
   refreshTrigger?: string | null;
   submitJob?: (
     type: "generate" | "upscale" | "face_restore" | "enhance",
@@ -21,7 +21,7 @@ interface Props {
   onRemix?: (entry: GalleryEntry) => void;
 }
 
-export default function Gallery({ isOpen, refreshTrigger, submitJob, onRemix }: Props) {
+export default function Gallery({ refreshTrigger, submitJob, onRemix }: Props) {
   const [entries, setEntries] = useState<GalleryEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -30,26 +30,30 @@ export default function Gallery({ isOpen, refreshTrigger, submitJob, onRemix }: 
   const scrollRef = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // --- Data loading ---
-
   const loadGallery = useCallback(() => {
     setLoading(true);
     setLoadError(null);
     api.getGallery()
       .then(setEntries)
-      .catch((err) => setLoadError(err instanceof Error ? err.message : "Failed to load gallery"))
+      .catch((err) => setLoadError(getErrorMessage(err, "Failed to load gallery")))
       .finally(() => setLoading(false));
   }, []);
 
+  // Load on mount
   useEffect(() => {
-    if (!isOpen) return;
     loadGallery();
-  }, [isOpen, loadGallery]);
+  }, [loadGallery]);
 
+  // Refresh when a new generation completes (skip initial mount)
+  const initialMount = useRef(true);
   useEffect(() => {
-    if (!isOpen || !refreshTrigger) return;
+    if (initialMount.current) {
+      initialMount.current = false;
+      return;
+    }
+    if (!refreshTrigger) return;
     api.getGallery().then(setEntries).catch(() => {});
-  }, [isOpen, refreshTrigger]);
+  }, [refreshTrigger]);
 
   // --- Selection handlers ---
 
@@ -108,10 +112,6 @@ export default function Gallery({ isOpen, refreshTrigger, submitJob, onRemix }: 
       console.error("Failed to delete:", err);
     }
   }, [selectedId]);
-
-  // --- Render ---
-
-  if (!isOpen) return null;
 
   if (loading) {
     return (

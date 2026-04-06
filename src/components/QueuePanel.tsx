@@ -7,6 +7,7 @@
 
 import { useEffect, useRef } from "react";
 import { QueueJob } from "@/hooks/useJobQueue";
+import { truncate } from "@/lib/formatting";
 
 interface Props {
   activeJobs: QueueJob[];
@@ -147,7 +148,7 @@ function formatJobType(job: QueueJob): string {
   switch (job.type) {
     case "generate": {
       const prompt = (job.params.prompt as string) ?? "";
-      return `Generate "${prompt.slice(0, 30)}${prompt.length > 30 ? "\u2026" : ""}"`;
+      return `Generate "${truncate(prompt, 30)}"`;
     }
     case "upscale":
       return `Upscale ${job.params.scale ?? 4}x`;

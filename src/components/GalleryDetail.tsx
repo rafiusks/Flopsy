@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { api, GalleryEntry } from "../lib/api";
-import { truncate, modelBaseName } from "../lib/formatting";
+import { truncate, modelBaseName, getErrorMessage } from "../lib/formatting";
 
 interface Props {
   entry: GalleryEntry;
@@ -41,8 +41,6 @@ export default function GalleryDetail({
   const currentIdx = entries.findIndex((e) => e.id === entry.id);
   const hasPrev = currentIdx > 0;
   const hasNext = currentIdx < entries.length - 1;
-  const isActionPending = !!pendingAction;
-
   // Focus container on mount for immediate keyboard nav
   useEffect(() => {
     containerRef.current?.focus();
@@ -73,46 +71,31 @@ export default function GalleryDetail({
     return () => window.removeEventListener("keydown", handler);
   }, [onBack, onNavigate, entries, currentIdx, hasPrev, hasNext]);
 
-  // --- Post-processing handlers ---
-
-  const handleUpscale = async (scale: number) => {
+  const submitAction = async (
+    actionName: string,
+    type: "upscale" | "face_restore" | "enhance",
+    params: Record<string, unknown>,
+  ) => {
     if (!submitJob || pendingAction) return;
     setSubmitError(null);
-    setPendingAction(`upscale-${scale}`);
+    setPendingAction(actionName);
     try {
-      await submitJob("upscale", { gallery_id: entry.id, scale, model: "realesrgan-x4plus" });
+      await submitJob(type, params);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Failed to queue upscale");
+      setSubmitError(getErrorMessage(err, `Failed to queue ${type}`));
     } finally {
       setPendingAction(null);
     }
   };
 
-  const handleFaceRestore = async () => {
-    if (!submitJob || pendingAction) return;
-    setSubmitError(null);
-    setPendingAction("face-restore");
-    try {
-      await submitJob("face_restore", { gallery_id: entry.id, model: "gfpgan-v1.4" });
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Failed to queue face restore");
-    } finally {
-      setPendingAction(null);
-    }
-  };
+  const handleUpscale = (scale: number) =>
+    submitAction(`upscale-${scale}`, "upscale", { gallery_id: entry.id, scale, model: "realesrgan-x4plus" });
 
-  const handleEnhance = async () => {
-    if (!submitJob || pendingAction) return;
-    setSubmitError(null);
-    setPendingAction("enhance");
-    try {
-      await submitJob("enhance", { gallery_id: entry.id, scale: 4 });
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Failed to queue enhance");
-    } finally {
-      setPendingAction(null);
-    }
-  };
+  const handleFaceRestore = () =>
+    submitAction("face-restore", "face_restore", { gallery_id: entry.id, model: "gfpgan-v1.4" });
+
+  const handleEnhance = () =>
+    submitAction("enhance", "enhance", { gallery_id: entry.id, scale: 4 });
 
   const handleDelete = () => {
     if (!confirmDelete) {
@@ -229,7 +212,7 @@ export default function GalleryDetail({
                   key={scale}
                   className={`gallery-detail__action-btn ${pendingAction === `upscale-${scale}` ? "gallery-detail__action-btn--pending" : ""}`}
                   onClick={() => handleUpscale(scale)}
-                  disabled={!submitJob || isActionPending}
+                  disabled={!submitJob || !!pendingAction}
                   title={`Upscale ${scale}x with Real-ESRGAN`}
                 >
                   {pendingAction === `upscale-${scale}` ? <><span className="gallery-detail__spinner" /> {scale}x</> : `${scale}x`}
@@ -238,7 +221,7 @@ export default function GalleryDetail({
               <button
                 className={`gallery-detail__action-btn ${pendingAction === "face-restore" ? "gallery-detail__action-btn--pending" : ""}`}
                 onClick={handleFaceRestore}
-                disabled={!submitJob || isActionPending}
+                disabled={!submitJob || !!pendingAction}
                 title="Restore faces using GFPGAN"
               >
                 {pendingAction === "face-restore" ? <><span className="gallery-detail__spinner" /> Fixing&hellip;</> : "Faces"}
@@ -247,7 +230,7 @@ export default function GalleryDetail({
             <button
               className={`gallery-detail__enhance-btn ${pendingAction === "enhance" ? "gallery-detail__action-btn--pending" : ""}`}
               onClick={handleEnhance}
-              disabled={!submitJob || isActionPending}
+              disabled={!submitJob || !!pendingAction}
               title="Fix faces + upscale 4x (optimal order)"
             >
               {pendingAction === "enhance" ? <><span className="gallery-detail__spinner" /> Enhancing&hellip;</> : "Enhance (Face + 4x)"}

@@ -23,18 +23,10 @@ import numpy as np
 from typing import Callable
 
 from PIL import Image
-from flopsy.utils import get_torch_device as _get_device, download_file as _download_file
+from flopsy.utils import get_torch_device as _get_device, download_file as _download_file, patch_torchvision_compat
 
-# Monkey-patch: basicsr/realesrgan import torchvision.transforms.functional_tensor
-# which was renamed to torchvision.transforms._functional_tensor in torchvision 0.18+.
-# Must be applied before any basicsr import (basicsr.__init__ triggers the import chain).
-import sys as _sys
-if "torchvision.transforms.functional_tensor" not in _sys.modules:
-    try:
-        import torchvision.transforms.functional_tensor  # noqa: F401
-    except ModuleNotFoundError:
-        import torchvision.transforms._functional_tensor as _ft
-        _sys.modules["torchvision.transforms.functional_tensor"] = _ft
+# Must run before any basicsr import (basicsr.__init__ triggers the import chain)
+patch_torchvision_compat()
 
 logger = logging.getLogger(__name__)
 

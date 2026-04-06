@@ -45,6 +45,7 @@ Three-process stack communicating over HTTP:
 
 Backend API base: `http://127.0.0.1:18423`
 WebSocket job queue: `ws://127.0.0.1:18423/ws/queue`
+WebSocket log stream: `ws://127.0.0.1:18423/ws/logs` (read-only, backfill on connect)
 Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internally)
 
 ## Key Files
@@ -71,7 +72,10 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `backend/flopsy/upscaler.py` — Real-ESRGAN + SwinIR super-resolution upscaling with tile mode
 - `backend/flopsy/face_restore.py` — GFPGAN face restoration with MPS fallback
 - `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file)
+- `backend/flopsy/log_stream.py` — WebSocket log stream: captures Python log records, ring buffer (200 lines), broadcasts to /ws/logs clients
 - `src/hooks/useJobQueue.ts` — Job queue WebSocket hook (submit, cancel, progress)
+- `src/hooks/useBackendLogs.ts` — Log stream WebSocket hook (backfill + live, 500 line cap)
+- `src/components/BackendConsole.tsx` — Console tab: real-time backend log viewer with module/level filter pills, auto-scroll
 - `src/components/QueuePanel.tsx` — Floating queue status panel with progress and cancel
 - `src/components/Icon.tsx` — Inline SVG icon component with path data lookup
 - `src/components/IconRail.tsx` — Expandable vertical nav sidebar (collapsed icons / expanded labels)

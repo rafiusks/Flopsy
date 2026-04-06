@@ -20,6 +20,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from flopsy.utils import safe_model_name
+
 logger = logging.getLogger(__name__)
 
 COREML_CACHE_DIR = Path.home() / ".flopsy" / "models" / "coreml"
@@ -44,8 +46,7 @@ def is_available() -> bool:
 
 def has_cached_model(model_id: str) -> bool:
     """Check if a Core ML conversion exists in cache."""
-    safe_name = model_id.replace("/", "--").replace(":", "--")
-    model_dir = COREML_CACHE_DIR / safe_name
+    model_dir = COREML_CACHE_DIR / safe_model_name(model_id)
     if not model_dir.exists():
         return False
     # Look for any directory containing .mlpackage files that include
@@ -70,8 +71,7 @@ def _find_mlpackage_dir(model_dir: Path) -> Path | None:
 
 def _resolve_mlpackage_dir(model_id: str) -> Path:
     """Find the directory containing .mlpackage files for a cached model."""
-    safe_name = model_id.replace("/", "--").replace(":", "--")
-    model_dir = COREML_CACHE_DIR / safe_name
+    model_dir = COREML_CACHE_DIR / safe_model_name(model_id)
     result = _find_mlpackage_dir(model_dir)
     if result is None:
         raise ValueError(f"No .mlpackage files found for {model_id}")
@@ -85,8 +85,7 @@ def download_preconverted(model_id: str) -> Path | None:
         return None
 
     from huggingface_hub import snapshot_download
-    safe_name = model_id.replace("/", "--").replace(":", "--")
-    output_dir = COREML_CACHE_DIR / safe_name
+    output_dir = COREML_CACHE_DIR / safe_model_name(model_id)
 
     logger.info(f"Downloading pre-converted Core ML model: {hub_id}")
     snapshot_download(
@@ -215,6 +214,7 @@ def generate(
 
     start = time.perf_counter()
 
+    import numpy as np
     result = state.pipeline(
         prompt=prompt,
         negative_prompt=negative_prompt if negative_prompt else None,
@@ -222,6 +222,7 @@ def generate(
         width=width,
         num_inference_steps=steps,
         guidance_scale=guidance_scale,
+        generator=np.random.RandomState(seed),
     )
 
     elapsed = time.perf_counter() - start

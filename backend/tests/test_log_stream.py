@@ -1,10 +1,6 @@
 """Tests for WebSocket log stream handler."""
 
-import asyncio
 import logging
-from unittest.mock import MagicMock
-
-import pytest
 
 from flopsy.log_stream import WebSocketLogHandler, format_module_name
 
