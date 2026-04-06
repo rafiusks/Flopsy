@@ -106,8 +106,12 @@ def install_log_handler(loop: asyncio.AbstractEventLoop) -> None:
     global _loop
     _loop = loop
 
+    flopsy_logger = logging.getLogger("flopsy")
+
+    # Guard against double-install (e.g., test reloads)
+    if any(isinstance(h, WebSocketLogHandler) for h in flopsy_logger.handlers):
+        return
+
     handler = WebSocketLogHandler()
     handler.setLevel(logging.INFO)
-
-    root_logger = logging.getLogger("flopsy")
-    root_logger.addHandler(handler)
+    flopsy_logger.addHandler(handler)
