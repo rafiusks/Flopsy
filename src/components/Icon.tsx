@@ -45,6 +45,10 @@ const ICONS: Record<string, PathDef[]> = {
     { d: "M3 3h18v18H3z" },
     { d: "M9 3v18" },
   ],
+  terminal: [
+    { d: "M4 17L10 11L4 5", fill: false },
+    { d: "M12 19H20", fill: false },
+  ],
 };
 
 interface IconProps {

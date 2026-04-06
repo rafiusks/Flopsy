@@ -26,6 +26,7 @@ import SettingsPanel, { GenerationSettings } from "./components/SettingsPanel";
 import GenerateView from "./components/GenerateView";
 import ModelBrowser from "./components/ModelBrowser";
 import Gallery from "./components/Gallery";
+import BackendConsole from "./components/BackendConsole";
 import ToastContainer, { ToastData } from "./components/Toast";
 import QueuePanel from "./components/QueuePanel";
 import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
@@ -149,6 +150,9 @@ export default function App() {
         } else if (e.key === "2") {
           e.preventDefault();
           setActiveSection("gallery");
+        } else if (e.key === "3") {
+          e.preventDefault();
+          setActiveSection("console");
         }
       }
     };
@@ -327,6 +331,12 @@ export default function App() {
           {activeSection === "gallery" && (
             <div className="app__section">
               <Gallery isOpen={true} refreshTrigger={lastCompleted?.id ?? null} submitJob={submitJob} onRemix={handleRemix} />
+            </div>
+          )}
+
+          {activeSection === "console" && (
+            <div className="app__section">
+              <BackendConsole />
             </div>
           )}
 
