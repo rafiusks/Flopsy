@@ -371,6 +371,10 @@ FEATURED_MODELS: list[RemoteModel] = [
         arch="flux",
     ),
     # --- Z Image Turbo (DiT, distilled) ---
+    # NOTE: On Apple Silicon, mflux handles its own download from HF Hub cache.
+    # The precomputed_variants below are for the Diffusers download path (CUDA).
+    # The repo has bf16 weights but without .fp16. filename suffix, so the
+    # variant scanner misidentifies them as fp32. We bypass with precomputed.
     RemoteModel(
         id="Tongyi-MAI/Z-Image-Turbo",
         name="Z Image Turbo",
@@ -382,26 +386,36 @@ FEATURED_MODELS: list[RemoteModel] = [
         min_vram_mb=6000,
         recommended_vram_mb=16000,
         default_width=1024, default_height=1024, default_steps=9,
-        size_mb=12000,
+        size_mb=31327,
         is_featured=True, featured_badge="New",
         arch="zimage",
         fast_gen=True,
         default_guidance_scale=0.0,
         min_steps=4, max_steps=12,
+        precomputed_variants=[
+            {
+                "key": "bf16_safetensors",
+                "precision": "bf16",
+                "format": "safetensors",
+                "total_size_mb": 31327,
+                "file_count": 19,
+                "label": "BFloat16 — native precision, recommended",
+            },
+        ],
     ),
     RemoteModel(
-        id="drbaph/Z-Image-Turbo-FP8",
-        name="Z Image Turbo (FP8)",
-        description="FP8 quantized Z Image Turbo. Half the VRAM, 30% faster than bf16. Recommended for 12 GB GPUs.",
+        id="filipstrand/Z-Image-Turbo-mflux-4bit",
+        name="Z Image Turbo (MLX 4-bit)",
+        description="Pre-quantized 4-bit Z Image Turbo for mflux. Fastest option for 8-16 GB Macs — skips quantization at load time.",
         source=ModelSource.FEATURED,
-        author="drbaph",
+        author="filipstrand",
         likes=0, downloads=0,
-        tags=["zimage", "fast", "quantized", "distilled"],
-        min_vram_mb=6000,
+        tags=["zimage", "fast", "quantized", "mlx", "apple-silicon"],
+        min_vram_mb=4000,
         recommended_vram_mb=8000,
         default_width=1024, default_height=1024, default_steps=9,
-        size_mb=6500,
-        is_featured=True, featured_badge="12 GB Ready",
+        size_mb=3500,
+        is_featured=True, featured_badge="8 GB Mac",
         arch="zimage",
         fast_gen=True,
         default_guidance_scale=0.0,

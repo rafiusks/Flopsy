@@ -31,6 +31,13 @@ MFLUX_MODEL_MAP = {
     "black-forest-labs/FLUX.2-klein-4B": "flux2_klein_4b",
     "black-forest-labs/FLUX.2-klein-9B": "flux2_klein_9b",
     "Tongyi-MAI/Z-Image-Turbo": "z_image_turbo",
+    "filipstrand/Z-Image-Turbo-mflux-4bit": "z_image_turbo",
+}
+
+# Pre-quantized model paths — load with quantize=None, weights already quantized.
+# Maps model_id → (mflux HF repo path, effective quantize level for display).
+PREQUANTIZED_MODELS = {
+    "filipstrand/Z-Image-Turbo-mflux-4bit": ("filipstrand/Z-Image-Turbo-mflux-4bit", 4),
 }
 
 # Models where guidance should be 0 or omitted (distilled, no CFG)
@@ -98,8 +105,17 @@ def load_model(model_id: str, quantize: int | None = None) -> MLXState:
         raise ValueError(f"Model {model_id} not supported by MLX backend. "
                          f"Supported: {list(MFLUX_MODEL_MAP.keys())}")
 
-    q_label = f" (q{quantize})" if quantize else ""
-    logger.info(f"Loading {model_id} via mflux as '{mflux_name}'{q_label}")
+    # Pre-quantized models: skip quantization, pass model_path instead
+    prequant = PREQUANTIZED_MODELS.get(model_id)
+    if prequant:
+        model_path, display_quant = prequant
+        quantize = None  # Weights already quantized
+        logger.info(f"Loading {model_id} via mflux as '{mflux_name}' (pre-quantized q{display_quant})")
+    else:
+        model_path = None
+        display_quant = quantize
+        q_label = f" (q{quantize})" if quantize else ""
+        logger.info(f"Loading {model_id} via mflux as '{mflux_name}'{q_label}")
 
     import importlib
     from mflux.models.flux.variants.txt2img.flux import ModelConfig
@@ -116,13 +132,17 @@ def load_model(model_id: str, quantize: int | None = None) -> MLXState:
     if config_fn is None:
         raise ValueError(f"ModelConfig has no config for '{mflux_name}'")
 
-    model = model_cls(
-        model_config=config_fn(),
-        quantize=quantize,
-    )
+    load_kwargs = {
+        "model_config": config_fn(),
+        "quantize": quantize,
+    }
+    if model_path:
+        load_kwargs["model_path"] = model_path
+
+    model = model_cls(**load_kwargs)
 
     return MLXState(model=model, model_id=model_id,
-                    mflux_name=mflux_name, quantize=quantize)
+                    mflux_name=mflux_name, quantize=display_quant)
 
 
 def generate(
