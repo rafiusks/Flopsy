@@ -7,15 +7,12 @@
 
 import { memo } from "react";
 import { api, GalleryEntry } from "../lib/api";
+import { truncate, modelBaseName } from "../lib/formatting";
 
 interface Props {
   entry: GalleryEntry;
-  style: React.CSSProperties; // absolute position from masonry layout
+  style: React.CSSProperties;
   onSelect: (entry: GalleryEntry) => void;
-}
-
-function truncatePrompt(text: string, max = 80): string {
-  return text.length > max ? text.slice(0, max - 3) + "\u2026" : text;
 }
 
 export default memo(function GalleryCard({ entry, style, onSelect }: Props) {
@@ -28,14 +25,14 @@ export default memo(function GalleryCard({ entry, style, onSelect }: Props) {
       <button
         className="masonry__card"
         onClick={() => onSelect(entry)}
-        aria-label={truncatePrompt(entry.prompt, 60)}
+        aria-label={truncate(entry.prompt, 60)}
         data-entry-id={entry.id}
       >
         <div className="masonry__card-sizer" style={{ paddingBottom: aspectHeight }}>
           {entry.has_image ? (
             <img
               src={api.getGalleryImageUrl(entry.id)}
-              alt={truncatePrompt(entry.prompt)}
+              alt={truncate(entry.prompt)}
               className="masonry__card-img"
               loading="lazy"
             />
@@ -45,10 +42,10 @@ export default memo(function GalleryCard({ entry, style, onSelect }: Props) {
         </div>
         <div className="masonry__overlay">
           <span className="masonry__overlay-prompt">
-            {truncatePrompt(entry.prompt, 100)}
+            {truncate(entry.prompt, 100)}
           </span>
           <span className="masonry__overlay-meta">
-            {entry.model_id.split("/").pop()} &middot; {entry.width}&times;{entry.height} &middot; {entry.steps} steps
+            {modelBaseName(entry.model_id)} &middot; {entry.width}&times;{entry.height} &middot; {entry.steps} steps
           </span>
         </div>
       </button>

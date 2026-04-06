@@ -78,7 +78,6 @@ export default function MasonryGrid({ entries, onSelect }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
 
-  // Measure container width via ResizeObserver
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -93,7 +92,6 @@ export default function MasonryGrid({ entries, onSelect }: Props) {
     });
     observer.observe(el);
 
-    // Initial measurement
     setContainerWidth(el.clientWidth);
 
     return () => {
@@ -102,14 +100,12 @@ export default function MasonryGrid({ entries, onSelect }: Props) {
     };
   }, []);
 
-  // Compute layout positions (memoized on entries + width)
-  const entryIds = useMemo(() => entries.map((e) => e.id).join(","), [entries]);
   const { positions, totalHeight } = useMemo(
     () =>
       containerWidth > 0
         ? computeLayout(entries, containerWidth, GAP)
         : { positions: [], totalHeight: 0 },
-    [entryIds, containerWidth],
+    [entries, containerWidth],
   );
 
   return (

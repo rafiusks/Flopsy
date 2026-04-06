@@ -1,4 +1,12 @@
-/** Shared formatting utilities for hardware and model display. */
+/** Shared formatting utilities. */
+
+export function truncate(text: string, max = 80): string {
+  return text.length > max ? text.slice(0, max - 3) + "\u2026" : text;
+}
+
+export function modelBaseName(modelId: string): string {
+  return modelId.split("/").pop() ?? modelId;
+}
 
 export function formatMB(mb: number): string {
   if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;

@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { api, GalleryEntry } from "../lib/api";
+import { truncate, modelBaseName } from "../lib/formatting";
 
 interface Props {
   entry: GalleryEntry;
@@ -21,10 +22,6 @@ interface Props {
     params: Record<string, unknown>,
     priority?: number,
   ) => Promise<{ job_id: string; position: number }>;
-}
-
-function truncateAlt(text: string, max = 80): string {
-  return text.length > max ? text.slice(0, max - 3) + "\u2026" : text;
 }
 
 export default function GalleryDetail({
@@ -129,7 +126,7 @@ export default function GalleryDetail({
       className="gallery-detail"
       ref={containerRef}
       tabIndex={-1}
-      aria-label={`Image detail: ${truncateAlt(entry.prompt, 60)}`}
+      aria-label={`Image detail: ${truncate(entry.prompt, 60)}`}
     >
       {/* Top nav bar */}
       <nav className="gallery-detail__nav">
@@ -169,7 +166,7 @@ export default function GalleryDetail({
         <div className="gallery-detail__image-area">
           <img
             src={api.getGalleryImageUrl(entry.id)}
-            alt={truncateAlt(entry.prompt)}
+            alt={truncate(entry.prompt)}
             className="gallery-detail__img"
           />
         </div>
@@ -192,7 +189,7 @@ export default function GalleryDetail({
           <div className="gallery-detail__params">
             <div>
               <span className="gallery-detail__label">Model</span>
-              <span className="gallery-detail__value">{entry.model_id.split("/").pop()}</span>
+              <span className="gallery-detail__value">{modelBaseName(entry.model_id)}</span>
             </div>
             <div>
               <span className="gallery-detail__label">Size</span>

@@ -51,9 +51,12 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 
 - `src/lib/api.ts` — Frontend API client (all backend communication)
 - `src/hooks/useBackend.ts` — React hooks: useBackendStatus, useHardware, useModels
-- `src/lib/formatting.ts` — Shared formatting utilities (formatMB, acceleratorLabel, acceleratorColor, acceleratorEmoji, compatibilityColor)
+- `src/lib/formatting.ts` — Shared formatting utilities (truncate, modelBaseName, formatMB, acceleratorLabel, acceleratorColor, acceleratorEmoji, compatibilityColor)
 - `src/components/ModelBrowser.tsx` — Model discovery, download variants, progress tracking
-- `src/components/Gallery.tsx` — Past generations grid, lightbox with keyboard nav/focus trap/ARIA, post-processing toolbar
+- `src/components/Gallery.tsx` — Gallery container: selectedId state swap between MasonryGrid and GalleryDetail, scroll position preservation
+- `src/components/MasonryGrid.tsx` — JS-computed masonry layout (shortest-column placement, ResizeObserver, responsive 2/3/4 columns)
+- `src/components/GalleryCard.tsx` — Single masonry card with hover overlay (prompt + params)
+- `src/components/GalleryDetail.tsx` — Page takeover detail view: full-size image, metadata panel, post-processing (upscale/faces/enhance), keyboard nav
 - `backend/flopsy/hardware.py` — GPU/VRAM detection logic
 - `backend/flopsy/engine.py` — Dispatch orchestrator: picks backend, resolution clamping, gallery saving
 - `backend/flopsy/backend_mlx.py` — MLX/mflux backend for FLUX and Z-Image models on Apple Silicon
