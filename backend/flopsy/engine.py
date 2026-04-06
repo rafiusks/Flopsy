@@ -328,6 +328,17 @@ class InferenceEngine:
             from flopsy import backend_diffusers
 
             pipeline_type = self._detect_pipeline_type(model_id)
+
+            # Verify diffusers supports ZImagePipeline before attempting load
+            if pipeline_type == "zimage":
+                try:
+                    from diffusers import ZImagePipeline  # noqa: F401
+                except ImportError:
+                    raise ValueError(
+                        "Z Image Turbo requires a recent diffusers version with ZImagePipeline support. "
+                        "Run: pip install --upgrade diffusers"
+                    )
+
             is_single = backend_diffusers._is_single_file_checkpoint(model_path)
 
             if on_progress:
