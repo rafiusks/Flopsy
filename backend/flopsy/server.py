@@ -29,6 +29,7 @@ from flopsy.sources import (
 )
 from flopsy.job_queue import QueueManager, JobType, JobStatus
 from flopsy.job_store import JobStore
+from flopsy.log_stream import install_log_handler, register_client, unregister_client, get_backfill
 
 logger = logging.getLogger("flopsy")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
@@ -51,6 +52,7 @@ async def lifespan(app: FastAPI):
     global engine, hw_profile, available_backends, download_mgr, hf_source, civitai_source
     global queue_mgr, job_store
     logger.info("Flopsy backend starting up...")
+    install_log_handler(asyncio.get_running_loop())
     hw_profile = detect_hardware()
     available_backends = detect_available_backends()
     engine = InferenceEngine(profile=hw_profile)
@@ -360,6 +362,31 @@ async def queue_ws(websocket: WebSocket):
             client_queue.put_nowait(None)
         except asyncio.QueueFull:
             pass
+
+
+# ── Log Stream WebSocket ─────────────────────────────────────────
+
+@app.websocket("/ws/logs")
+async def logs_ws(websocket: WebSocket):
+    """Read-only WebSocket streaming backend log messages."""
+    await websocket.accept()
+
+    client_queue = register_client()
+
+    try:
+        # Send backfill of recent log history
+        await websocket.send_json({"event": "backfill", "lines": get_backfill()})
+
+        # Stream new log lines
+        while True:
+            line = await client_queue.get()
+            if line is None:
+                break
+            await websocket.send_json({"event": "log", "line": line})
+    except Exception:
+        pass
+    finally:
+        unregister_client(client_queue)
 
 
 # ── Queue REST endpoints ──────────────────────────────────────────
