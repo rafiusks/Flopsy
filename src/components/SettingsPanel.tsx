@@ -57,6 +57,7 @@ const ARCH_BASE: Record<string, number> = {
   sdxl: 1024,
   sd3: 1024,
   flux: 1024,
+  zimage: 1024,
 };
 
 /** Max dimension per side (matches RESOLUTION_LIMITS in engine.py). */
@@ -65,6 +66,7 @@ const ARCH_MAX: Record<string, number> = {
   sdxl: 1536,
   sd3: 1536,
   flux: 1536,
+  zimage: 1536,
 };
 
 const SIZE_MULTIPLIERS = [0.75, 1, 1.25, 1.5, 2];
