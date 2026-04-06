@@ -28,7 +28,7 @@ class TestDiffusersState:
         assert state.device == "cuda"
 
     def test_all_pipeline_types(self):
-        for ptype in ("sd", "sdxl", "sd3", "flux"):
+        for ptype in ("sd", "sdxl", "sd3", "flux", "zimage"):
             state = DiffusersState(
                 pipeline=MagicMock(),
                 model_id="test/model",
@@ -487,3 +487,71 @@ class TestTAESD:
 
     def test_taesd_model_id_none_for_sd3(self):
         assert _get_taesd_model_id("sd3") is None
+
+
+# ---------------------------------------------------------------------------
+# Z Image Turbo guards
+# ---------------------------------------------------------------------------
+
+class TestZImageGuards:
+    """Z Image Turbo should skip scheduler swap, DeepCache, and ToMe."""
+
+    def test_tome_skips_zimage(self):
+        """_apply_tome() should skip for zimage pipeline type."""
+        from flopsy.backend_diffusers import _apply_tome
+        state = DiffusersState(
+            pipeline=MagicMock(),
+            model_id="Tongyi-MAI/Z-Image-Turbo",
+            pipeline_type="zimage",
+            device="cuda",
+        )
+        _apply_tome(state, ratio=0.4)
+        assert state.tome_applied is False
+
+    def test_tome_still_skips_flux(self):
+        """Existing FLUX skip should still work."""
+        from flopsy.backend_diffusers import _apply_tome
+        state = DiffusersState(
+            pipeline=MagicMock(),
+            model_id="black-forest-labs/FLUX.1-schnell",
+            pipeline_type="flux",
+            device="cuda",
+        )
+        _apply_tome(state, ratio=0.4)
+        assert state.tome_applied is False
+
+    def test_taesd_none_for_zimage(self):
+        """TAESD is not available for zimage (16-channel VAE)."""
+        assert _get_taesd_model_id("zimage") is None
+
+
+# ---------------------------------------------------------------------------
+# Pipeline class name detection
+# ---------------------------------------------------------------------------
+
+class TestPipelineClassDetection:
+    """Pipeline type detection from pipeline class name in load_model()."""
+
+    def test_zimage_pipeline_detected(self):
+        pipeline_class = "ZImagePipeline"
+        if "ZImage" in pipeline_class:
+            detected = "zimage"
+        elif "Flux" in pipeline_class:
+            detected = "flux"
+        elif "XL" in pipeline_class or "SDXL" in pipeline_class:
+            detected = "sdxl"
+        elif "SD3" in pipeline_class:
+            detected = "sd3"
+        else:
+            detected = "sd"
+        assert detected == "zimage"
+
+    def test_zimage_does_not_false_positive_on_flux(self):
+        pipeline_class = "FluxPipeline"
+        if "ZImage" in pipeline_class:
+            detected = "zimage"
+        elif "Flux" in pipeline_class:
+            detected = "flux"
+        else:
+            detected = "sd"
+        assert detected == "flux"

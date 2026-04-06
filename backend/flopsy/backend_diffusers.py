@@ -35,7 +35,7 @@ class DiffusersState:
     """Mutable state for a loaded Diffusers pipeline."""
     pipeline: object  # StableDiffusionPipeline | FluxPipeline | etc.
     model_id: str
-    pipeline_type: str  # "sd" | "sdxl" | "sd3" | "flux"
+    pipeline_type: str  # "sd" | "sdxl" | "sd3" | "flux" | "zimage"
     device: str         # "cuda" | "mps" | "cpu"
     deepcache_helper: object | None = None  # DeepCacheSDHelper instance
     tome_applied: bool = False               # Whether ToMe patch is active
@@ -372,8 +372,8 @@ def _apply_tome(state: DiffusersState, ratio: float = 0.4) -> None:
     ratio=0.4 means 40% of tokens are merged. Conservative default.
     Works on SD 1.5 and SDXL. Does NOT work on FLUX (different attention arch).
     """
-    if state.pipeline_type == "flux":
-        logger.info("Token merging skipped (not compatible with FLUX)")
+    if state.pipeline_type in ("flux", "zimage"):
+        logger.info("Token merging skipped (not compatible with DiT architectures)")
         return
     try:
         import tomesd
@@ -490,7 +490,9 @@ def load_model(
     detected_type = pipeline_type
     if detected_type is None:
         pipeline_class = type(pipeline).__name__
-        if "Flux" in pipeline_class:
+        if "ZImage" in pipeline_class:
+            detected_type = "zimage"
+        elif "Flux" in pipeline_class:
             detected_type = "flux"
         elif "XL" in pipeline_class or "SDXL" in pipeline_class:
             detected_type = "sdxl"
@@ -512,7 +514,7 @@ def load_model(
     elif device == "mps":
         _apply_mps_optimizations(pipeline)
 
-    if detected_type != "flux":
+    if detected_type not in ("flux", "zimage"):
         _apply_optimal_scheduler(pipeline)
 
     if device == "cuda":
@@ -534,10 +536,11 @@ def load_model(
         device=device,
     )
 
-    # DeepCache + ToMe — after all pipeline modifications, works on any device.
-    # Both are optional (graceful ImportError fallback).
-    _apply_deepcache(state, cache_interval=3)
-    _apply_tome(state, ratio=0.4)
+    # DeepCache + ToMe — skip for DiT architectures (no UNet).
+    # DeepCacheSDHelper crashes (not just skips) when pipeline has no 'unet' attribute.
+    if detected_type not in ("flux", "zimage"):
+        _apply_deepcache(state, cache_interval=3)
+        _apply_tome(state, ratio=0.4)
 
     return state
 
@@ -596,6 +599,9 @@ def generate(
         pipe_kwargs["guidance_scale"] = (
             0.0 if "schnell" in (state.model_id or "").lower() else 3.5
         )
+    elif state.pipeline_type == "zimage":
+        # Z Image Turbo: distilled model, no CFG, no negative prompt
+        pipe_kwargs["guidance_scale"] = 0.0
     else:
         # Standard SD / SDXL / SD3
         pipe_kwargs["negative_prompt"] = negative_prompt or None
