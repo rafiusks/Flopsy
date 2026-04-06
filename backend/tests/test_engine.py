@@ -172,6 +172,19 @@ class TestDetectPipelineType:
         }))
         assert engine._detect_pipeline_type("test/flux-fake") == "sd"
 
+    def test_detects_zimage_from_model_index_json(self, mps_profile, tmp_path):
+        engine = InferenceEngine(profile=mps_profile, models_dir=str(tmp_path))
+        model_dir = tmp_path / "test--zimage-model"
+        model_dir.mkdir()
+        (model_dir / "model_index.json").write_text(json.dumps({
+            "_class_name": "ZImagePipeline",
+        }))
+        assert engine._detect_pipeline_type("test/zimage-model") == "zimage"
+
+    def test_detects_zimage_from_heuristic(self, mps_profile):
+        engine = InferenceEngine(profile=mps_profile)
+        assert engine._detect_pipeline_type("someone/z-image-turbo-custom") == "zimage"
+
 
 # ---------------------------------------------------------------------------
 # load_model / unload
@@ -300,3 +313,15 @@ class TestEngineInit:
         gallery_dir = tmp_path / "gallery"
         _engine = InferenceEngine(profile=mps_profile, gallery_dir=str(gallery_dir))
         assert gallery_dir.exists()
+
+
+# ---------------------------------------------------------------------------
+# RESOLUTION_LIMITS — zimage entry
+# ---------------------------------------------------------------------------
+
+class TestResolutionLimitsZImage:
+    def test_zimage_resolution_limits_exist(self):
+        from flopsy.engine import RESOLUTION_LIMITS
+        assert "zimage" in RESOLUTION_LIMITS
+        assert RESOLUTION_LIMITS["zimage"]["native"] == 1024
+        assert RESOLUTION_LIMITS["zimage"]["max"] == 1536

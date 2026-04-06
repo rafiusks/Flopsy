@@ -25,10 +25,11 @@ logger = logging.getLogger(__name__)
 # native = what the model was trained on (best quality).
 # max    = hard ceiling — requesting above this is clamped to prevent OOM.
 RESOLUTION_LIMITS = {
-    "sd":   {"native": 512,  "max": 768},
-    "sdxl": {"native": 1024, "max": 1536},
-    "sd3":  {"native": 1024, "max": 1536},
-    "flux": {"native": 1024, "max": 1536},
+    "sd":     {"native": 512,  "max": 768},
+    "sdxl":   {"native": 1024, "max": 1536},
+    "sd3":    {"native": 1024, "max": 1536},
+    "flux":   {"native": 1024, "max": 1536},
+    "zimage": {"native": 1024, "max": 1536},
 }
 
 # MLX backend availability (only on Apple Silicon with mflux installed)
@@ -198,7 +199,7 @@ class InferenceEngine:
             return False
 
     def _detect_pipeline_type(self, model_id: str) -> str:
-        """Detect model architecture: "sd", "sdxl", "sd3", "flux"."""
+        """Detect model architecture: "sd", "sdxl", "sd3", "flux", "zimage"."""
         # 1. Check local model_index.json first (most reliable)
         local_path = self._resolve_model_path(model_id)
         index_path = Path(local_path) / "model_index.json"
@@ -206,6 +207,8 @@ class InferenceEngine:
             try:
                 config = json.loads(index_path.read_text())
                 cls = config.get("_class_name", "")
+                if "ZImage" in cls:
+                    return "zimage"
                 if "Flux" in cls:
                     return "flux"
                 if "XL" in cls or "SDXL" in cls:
@@ -227,6 +230,8 @@ class InferenceEngine:
 
         # 3. Heuristic from model ID (careful with false positives)
         mid = model_id.lower()
+        if "zimage" in mid or "z-image" in mid:
+            return "zimage"
         if "flux" in mid:
             return "flux"
         if "sdxl" in mid or mid.endswith("-xl") or "/xl-" in mid or "-xl-" in mid:
