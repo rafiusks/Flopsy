@@ -35,6 +35,7 @@ export default function GalleryDetail({
 }: Props) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const currentIdx = entries.findIndex((e) => e.id === entry.id);
@@ -51,6 +52,7 @@ export default function GalleryDetail({
   useEffect(() => {
     setSubmitError(null);
     setPendingAction(null);
+    setConfirmDelete(false);
   }, [entry.id]);
 
   // Keyboard navigation
@@ -113,7 +115,10 @@ export default function GalleryDetail({
   };
 
   const handleDelete = () => {
-    if (!window.confirm("Delete this image? This cannot be undone.")) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
     onDelete(entry.id);
   };
 
@@ -261,8 +266,12 @@ export default function GalleryDetail({
                 Remix
               </button>
             )}
-            <button className="gallery-detail__delete-btn" onClick={handleDelete}>
-              Delete
+            <button
+              className={`gallery-detail__delete-btn ${confirmDelete ? "gallery-detail__delete-btn--confirm" : ""}`}
+              onClick={handleDelete}
+              onBlur={() => setConfirmDelete(false)}
+            >
+              {confirmDelete ? "Confirm?" : "Delete"}
             </button>
           </div>
         </div>
