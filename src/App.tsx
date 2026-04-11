@@ -22,7 +22,7 @@ import Onboarding from "./components/Onboarding";
 import IconRail, { AppSection } from "./components/IconRail";
 import TopBar from "./components/TopBar";
 import HardwareFooter from "./components/HardwareFooter";
-import SettingsPanel, { GenerationSettings } from "./components/SettingsPanel";
+import SettingsPanel, { GenerationSettings, orientationFromDims } from "./components/SettingsPanel";
 import GenerateView from "./components/GenerateView";
 import ModelBrowser from "./components/ModelBrowser";
 import Gallery from "./components/Gallery";
@@ -33,6 +33,26 @@ import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
 import { useJobQueue } from "./hooks/useJobQueue";
 import { ModelInfo, GalleryEntry, api } from "./lib/api";
 import { truncate, getErrorMessage } from "./lib/formatting";
+import { loadJSON, saveJSON } from "./lib/storage";
+
+function settingsKey(modelId: string): string {
+  return `flopsy:settings:${modelId}`;
+}
+
+function buildRecommendedSettings(model: ModelInfo): GenerationSettings {
+  const orientation = orientationFromDims(model.default_width, model.default_height);
+  return {
+    width: model.default_width,
+    height: model.default_height,
+    steps: model.default_steps,
+    guidanceScale: model.default_guidance_scale,
+    seed: null,
+    iterations: 1,
+    selectedRatio: orientation === "square" ? "1:1" : null,
+    orientation,
+    sizeMultiplier: 1,
+  };
+}
 
 export default function App() {
   const { connected, checking } = useBackendStatus();
@@ -58,6 +78,7 @@ export default function App() {
     steps: 25,
     guidanceScale: 7.5,
     seed: null,
+    iterations: 1,
     selectedRatio: "1:1",
     orientation: "square",
     sizeMultiplier: 1,
@@ -110,23 +131,23 @@ export default function App() {
     }
   }, [activeSection]);
 
-  // Sync defaults when model changes
   useEffect(() => {
-    if (selectedModel) {
-      const isSquare = selectedModel.default_width === selectedModel.default_height;
-      const isLandscape = selectedModel.default_width > selectedModel.default_height;
-      setSettings((prev) => ({
-        ...prev,
-        width: selectedModel.default_width,
-        height: selectedModel.default_height,
-        steps: selectedModel.default_steps,
-        selectedRatio: isSquare ? "1:1" : null,
-        orientation: isSquare ? "square" : isLandscape ? "landscape" : "portrait",
-        sizeMultiplier: 1,
-      }));
-      setModelLoaded(false);
-    }
+    if (!selectedModel) return;
+    const persisted = loadJSON<GenerationSettings>(settingsKey(selectedModel.id));
+    setSettings(persisted ?? buildRecommendedSettings(selectedModel));
+    setModelLoaded(false);
   }, [selectedModel?.id]);
+
+  const selectedModelId = selectedModel?.id;
+  const updateSettings = useCallback((next: GenerationSettings) => {
+    setSettings(next);
+    if (selectedModelId) saveJSON(settingsKey(selectedModelId), next);
+  }, [selectedModelId]);
+
+  const handleResetSettings = useCallback(() => {
+    if (!selectedModel) return;
+    updateSettings(buildRecommendedSettings(selectedModel));
+  }, [selectedModel, updateSettings]);
 
   // Auto-select first compatible model (after onboarding)
   useEffect(() => {
@@ -164,20 +185,27 @@ export default function App() {
   const handleGenerate = async (prompt: string, negativePrompt: string) => {
     if (!selectedModel) return;
     setModelLoaded(true);
+    const count = Math.max(1, settings.iterations);
     try {
-      await submitJob("generate", {
-        model_id: selectedModel.id,
-        prompt,
-        negative_prompt: negativePrompt,
-        width: settings.width,
-        height: settings.height,
-        steps: settings.steps,
-        guidance_scale: settings.guidanceScale,
-        seed: settings.seed,
-      });
+      // Submit in parallel — the backend worker is single-threaded so ordering
+      // comes from the queue, not the order of these fire-and-forget posts.
+      await Promise.all(
+        Array.from({ length: count }, (_, i) =>
+          submitJob("generate", {
+            model_id: selectedModel.id,
+            prompt,
+            negative_prompt: negativePrompt,
+            width: settings.width,
+            height: settings.height,
+            steps: settings.steps,
+            guidance_scale: settings.guidanceScale,
+            seed: settings.seed === null ? null : settings.seed + i,
+          }),
+        ),
+      );
       addToast({
         type: "info",
-        title: "Added to queue",
+        title: count > 1 ? `Queued ${count} jobs` : "Added to queue",
         message: `Generating "${truncate(prompt, 40)}"`,
         autoDismiss: 3000,
       });
@@ -222,25 +250,34 @@ export default function App() {
   };
 
   const handleRemix = useCallback((entry: GalleryEntry) => {
-    // Find matching model
-    const model = models.find((m) => m.id === entry.model_id);
-    if (model) setSelectedModel(model);
+    const model = models.find((m) => m.id === entry.model_id) ?? selectedModel;
+    if (!model) return;
 
-    // Apply settings from the gallery entry
-    setSettings((prev) => ({
-      ...prev,
+    const orientation = orientationFromDims(entry.width, entry.height);
+    const remixSettings: GenerationSettings = {
       width: entry.width,
       height: entry.height,
       steps: entry.steps,
       guidanceScale: entry.guidance_scale,
       seed: entry.seed,
-      selectedRatio: null, // Manual dimensions from the original generation
+      iterations: 1,
+      selectedRatio: orientation === "square" ? "1:1" : null,
+      orientation,
       sizeMultiplier: 1,
-    }));
+    };
 
+    // Seed localStorage so the model-change sync effect picks these up
+    // instead of reloading the previously-saved settings for this model.
+    saveJSON(settingsKey(model.id), remixSettings);
+
+    if (model.id !== selectedModel?.id) {
+      setSelectedModel(model);
+    } else {
+      setSettings(remixSettings);
+    }
     setRemixEntry(entry);
     setActiveSection("generate");
-  }, [models]);
+  }, [models, selectedModel]);
 
   const handleModelSelectFromBrowser = (model: ModelInfo) => {
     setSelectedModel(model);
@@ -303,7 +340,8 @@ export default function App() {
                 modelLoaded={modelLoaded}
                 onEject={handleEject}
                 settings={settings}
-                onSettingsChange={setSettings}
+                onSettingsChange={updateSettings}
+                onReset={handleResetSettings}
               />
               <GenerateView
                 selectedModel={selectedModel}

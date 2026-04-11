@@ -14,12 +14,18 @@ import ModelDropdown from "./ModelDropdown";
 
 export type Orientation = "landscape" | "portrait" | "square";
 
+export function orientationFromDims(w: number, h: number): Orientation {
+  if (w === h) return "square";
+  return w > h ? "landscape" : "portrait";
+}
+
 export interface GenerationSettings {
   width: number;
   height: number;
   steps: number;
   guidanceScale: number;
   seed: number | null;
+  iterations: number;
   selectedRatio: string | null;
   orientation: Orientation;
   sizeMultiplier: number;
@@ -40,6 +46,7 @@ interface Props {
   onEject: () => void;
   settings: GenerationSettings;
   onSettingsChange: (settings: GenerationSettings) => void;
+  onReset: () => void;
 }
 
 /* ─── Constants ─── */
@@ -164,7 +171,7 @@ function RatioIcon({ w, h }: { w: number; h: number }) {
 
 /* ─── Main component ─── */
 
-export default function SettingsPanel({ models, selectedModel, onSelectModel, onBrowseModels, modelLoaded, onEject, settings, onSettingsChange }: Props) {
+export default function SettingsPanel({ models, selectedModel, onSelectModel, onBrowseModels, modelLoaded, onEject, settings, onSettingsChange, onReset }: Props) {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   if (!selectedModel) {
@@ -337,6 +344,25 @@ export default function SettingsPanel({ models, selectedModel, onSelectModel, on
         </div>
       </SettingsSection>
 
+      {/* Iterations (always visible) */}
+      <SettingsSection
+        title="Iterations"
+        description="Queue this many jobs with the current settings. Each iteration uses a fresh seed (or seed+i if a seed is set)."
+      >
+        <input
+          type="number"
+          min={1}
+          max={100}
+          value={settings.iterations}
+          onChange={(e) => {
+            const n = Math.max(1, Math.min(100, Math.floor(+e.target.value) || 1));
+            onSettingsChange({ ...settings, iterations: n });
+          }}
+          className="settings-panel__input"
+          aria-label="Number of iterations"
+        />
+      </SettingsSection>
+
       {/* Advanced toggle */}
       <button
         className={`settings-panel__advanced-toggle ${showAdvanced ? "settings-panel__advanced-toggle--open" : ""}`}
@@ -463,8 +489,18 @@ export default function SettingsPanel({ models, selectedModel, onSelectModel, on
               </button>
             </div>
           </SettingsSection>
+
         </>
       )}
+
+      <button
+        type="button"
+        className="settings-panel__reset"
+        onClick={onReset}
+        title="Restore this model's recommended generation settings"
+      >
+        Reset to recommended
+      </button>
     </aside>
   );
 }

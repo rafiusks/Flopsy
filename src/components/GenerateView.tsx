@@ -35,9 +35,25 @@ export default function GenerateView({
   remixEntry,
   onRemixConsumed,
 }: Props) {
-  const [prompt, setPrompt] = useState("");
-  const [negativePrompt, setNegativePrompt] = useState("ugly, deformed, noisy, blurry, low contrast");
-  const [showNegative, setShowNegative] = useState(false);
+  const [prompt, setPrompt] = useState(
+    () => localStorage.getItem("flopsy:prompt") ?? "",
+  );
+  const [negativePrompt, setNegativePrompt] = useState(
+    () => localStorage.getItem("flopsy:negative-prompt") ?? "ugly, deformed, noisy, blurry, low contrast",
+  );
+  const [showNegative, setShowNegative] = useState(
+    () => localStorage.getItem("flopsy:show-negative") === "true",
+  );
+
+  useEffect(() => {
+    localStorage.setItem("flopsy:prompt", prompt);
+  }, [prompt]);
+  useEffect(() => {
+    localStorage.setItem("flopsy:negative-prompt", negativePrompt);
+  }, [negativePrompt]);
+  useEffect(() => {
+    localStorage.setItem("flopsy:show-negative", String(showNegative));
+  }, [showNegative]);
 
   useEffect(() => {
     if (remixEntry) {

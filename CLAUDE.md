@@ -9,7 +9,8 @@ Desktop app for local AI image generation. Tauri 2.0 (Rust) shell + React/TypeSc
 npm install              # Install frontend deps
 npm run dev              # Vite dev server on :1420
 npm run build            # TypeScript check + Vite build
-npm run tauri dev        # Full Tauri dev (launches backend sidecar + frontend)
+npm run tauri dev        # Full Tauri dev (Vite HMR + auto-spawned backend)
+./build-and-run.sh       # Self-contained debug build (tauri build --debug + launch)
 ```
 
 ### Backend
@@ -53,6 +54,7 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `src/lib/api.ts` — Frontend API client (all backend communication)
 - `src/hooks/useBackend.ts` — React hooks: useBackendStatus, useHardware, useModels
 - `src/lib/formatting.ts` — Shared formatting utilities (truncate, modelBaseName, formatMB, acceleratorLabel, acceleratorColor, acceleratorEmoji, compatibilityColor)
+- `src/lib/storage.ts` — Typed localStorage helpers (`loadJSON<T>`, `saveJSON`) with swallowed errors
 - `src/components/ModelBrowser.tsx` — Model discovery, download variants, progress tracking
 - `src/components/Gallery.tsx` — Gallery container: selectedId state swap between MasonryGrid and GalleryDetail, scroll position preservation
 - `src/components/MasonryGrid.tsx` — JS-computed masonry layout (shortest-column placement, ResizeObserver, responsive 2/3/4 columns)
@@ -71,7 +73,7 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `backend/flopsy/benchmark.py` — Inference benchmark harness (CLI + API)
 - `backend/flopsy/upscaler.py` — Real-ESRGAN + SwinIR super-resolution upscaling with tile mode
 - `backend/flopsy/face_restore.py` — GFPGAN face restoration with MPS fallback
-- `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file)
+- `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file, expand_prompt_wildcards for A1111-style `{a|b|c}` syntax)
 - `backend/flopsy/log_stream.py` — WebSocket log stream: captures Python log records, ring buffer (200 lines), broadcasts to /ws/logs clients
 - `src/hooks/useJobQueue.ts` — Job queue WebSocket hook (submit, cancel, progress)
 - `src/hooks/useBackendLogs.ts` — Log stream WebSocket hook (backfill + live, 500 line cap)
@@ -87,8 +89,10 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 
 ## Backend Management
 
+The Tauri shell auto-spawns the Python backend on startup (`src-tauri/src/lib.rs`) and kills it on exit. The backend path is baked in via `CARGO_MANIFEST_DIR` in debug builds; release builds must set `FLOPSY_BACKEND` explicitly.
+
 ```bash
-# Kill and restart backend (most common operation during dev)
+# Manual restart — only needed when running the backend in isolation (no Tauri shell)
 lsof -ti:18423 | xargs kill -9; sleep 1; backend/.venv/bin/flopsy-backend
 ```
 
@@ -112,6 +116,7 @@ The `api-contract-checker` agent can verify this.
 - Python venv lives at `backend/.venv` — always activate before running backend commands
 - Tauri uses overlay title bar (`titleBarStyle: "Overlay"`) — sidebar toggle in TopBar clears traffic lights via `trafficLightPosition` in tauri.conf.json
 - `@tauri-apps/plugin-os` required for macOS detection (platform check adds `app--macos` body class)
+- Plain `cargo build` in `src-tauri/` produces a binary that still expects Vite at `:1420` — Tauri only picks `frontendDist` when built via `tauri build`. For a self-contained debug binary use `./build-and-run.sh` (wraps `tauri build --debug --no-bundle`).
 
 ### Inference
 - All GPU work runs through a single-thread `ThreadPoolExecutor` owned by `QueueManager` — never call blocking PyTorch code directly in async routes
@@ -177,6 +182,16 @@ The `api-contract-checker` agent can verify this.
 - Frontend does NOT clamp dimensions — backend `RESOLUTION_LIMITS` in engine.py handles clamping
 - Size multiplier (0.75x-2x) scales the base before computing
 - Advanced settings (Manual Size, Steps, Prompt Strength, Seed) collapsed behind toggle by default
+- `orientationFromDims(w, h)` exported from SettingsPanel.tsx — used by App.tsx for recommended-defaults and remix paths
+
+### UI State Persistence (localStorage)
+- Generation settings persist **per-model** under `flopsy:settings:<modelId>` — each model remembers its own tweaks across sessions
+- Model-change effect in App.tsx loads persisted state or falls back to `buildRecommendedSettings(model)` (pulls model.default_* fields)
+- `updateSettings()` in App.tsx is the only write path from the UI — it setState + saveJSON together, so SettingsPanel passes it as `onSettingsChange`
+- "Reset to recommended" button (bottom of SettingsPanel) calls `handleResetSettings` which snaps back to model defaults and persists
+- Prompt state (`flopsy:prompt`, `flopsy:negative-prompt`, `flopsy:show-negative`) persists globally, not per-model — survives section switches and app restarts
+- Other localStorage keys: `flopsy:sidebar-expanded`, `flopsy:onboarding-done`
+- Remix from gallery pre-writes `flopsy:settings:<model.id>` **before** calling `setSelectedModel` so the sync effect picks up the remix instead of the previously-saved settings
 
 ### Downloads & Models
 - Downloaded models live at `~/.flopsy/models/`, gallery at `~/.flopsy/gallery/`, preview cache at `~/.flopsy/cache/previews/`

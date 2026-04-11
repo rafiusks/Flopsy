@@ -1,7 +1,7 @@
 """Tests for WebSocket generation endpoint."""
 
 import pytest
-from flopsy.server import GenerationCancelled
+from flopsy.engine import GenerationCancelled
 
 
 class TestGenerationCancelled:
