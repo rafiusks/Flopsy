@@ -18,7 +18,7 @@ from pathlib import Path
 from dataclasses import dataclass
 
 from flopsy.hardware import SystemProfile, Accelerator, detect_hardware
-from flopsy.utils import safe_model_name
+from flopsy.utils import expand_prompt_wildcards, safe_model_name
 
 logger = logging.getLogger(__name__)
 
@@ -427,6 +427,15 @@ class InferenceEngine:
         seed = request.seed if request.seed is not None else (
             torch.randint(0, 2**32 - 1, (1,)).item()
         )
+
+        # Wildcards keyed on the resolved seed so remixes reproduce the same picks.
+        # Negative prompt uses a decorrelated stream so it doesn't mirror positive picks.
+        original_prompt = request.prompt
+        request.prompt = expand_prompt_wildcards(request.prompt, seed)
+        if request.negative_prompt:
+            request.negative_prompt = expand_prompt_wildcards(request.negative_prompt, seed ^ 0x5AFE)
+        if request.prompt != original_prompt:
+            logger.info(f"Expanded wildcards: {original_prompt!r} -> {request.prompt!r}")
 
         # Dispatch to active backend
         if self._active_backend == "mlx":

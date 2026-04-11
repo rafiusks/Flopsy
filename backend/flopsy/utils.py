@@ -1,16 +1,36 @@
 """Shared utilities for backend modules."""
 
 import logging
+import random
+import re
 import sys
 from pathlib import Path
 from typing import Callable
 
 logger = logging.getLogger(__name__)
 
+_WILDCARD_RE = re.compile(r"\{([^{}]*)\}")
+
 
 def safe_model_name(model_id: str) -> str:
     """Convert a model ID (e.g. 'runwayml/stable-diffusion-v1-5') to a filesystem-safe name."""
     return model_id.replace("/", "--").replace(":", "--")
+
+
+def expand_prompt_wildcards(text: str, seed: int) -> str:
+    """Expand A1111-style {a|b|c} wildcards by picking one option per group.
+
+    Deterministic for a given seed so remixes with the same seed stay reproducible.
+    Nested groups are resolved by iterating until the text stops changing.
+    """
+    if not text or "{" not in text:
+        return text
+    rng = random.Random(seed)
+    prev = None
+    while prev != text:
+        prev = text
+        text = _WILDCARD_RE.sub(lambda m: rng.choice(m.group(1).split("|")), text)
+    return text
 
 
 def patch_torchvision_compat() -> None:

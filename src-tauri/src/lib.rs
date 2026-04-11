@@ -1,17 +1,50 @@
-use serde::Serialize;
-use std::process::Command;
+use std::process::{Child, Command};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use tauri::{Manager, RunEvent};
 
-#[derive(Serialize)]
-struct SystemInfo {
-    platform: String,
-    arch: String,
+struct BackendProcess(Mutex<Option<Child>>);
+
+impl BackendProcess {
+    fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<Child>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
-#[tauri::command]
-fn get_system_info() -> SystemInfo {
-    SystemInfo {
-        platform: std::env::consts::OS.to_string(),
-        arch: std::env::consts::ARCH.to_string(),
+fn resolve_backend_path() -> String {
+    if let Ok(path) = std::env::var("FLOPSY_BACKEND") {
+        return path;
+    }
+    // Dev-only fallback: CARGO_MANIFEST_DIR is baked at compile time, so this
+    // path only works on the build machine. Release builds must set
+    // FLOPSY_BACKEND or bundle the backend as a real Tauri sidecar.
+    #[cfg(debug_assertions)]
+    {
+        format!(
+            "{}/../backend/.venv/bin/flopsy-backend",
+            env!("CARGO_MANIFEST_DIR")
+        )
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        panic!("FLOPSY_BACKEND must be set in release builds");
+    }
+}
+
+fn spawn_backend() -> Option<Child> {
+    let path = resolve_backend_path();
+    match Command::new(&path).spawn() {
+        Ok(child) => {
+            eprintln!("[flopsy] spawned backend: {} (pid {})", path, child.id());
+            Some(child)
+        }
+        Err(e) => {
+            eprintln!("[flopsy] failed to spawn backend at {}: {}", path, e);
+            None
+        }
     }
 }
 
@@ -20,7 +53,28 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_os::init())
-        .invoke_handler(tauri::generate_handler![get_system_info])
-        .run(tauri::generate_context!())
-        .expect("error while running Flopsy");
+        .manage(BackendProcess::new())
+        .setup(|app| {
+            *app.state::<BackendProcess>().lock() = spawn_backend();
+            #[cfg(debug_assertions)]
+            if let Some(window) = app.get_webview_window("main") {
+                window.open_devtools();
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while running Flopsy")
+        .run(|app_handle, event| {
+            if let RunEvent::Exit = event {
+                if let Some(mut child) = app_handle.state::<BackendProcess>().lock().take() {
+                    if let Err(e) = child.kill() {
+                        eprintln!("[flopsy] failed to kill backend: {}", e);
+                    }
+                    if let Err(e) = child.wait() {
+                        eprintln!("[flopsy] failed to reap backend: {}", e);
+                    }
+                    eprintln!("[flopsy] backend terminated");
+                }
+            }
+        });
 }
