@@ -103,6 +103,37 @@ export interface VariableUpdateRequest {
   values?: string[];
 }
 
+export interface SavedPromptSettings {
+  width: number;
+  height: number;
+  steps: number;
+  guidance_scale: number;
+  seed: number | null;
+}
+
+export interface SavedPrompt {
+  id: string;
+  title: string;
+  prompt: string;
+  negative_prompt: string;
+  model_id: string;
+  settings: SavedPromptSettings;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface SavedPromptListResponse {
+  prompts: SavedPrompt[];
+}
+
+export interface SavedPromptCreateRequest {
+  title: string;
+  prompt: string;
+  negative_prompt: string;
+  model_id: string;
+  settings: SavedPromptSettings;
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, {
     ...options,
@@ -418,6 +449,22 @@ export const api = {
         }),
       delete: (id: string): Promise<void> =>
         request(`/api/library/variables/${id}`, { method: "DELETE" }),
+    },
+    prompts: {
+      list: (): Promise<SavedPromptListResponse> =>
+        request("/api/library/prompts"),
+      create: (body: SavedPromptCreateRequest): Promise<SavedPrompt> =>
+        request("/api/library/prompts", {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      update: (id: string, body: Partial<SavedPromptCreateRequest>): Promise<SavedPrompt> =>
+        request(`/api/library/prompts/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        }),
+      delete: (id: string): Promise<void> =>
+        request(`/api/library/prompts/${id}`, { method: "DELETE" }),
     },
   },
 };

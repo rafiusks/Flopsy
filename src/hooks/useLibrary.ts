@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useOptimistic, useState, useTransition } from "react";
-import { Variable, VariableCreateRequest, VariableUpdateRequest, api } from "../lib/api";
+import {
+  Variable,
+  VariableCreateRequest,
+  VariableUpdateRequest,
+  SavedPrompt,
+  SavedPromptCreateRequest,
+  api,
+} from "../lib/api";
 
 type VariableAction =
   | { type: "create"; variable: Variable }
@@ -17,20 +24,45 @@ function variablesReducer(state: Variable[], action: VariableAction): Variable[]
   }
 }
 
+type PromptAction =
+  | { type: "create"; prompt: SavedPrompt }
+  | { type: "update"; prompt: SavedPrompt }
+  | { type: "delete"; id: string };
+
+function promptsReducer(state: SavedPrompt[], action: PromptAction): SavedPrompt[] {
+  switch (action.type) {
+    case "create":
+      return [...state, action.prompt];
+    case "update":
+      return state.map((p) => (p.id === action.prompt.id ? action.prompt : p));
+    case "delete":
+      return state.filter((p) => p.id !== action.id);
+  }
+}
+
 export function useLibrary() {
   const [variables, setVariables] = useState<Variable[]>([]);
+  const [prompts, setPrompts] = useState<SavedPrompt[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [optimisticVariables, applyOptimisticVariable] = useOptimistic(
     variables,
     variablesReducer,
   );
+  const [optimisticPrompts, applyOptimisticPrompt] = useOptimistic(
+    prompts,
+    promptsReducer,
+  );
   const [, startTx] = useTransition();
 
   const refetch = useCallback(async () => {
     try {
-      const { variables: list } = await api.library.variables.list();
-      setVariables(list);
+      const [varsRes, promptsRes] = await Promise.all([
+        api.library.variables.list(),
+        api.library.prompts.list(),
+      ]);
+      setVariables(varsRes.variables);
+      setPrompts(promptsRes.prompts);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -115,13 +147,88 @@ export function useLibrary() {
     [applyOptimisticVariable, refetch],
   );
 
+  const createPrompt = useCallback(
+    (body: SavedPromptCreateRequest) =>
+      new Promise<SavedPrompt>((resolve, reject) => {
+        startTx(async () => {
+          const now = Math.floor(Date.now() / 1000);
+          const temp: SavedPrompt = {
+            id: `tmp_${Date.now()}`,
+            ...body,
+            created_at: now,
+            updated_at: now,
+          };
+          applyOptimisticPrompt({ type: "create", prompt: temp });
+          try {
+            const real = await api.library.prompts.create(body);
+            setPrompts((prev) => [...prev, real]);
+            resolve(real);
+          } catch (e) {
+            await refetch();
+            reject(e);
+          }
+        });
+      }),
+    [applyOptimisticPrompt, refetch],
+  );
+
+  const updatePrompt = useCallback(
+    (id: string, body: Partial<SavedPromptCreateRequest>) =>
+      new Promise<SavedPrompt>((resolve, reject) => {
+        startTx(async () => {
+          const existing = prompts.find((p) => p.id === id);
+          if (!existing) {
+            reject(new Error(`Saved prompt ${id} not found`));
+            return;
+          }
+          const temp: SavedPrompt = {
+            ...existing,
+            ...body,
+            updated_at: Math.floor(Date.now() / 1000),
+          };
+          applyOptimisticPrompt({ type: "update", prompt: temp });
+          try {
+            const real = await api.library.prompts.update(id, body);
+            setPrompts((prev) => prev.map((p) => (p.id === id ? real : p)));
+            resolve(real);
+          } catch (e) {
+            await refetch();
+            reject(e);
+          }
+        });
+      }),
+    [applyOptimisticPrompt, refetch, prompts],
+  );
+
+  const deletePrompt = useCallback(
+    (id: string) =>
+      new Promise<void>((resolve, reject) => {
+        startTx(async () => {
+          applyOptimisticPrompt({ type: "delete", id });
+          try {
+            await api.library.prompts.delete(id);
+            setPrompts((prev) => prev.filter((p) => p.id !== id));
+            resolve();
+          } catch (e) {
+            await refetch();
+            reject(e);
+          }
+        });
+      }),
+    [applyOptimisticPrompt, refetch],
+  );
+
   return {
     variables: optimisticVariables,
+    prompts: optimisticPrompts,
     loading,
     error,
     refetch,
     createVariable,
     updateVariable,
     deleteVariable,
+    createPrompt,
+    updatePrompt,
+    deletePrompt,
   };
 }
