@@ -86,9 +86,10 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `src/components/GenerateView.tsx` — Prompt form, canvas with live generation progress/preview, example prompts
 - `src/components/SettingsPanel.tsx` — Model selector (dropdown + eject), aspect ratio, size multiplier, steps/CFG/seed
 - `src-tauri/tauri.conf.json` — Tauri config, overlay title bar, traffic light positioning
-- `backend/flopsy/library.py` — LibraryManager (JSON-backed variables + saved prompts), `atomic_write_json` helper with parent-dir fsync, variable CRUD with name collision + not-found errors
+- `backend/flopsy/library.py` — LibraryManager (JSON-backed variables + saved prompts), `atomic_write_json` helper with parent-dir fsync, variable CRUD, saved prompt CRUD, `rename_variable` with cascade (rewrites `$refs` in saved prompts)
 - `src/components/Library.tsx` — Library tab shell with Variables / Saved Prompts sub-tabs, empty states
 - `src/components/VariableEditor.tsx` — Two-column variable list + editor with inline validation and focus-on-Cancel delete confirmation
+- `src/components/SavedPromptEditor.tsx` — Two-column saved prompt list + detail view with copy-to-clipboard, load-into-generate, settings pills, delete confirmation
 - `src/components/PromptAutocomplete.tsx` — Generic WAI-ARIA combobox dropdown (reused across stages), caret-anchored positioning
 - `src/lib/caret-position.ts` — Vendored mirrored-div caret-to-pixel algorithm (historical `textarea-caret-position` npm package is unmaintained)
 - `src/hooks/useLibrary.ts` — Library client hook with React 19 `useOptimistic` + `useTransition` (no auto-rollback; error path toasts + refetch)
@@ -216,3 +217,7 @@ The `api-contract-checker` agent can verify this.
 - Autocomplete on `$` uses `caret-position.ts` which only works for `<textarea>`, not `<input>`. The negative-prompt field is an `<input>` so it has NO autocomplete wiring — don't add `updateAutocomplete` calls there expecting them to work
 - Backend tests using FastAPI `TestClient` must use `with TestClient(app) as client:` to trigger `lifespan`, or override `get_library` via `app.dependency_overrides` to bypass
 - `useLibrary` mutations must run inside a `startTransition` (or React 19 Action). `useOptimistic` does NOT auto-rollback on error — the hook's catch block toasts and calls `refetch()` to resync
+- `rename_variable(old, new, cascade=True)` rewrites `$old` → `$new` in all saved prompt texts (word-boundary aware). Without cascade, references become orphaned — the UI should warn
+- Save preset flow: GenerateView passes (title, prompt, negativePrompt) up to App.tsx, which adds model_id + current settings and POSTs to `/api/library/prompts`. Settings include width/height/steps/guidance_scale/seed
+- Load preset flow: App.tsx seeds localStorage with preset settings, sets selectedModel + remixEntry, switches to Generate tab — the existing model-change sync effect picks up the seeded settings
+- Saved prompt routes mirror the variable pattern: `GET/POST /api/library/prompts`, `PATCH/DELETE /api/library/prompts/{sp_id}`
