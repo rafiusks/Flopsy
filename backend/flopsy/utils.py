@@ -10,6 +10,7 @@ from typing import Callable
 logger = logging.getLogger(__name__)
 
 _WILDCARD_RE = re.compile(r"\{([^{}]*)\}")
+_VARIABLE_RE = re.compile(r"\$([a-z][a-z0-9_]*)")
 
 
 def safe_model_name(model_id: str) -> str:
@@ -31,6 +32,38 @@ def expand_prompt_wildcards(text: str, seed: int) -> str:
         prev = text
         text = _WILDCARD_RE.sub(lambda m: rng.choice(m.group(1).split("|")), text)
     return text
+
+
+def expand_prompt_variables(
+    text: str,
+    variables: dict[str, list[str]],
+    pins: dict[str, str] | None = None,
+) -> str:
+    """Rewrite $name references to {opt1|opt2|...} wildcard groups.
+
+    Unknown names pass through literally (logged as warning) — a typo must
+    not break generation. When `pins` contains a name, that $name resolves
+    directly to the pinned value (used for pinning in stage 3 of the library
+    feature).
+
+    Pure function: no manager, no lock — takes a plain variables dict so it's
+    trivial to unit test and mirrors expand_prompt_wildcards.
+    """
+    if not text or "$" not in text:
+        return text
+
+    pins = pins or {}
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name in pins:
+            return pins[name]
+        if name in variables:
+            return "{" + "|".join(variables[name]) + "}"
+        logger.warning("Unknown variable in prompt: $%s", name)
+        return match.group(0)
+
+    return _VARIABLE_RE.sub(replace, text)
 
 
 def patch_torchvision_compat() -> None:
