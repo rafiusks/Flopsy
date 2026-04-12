@@ -18,6 +18,8 @@
     "shell:allow-stdin-write",
     "shell:allow-kill",
     "shell:allow-open",
-    "os:default"
+    "os:default",
+    "dialog:default",
+    "fs:default"
   ]
 }

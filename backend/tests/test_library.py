@@ -554,3 +554,107 @@ def test_delete_unknown_saved_prompt_404(client_with_library) -> None:
     client, _ = client_with_library
     r = client.delete("/api/library/prompts/sp_missing")
     assert r.status_code == 404
+
+
+# ── Integration tests: export/import routes ────────────────────
+
+
+def test_export_returns_library_file(client_with_library) -> None:
+    client, _ = client_with_library
+    client.post("/api/library/variables", json={"name": "subject", "values": ["a"]})
+    r = client.get("/api/library/export")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["schema_version"] == 1
+    assert len(data["variables"]) == 1
+
+
+def test_import_replace_mode(client_with_library) -> None:
+    client, _ = client_with_library
+    payload = {
+        "mode": "replace",
+        "data": {
+            "schema_version": 1,
+            "variables": [
+                {"id": "var_imported", "name": "imported", "values": ["x"],
+                 "created_at": 100, "updated_at": 100}
+            ],
+            "saved_prompts": [],
+        },
+    }
+    r = client.post("/api/library/import", json=payload)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["imported_variables"] == 1
+    assert body["imported_prompts"] == 0
+    assert body["conflicts"] == []
+
+
+def test_import_merge_with_collision(client_with_library) -> None:
+    client, _ = client_with_library
+    client.post("/api/library/variables", json={"name": "subject", "values": ["old"]})
+    payload = {
+        "mode": "merge",
+        "data": {
+            "schema_version": 1,
+            "variables": [
+                {"id": "var_new", "name": "subject", "values": ["new"],
+                 "created_at": 100, "updated_at": 100}
+            ],
+            "saved_prompts": [],
+        },
+    }
+    r = client.post("/api/library/import", json=payload)
+    assert r.status_code == 200
+    assert r.json()["conflicts"][0]["renamed_to"] == "subject_2"
+
+
+def test_import_merge_deduplicates_prompt_ids(client_with_library) -> None:
+    client, _ = client_with_library
+    body = {
+        "title": "Test",
+        "prompt": "x",
+        "negative_prompt": "",
+        "model_id": "m",
+        "settings": {"width": 512, "height": 512, "steps": 20, "guidance_scale": 7.5},
+    }
+    created = client.post("/api/library/prompts", json=body).json()
+    # Import the same prompt by ID — should not duplicate
+    payload = {
+        "mode": "merge",
+        "data": {
+            "schema_version": 1,
+            "variables": [],
+            "saved_prompts": [
+                {"id": created["id"], "title": "Test", "prompt": "x",
+                 "negative_prompt": "", "model_id": "m",
+                 "settings": {"width": 512, "height": 512, "steps": 20, "guidance_scale": 7.5},
+                 "created_at": 100, "updated_at": 100}
+            ],
+        },
+    }
+    r = client.post("/api/library/import", json=payload)
+    assert r.status_code == 200
+    prompts = client.get("/api/library/prompts").json()["prompts"]
+    assert len(prompts) == 1
+
+
+def test_import_invalid_mode_returns_422(client_with_library) -> None:
+    client, _ = client_with_library
+    payload = {"mode": "invalid", "data": {"schema_version": 1, "variables": [], "saved_prompts": []}}
+    r = client.post("/api/library/import", json=payload)
+    assert r.status_code == 422
+
+
+def test_import_invalid_data_returns_422(client_with_library) -> None:
+    client, _ = client_with_library
+    payload = {
+        "mode": "replace",
+        "data": {
+            "schema_version": 1,
+            "variables": [{"id": "bad", "name": "INVALID NAME", "values": ["x"], "created_at": 1, "updated_at": 1}],
+            "saved_prompts": [],
+        },
+    }
+    r = client.post("/api/library/import", json=payload)
+    assert r.status_code == 422

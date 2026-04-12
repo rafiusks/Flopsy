@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import uvicorn
+from typing import Literal
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request, Depends
@@ -30,7 +31,7 @@ from flopsy.sources import (
 from flopsy.job_queue import QueueManager, JobType, JobStatus
 from flopsy.utils import safe_model_name
 from flopsy.job_store import JobStore
-from flopsy.library import LibraryManager, NotFoundError, NameCollisionError, SavedPromptSettings
+from flopsy.library import LibraryManager, LibraryFile, NotFoundError, NameCollisionError, SavedPromptSettings
 from flopsy.log_stream import install_log_handler, register_client, unregister_client, get_backfill
 
 logger = logging.getLogger("flopsy")
@@ -371,6 +372,47 @@ async def delete_saved_prompt(sp_id: str, library: LibraryManager = Depends(get_
     except NotFoundError:
         raise HTTPException(404, f"Saved prompt {sp_id} not found")
     return Response(status_code=204)
+
+
+# ── Library: import/export ─────────────────────────────────────
+
+
+@app.get("/api/library/export")
+async def export_library(library: LibraryManager = Depends(get_library)):
+    return library.export_data()
+
+
+class ImportRequest(BaseModel):
+    mode: Literal["replace", "merge"]
+    data: LibraryFile
+
+
+class ImportConflict(BaseModel):
+    kind: str
+    original_name: str
+    renamed_to: str
+    reason: str
+
+
+class ImportResultResponse(BaseModel):
+    imported_variables: int
+    imported_prompts: int
+    conflicts: list[ImportConflict]
+
+
+@app.post("/api/library/import", response_model=ImportResultResponse)
+async def import_library(
+    body: ImportRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    imported_vars, imported_prompts, conflicts = await library.import_library(
+        mode=body.mode, data=body.data
+    )
+    return ImportResultResponse(
+        imported_variables=imported_vars,
+        imported_prompts=imported_prompts,
+        conflicts=[ImportConflict(**c) for c in conflicts],
+    )
 
 
 @app.post("/api/generate", response_model=GenerateResponse)

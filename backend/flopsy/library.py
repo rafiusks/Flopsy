@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from ulid import ULID
 
@@ -275,6 +275,52 @@ class LibraryManager:
             if len(self._data.saved_prompts) == before:
                 raise NotFoundError(f"Saved prompt {sp_id!r} not found")
             await self.save()
+
+    def export_data(self) -> dict:
+        """Return the full library as a JSON-serializable dict. Lock-free read."""
+        return self._data.model_dump(mode="json")
+
+    async def import_library(
+        self, *, mode: Literal["replace", "merge"], data: LibraryFile
+    ) -> tuple[int, int, list[dict]]:
+        """Import a library file. mode='replace' overwrites; mode='merge' appends with collision rename."""
+        async with self._lock:
+            conflicts: list[dict] = []
+            if mode == "replace":
+                self._data = data
+                await self.save()
+                return len(data.variables), len(data.saved_prompts), conflicts
+
+            # merge — deduplicate by name (variables) and id (prompts)
+            existing_names = {v.name for v in self._data.variables}
+            for v in data.variables:
+                name = v.name
+                if name in existing_names:
+                    for i in range(2, 1000):
+                        candidate = f"{v.name}_{i}"
+                        if candidate not in existing_names:
+                            conflicts.append({
+                                "kind": "variable",
+                                "original_name": v.name,
+                                "renamed_to": candidate,
+                                "reason": "name_collision",
+                            })
+                            name = candidate
+                            break
+                    else:
+                        raise ValueError(f"Cannot resolve merge for {v.name}")
+                new_var = v.model_copy(update={"name": name})
+                self._data.variables.append(new_var)
+                existing_names.add(name)
+
+            existing_prompt_ids = {sp.id for sp in self._data.saved_prompts}
+            for sp in data.saved_prompts:
+                if sp.id not in existing_prompt_ids:
+                    self._data.saved_prompts.append(sp)
+                    existing_prompt_ids.add(sp.id)
+
+            await self.save()
+            return len(data.variables), len(data.saved_prompts), conflicts
 
     # ── Variable rename with cascade ──────────────────────────────
 

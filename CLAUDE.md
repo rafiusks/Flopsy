@@ -86,8 +86,8 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `src/components/GenerateView.tsx` — Prompt form, canvas with live generation progress/preview, example prompts
 - `src/components/SettingsPanel.tsx` — Model selector (dropdown + eject), aspect ratio, size multiplier, steps/CFG/seed
 - `src-tauri/tauri.conf.json` — Tauri config, overlay title bar, traffic light positioning
-- `backend/flopsy/library.py` — LibraryManager (JSON-backed variables + saved prompts), `atomic_write_json` helper with parent-dir fsync, variable CRUD, saved prompt CRUD, `rename_variable` with cascade (rewrites `$refs` in saved prompts)
-- `src/components/Library.tsx` — Library tab shell with Variables / Saved Prompts sub-tabs, empty states
+- `backend/flopsy/library.py` — LibraryManager (JSON-backed variables + saved prompts), `atomic_write_json` helper with parent-dir fsync, variable CRUD, saved prompt CRUD, `rename_variable` with cascade (rewrites `$refs` in saved prompts), `import_library` with replace/merge modes
+- `src/components/Library.tsx` — Library tab shell with Variables / Saved Prompts sub-tabs, Export/Import buttons (Tauri dialog + fs), empty states
 - `src/components/VariableEditor.tsx` — Two-column variable list + editor with inline validation and focus-on-Cancel delete confirmation
 - `src/components/SavedPromptEditor.tsx` — Two-column saved prompt list + detail view with copy-to-clipboard, load-into-generate, settings pills, delete confirmation
 - `src/components/PromptAutocomplete.tsx` — Generic WAI-ARIA combobox dropdown (reused across stages), caret-anchored positioning
@@ -103,6 +103,24 @@ The Tauri shell auto-spawns the Python backend on startup (`src-tauri/src/lib.rs
 # Manual restart — only needed when running the backend in isolation (no Tauri shell)
 lsof -ti:18423 | xargs kill -9; sleep 1; backend/.venv/bin/flopsy-backend
 ```
+
+## Smoke Testing (Tauri MCP)
+
+Flopsy uses `tauri-plugin-mcp` for automated UI smoke testing via MCP tools. This is the default way to test UI features — no manual testing or handoff needed.
+
+Setup: Rust plugin (`tauri-plugin-mcp` in Cargo.toml) creates a Unix socket server, guest-js bindings (`tauri-plugin-mcp` npm package) run event listeners in the webview, and `tauri-plugin-mcp-server` npm package bridges Claude Code to the socket. Config is in `.mcp.json`.
+
+How to use: build with `./build-and-run.sh` (debug build includes the MCP plugin), then use `mcp__tauri-mcp__*` tools — `query_page` (mode=map for element refs, state for URL/viewport, find_element for click targets), `click` (by ref or text selector), `type_text`, `take_screenshot`, `execute_js`. Start with `query_page(mode='app_info')` to discover the app, then `take_screenshot` to see current state.
+
+Gotchas:
+- MCP plugin is debug-only (`#[cfg(debug_assertions)]` in lib.rs) — release builds don't include it
+- Socket path is `/tmp/flopsy-mcp.sock` (not the default `/tmp/tauri-mcp.sock`) — configured in both lib.rs and `.mcp.json` via `TAURI_MCP_IPC_PATH` env var
+- `setupPluginListeners()` in `src/main.tsx` is required — without it, webview commands (click, type, query DOM, execute JS) hang while window management and screenshots still work
+- `.mcp.json` uses `node` directly instead of `npx` because ImageMagick's `import` binary shadows the ESM import statement
+- Backend must be running separately — the MCP plugin doesn't manage it. Use the `restart-backend` skill
+- After rebuilding the app, reconnect the MCP server via `/mcp`
+- Smoke test scripts live in `docs/smoke-tests/`
+- Always signal completion: inject a green in-app toast via `execute_js` + fire a macOS notification with `osascript` (see `docs/smoke-tests/prompt-library.md` for the snippet). Use red if tests fail.
 
 ## API Contract
 
@@ -225,3 +243,4 @@ The `api-contract-checker` agent can verify this.
 - Pinning syntax `$name=value` overrides random variable picks for one generation. Parsed by `parsePins()` on the frontend before submission — backend receives clean `$name` prompt + separate `pins` dict. `expand_prompt_variables` in utils.py already supports the `pins` parameter
 - Autocomplete has two modes: `$partial` triggers variable name completion, `$name=partial` triggers pin value completion (shows the variable's values). Both share `PromptAutocomplete` — only the items list and replacement logic differ
 - Rename route: `POST /api/library/variables/{var_id}/rename` calls `library.rename_variable()` with cascade. `get_variable(var_id)` resolves id→name without loading the full list
+- Import/Export: `GET /api/library/export` returns full library JSON; `POST /api/library/import` accepts `{mode: "replace"|"merge", data: LibraryFile}`. Merge deduplicates by variable name (renames collisions with `_2` suffix) and prompt ID (skips duplicates). Frontend uses `@tauri-apps/plugin-dialog` (file picker) + `@tauri-apps/plugin-fs` (read/write) — both registered in `src-tauri/src/lib.rs` and `capabilities/default.json`

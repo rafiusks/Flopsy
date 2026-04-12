@@ -111,6 +111,19 @@ export interface RenameResult {
   updated_prompt_ids: string[];
 }
 
+export interface ImportConflict {
+  kind: string;
+  original_name: string;
+  renamed_to: string;
+  reason: string;
+}
+
+export interface ImportResult {
+  imported_variables: number;
+  imported_prompts: number;
+  conflicts: ImportConflict[];
+}
+
 export interface SavedPromptSettings {
   width: number;
   height: number;
@@ -479,5 +492,12 @@ export const api = {
       delete: (id: string): Promise<void> =>
         request(`/api/library/prompts/${id}`, { method: "DELETE" }),
     },
+    export: (): Promise<Record<string, unknown>> =>
+      request("/api/library/export"),
+    import: (mode: "replace" | "merge", data: unknown): Promise<ImportResult> =>
+      request("/api/library/import", {
+        method: "POST",
+        body: JSON.stringify({ mode, data }),
+      }),
   },
 };
