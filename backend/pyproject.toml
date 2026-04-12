@@ -46,7 +46,10 @@ face_restore = [
     "facexlib>=0.3.0",
     "requests>=2.28",
 ]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "pytest-asyncio", "ruff"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
 
 [project.scripts]
 flopsy-backend = "flopsy.server:main"

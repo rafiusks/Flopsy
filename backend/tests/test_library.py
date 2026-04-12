@@ -87,3 +87,72 @@ def test_saved_prompt_roundtrip() -> None:
     )
     assert sp.settings.seed is None
     assert sp.prompt == "a $subject"
+
+
+async def test_library_manager_loads_empty_on_missing_file(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+
+    assert mgr.snapshot() == {}
+
+
+async def test_library_manager_roundtrips_file(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, LibraryFile, Variable
+
+    target = tmp_path / "library.json"
+    initial = LibraryFile(
+        variables=[
+            Variable(id="var_01", name="subject", values=["a", "b"], created_at=100, updated_at=100)
+        ],
+    )
+    target.write_text(initial.model_dump_json())
+
+    mgr = LibraryManager(target)
+    await mgr.load()
+
+    assert "subject" in mgr.snapshot()
+    assert mgr.snapshot()["subject"] == ["a", "b"]
+
+
+async def test_library_manager_renames_broken_file(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager
+
+    target = tmp_path / "library.json"
+    target.write_text("{not json")
+
+    mgr = LibraryManager(target)
+    await mgr.load()
+
+    assert mgr.snapshot() == {}
+    broken = list(tmp_path.glob("library.json.broken-*"))
+    assert len(broken) == 1
+
+
+async def test_library_manager_rejects_oversized_file(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, MAX_FILE_SIZE_BYTES
+
+    target = tmp_path / "library.json"
+    target.write_bytes(b"x" * (MAX_FILE_SIZE_BYTES + 1))
+
+    mgr = LibraryManager(target)
+    await mgr.load()
+
+    assert mgr.snapshot() == {}
+    broken = list(tmp_path.glob("library.json.broken-*"))
+    assert len(broken) == 1
+
+
+async def test_library_manager_rejects_unknown_schema_version(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager
+
+    target = tmp_path / "library.json"
+    target.write_text('{"schema_version": 99, "variables": [], "saved_prompts": []}')
+
+    mgr = LibraryManager(target)
+    await mgr.load()
+
+    assert mgr.snapshot() == {}
+    broken = list(tmp_path.glob("library.json.broken-*"))
+    assert len(broken) == 1

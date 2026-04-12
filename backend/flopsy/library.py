@@ -7,9 +7,11 @@ into routes via the get_library dependency.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -86,3 +88,62 @@ class LibraryFile(BaseModel):
     schema_version: int = 1
     variables: list[Variable] = Field(default_factory=list)
     saved_prompts: list[SavedPrompt] = Field(default_factory=list)
+
+
+class LibraryFormatError(Exception):
+    """Raised when library.json is unloadable (corrupt, oversized, unknown schema)."""
+
+
+class LibraryManager:
+    """Manages the library.json backing store with an asyncio lock.
+
+    Not a singleton by construction — the instance lives on app.state.library,
+    created in the FastAPI lifespan and injected into routes via get_library.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._lock = asyncio.Lock()
+        self._data = LibraryFile()
+
+    async def load(self) -> None:
+        """Load the library file into memory. On any failure, rename the
+        broken file and start with an empty library."""
+        async with self._lock:
+            if not self._path.exists():
+                self._data = LibraryFile()
+                return
+
+            try:
+                size = self._path.stat().st_size
+                if size > MAX_FILE_SIZE_BYTES:
+                    raise LibraryFormatError(f"File exceeds {MAX_FILE_SIZE_BYTES} bytes")
+
+                raw = self._path.read_text(encoding="utf-8")
+                parsed = LibraryFile.model_validate_json(raw)
+
+                if parsed.schema_version != 1:
+                    raise LibraryFormatError(f"Unknown schema_version {parsed.schema_version}")
+                if len(parsed.variables) > MAX_ENTRIES_PER_LIST:
+                    raise LibraryFormatError("Too many variables")
+                if len(parsed.saved_prompts) > MAX_ENTRIES_PER_LIST:
+                    raise LibraryFormatError("Too many saved prompts")
+
+                self._data = parsed
+            except Exception as e:
+                stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+                broken = self._path.with_name(f"{self._path.name}.broken-{stamp}")
+                self._path.rename(broken)
+                logger.warning(
+                    "Library file unloadable (%s); renamed to %s and starting empty",
+                    e, broken,
+                )
+                self._data = LibraryFile()
+
+    def snapshot(self) -> dict[str, list[str]]:
+        """Return {name: values} for variable expansion. Lock-free read."""
+        return {v.name: list(v.values) for v in self._data.variables}
+
+    async def save(self) -> None:
+        """Serialize current state to disk atomically. Caller must hold the lock."""
+        atomic_write_json(self._path, self._data.model_dump(mode="json"))
