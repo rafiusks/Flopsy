@@ -11,7 +11,9 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -103,6 +105,14 @@ class NotFoundError(Exception):
 
 class NameCollisionError(Exception):
     """Raised when create/rename would produce a duplicate variable name."""
+
+
+@dataclass
+class RenameResult:
+    variable_id: str
+    old_name: str
+    new_name: str
+    updated_prompt_ids: list[str] = field(default_factory=list)
 
 
 class LibraryManager:
@@ -210,3 +220,100 @@ class LibraryManager:
             if len(self._data.variables) == before:
                 raise NotFoundError(f"Variable {var_id!r} not found")
             await self.save()
+
+    # ── Saved prompts ─────────────────────────────────────────────
+
+    async def list_saved_prompts(self) -> list[SavedPrompt]:
+        return list(self._data.saved_prompts)
+
+    async def create_saved_prompt(
+        self,
+        *,
+        title: str,
+        prompt: str,
+        negative_prompt: str,
+        model_id: str,
+        settings: SavedPromptSettings,
+    ) -> SavedPrompt:
+        async with self._lock:
+            now = int(time.time())
+            sp = SavedPrompt(
+                id=f"sp_{ULID()}",
+                title=title,
+                prompt=prompt,
+                negative_prompt=negative_prompt,
+                model_id=model_id,
+                settings=settings,
+                created_at=now,
+                updated_at=now,
+            )
+            self._data.saved_prompts.append(sp)
+            await self.save()
+            return sp
+
+    async def update_saved_prompt(self, sp_id: str, **patch: Any) -> SavedPrompt:
+        async with self._lock:
+            for i, sp in enumerate(self._data.saved_prompts):
+                if sp.id == sp_id:
+                    patch["updated_at"] = int(time.time())
+                    updated = sp.model_copy(update=patch)
+                    self._data.saved_prompts[i] = updated
+                    await self.save()
+                    return updated
+            raise NotFoundError(f"Saved prompt {sp_id!r} not found")
+
+    async def delete_saved_prompt(self, sp_id: str) -> None:
+        async with self._lock:
+            before = len(self._data.saved_prompts)
+            self._data.saved_prompts = [
+                sp for sp in self._data.saved_prompts if sp.id != sp_id
+            ]
+            if len(self._data.saved_prompts) == before:
+                raise NotFoundError(f"Saved prompt {sp_id!r} not found")
+            await self.save()
+
+    # ── Variable rename with cascade ──────────────────────────────
+
+    async def rename_variable(
+        self, old_name: str, new_name: str, *, cascade: bool
+    ) -> RenameResult:
+        async with self._lock:
+            if not re.match(NAME_PATTERN, new_name) or len(new_name) > NAME_MAX_LEN:
+                raise ValueError(f"Invalid variable name: {new_name!r}")
+            if any(v.name == new_name for v in self._data.variables):
+                raise NameCollisionError(f"Variable {new_name!r} already exists")
+
+            target = None
+            for v in self._data.variables:
+                if v.name == old_name:
+                    target = v
+                    break
+            if target is None:
+                raise NotFoundError(f"Variable {old_name!r} not found")
+
+            target.name = new_name
+            target.updated_at = int(time.time())
+
+            updated_prompt_ids: list[str] = []
+            if cascade:
+                # Word-boundary aware: $old_name not followed by [a-z0-9_]
+                pattern = re.compile(
+                    r"\$" + re.escape(old_name) + r"(?![a-z0-9_])"
+                )
+                replacement = f"${new_name}"
+                for sp in self._data.saved_prompts:
+                    new_prompt = pattern.sub(replacement, sp.prompt)
+                    new_neg = pattern.sub(replacement, sp.negative_prompt)
+                    if new_prompt != sp.prompt or new_neg != sp.negative_prompt:
+                        sp.prompt = new_prompt
+                        sp.negative_prompt = new_neg
+                        sp.updated_at = int(time.time())
+                        updated_prompt_ids.append(sp.id)
+
+            await self.save()
+            return RenameResult(
+                variable_id=target.id,
+                old_name=old_name,
+                new_name=new_name,
+                updated_prompt_ids=updated_prompt_ids,
+            )

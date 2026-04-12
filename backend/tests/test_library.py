@@ -338,3 +338,152 @@ def test_delete_unknown_returns_404(client_with_library) -> None:
     client, _ = client_with_library
     r = client.delete("/api/library/variables/var_missing")
     assert r.status_code == 404
+
+
+# ── Unit tests: SavedPrompt CRUD + rename_variable ───────────────
+
+
+@pytest.mark.asyncio
+async def test_create_saved_prompt(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, SavedPromptSettings
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+
+    sp = await mgr.create_saved_prompt(
+        title="Test",
+        prompt="a $subject",
+        negative_prompt="",
+        model_id="test-model",
+        settings=SavedPromptSettings(width=512, height=512, steps=20, guidance_scale=7.5),
+    )
+    assert sp.id.startswith("sp_")
+    assert sp.prompt == "a $subject"
+
+
+@pytest.mark.asyncio
+async def test_list_saved_prompts(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, SavedPromptSettings
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+    settings = SavedPromptSettings(width=512, height=512, steps=20, guidance_scale=7.5)
+    await mgr.create_saved_prompt(title="A", prompt="x", negative_prompt="", model_id="m", settings=settings)
+    await mgr.create_saved_prompt(title="B", prompt="y", negative_prompt="", model_id="m", settings=settings)
+
+    prompts = await mgr.list_saved_prompts()
+    assert len(prompts) == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_saved_prompt(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, SavedPromptSettings
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+    sp = await mgr.create_saved_prompt(
+        title="T", prompt="x", negative_prompt="", model_id="m",
+        settings=SavedPromptSettings(width=512, height=512, steps=20, guidance_scale=7.5),
+    )
+    await mgr.delete_saved_prompt(sp.id)
+    assert await mgr.list_saved_prompts() == []
+
+
+@pytest.mark.asyncio
+async def test_update_saved_prompt(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, SavedPromptSettings
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+    sp = await mgr.create_saved_prompt(
+        title="T", prompt="x", negative_prompt="", model_id="m",
+        settings=SavedPromptSettings(width=512, height=512, steps=20, guidance_scale=7.5),
+    )
+    updated = await mgr.update_saved_prompt(sp.id, title="New Title")
+    assert updated.title == "New Title"
+    assert updated.prompt == "x"
+
+
+@pytest.mark.asyncio
+async def test_update_saved_prompt_unknown_raises(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, NotFoundError
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+    with pytest.raises(NotFoundError):
+        await mgr.update_saved_prompt("sp_missing", title="X")
+
+
+@pytest.mark.asyncio
+async def test_delete_saved_prompt_unknown_raises(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, NotFoundError
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+    with pytest.raises(NotFoundError):
+        await mgr.delete_saved_prompt("sp_missing")
+
+
+@pytest.mark.asyncio
+async def test_rename_variable_with_cascade(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, SavedPromptSettings
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+    await mgr.create_variable(name="subject", values=["a"])
+    sp = await mgr.create_saved_prompt(
+        title="T",
+        prompt="a $subject wearing blue",
+        negative_prompt="",
+        model_id="m",
+        settings=SavedPromptSettings(width=512, height=512, steps=20, guidance_scale=7.5),
+    )
+
+    result = await mgr.rename_variable("subject", "character", cascade=True)
+    assert sp.id in result.updated_prompt_ids
+
+    prompts = await mgr.list_saved_prompts()
+    assert prompts[0].prompt == "a $character wearing blue"
+
+
+@pytest.mark.asyncio
+async def test_rename_variable_no_cascade_leaves_references(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, SavedPromptSettings
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+    await mgr.create_variable(name="subject", values=["a"])
+    await mgr.create_saved_prompt(
+        title="T",
+        prompt="a $subject wearing blue",
+        negative_prompt="",
+        model_id="m",
+        settings=SavedPromptSettings(width=512, height=512, steps=20, guidance_scale=7.5),
+    )
+
+    await mgr.rename_variable("subject", "character", cascade=False)
+    prompts = await mgr.list_saved_prompts()
+    assert prompts[0].prompt == "a $subject wearing blue"
+
+
+@pytest.mark.asyncio
+async def test_rename_variable_collision_raises(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, NameCollisionError
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+    await mgr.create_variable(name="subject", values=["a"])
+    await mgr.create_variable(name="character", values=["b"])
+
+    with pytest.raises(NameCollisionError):
+        await mgr.rename_variable("subject", "character", cascade=True)
+
+
+@pytest.mark.asyncio
+async def test_rename_variable_unknown_raises(tmp_path: Path) -> None:
+    from flopsy.library import LibraryManager, NotFoundError
+
+    mgr = LibraryManager(tmp_path / "library.json")
+    await mgr.load()
+    with pytest.raises(NotFoundError):
+        await mgr.rename_variable("nonexistent", "new_name", cascade=False)
