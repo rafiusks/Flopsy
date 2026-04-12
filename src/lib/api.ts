@@ -79,6 +79,30 @@ export interface GalleryEntry {
   has_image: boolean;
 }
 
+// ── Library ─────────────────────────────────────────────────────
+
+export interface Variable {
+  id: string;
+  name: string;
+  values: string[];
+  created_at: number;
+  updated_at: number;
+}
+
+export interface VariableListResponse {
+  variables: Variable[];
+}
+
+export interface VariableCreateRequest {
+  name: string;
+  values: string[];
+}
+
+export interface VariableUpdateRequest {
+  name?: string;
+  values?: string[];
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, {
     ...options,
@@ -375,4 +399,27 @@ export const api = {
     request<{ status: string }>(`/api/gallery/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
+
+  // ── Library ───────────────────────────────────────────────────
+  library: {
+    variables: {
+      list: (): Promise<VariableListResponse> =>
+        request("/api/library/variables"),
+      create: (body: VariableCreateRequest): Promise<Variable> =>
+        request("/api/library/variables", {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      update: (id: string, body: VariableUpdateRequest): Promise<Variable> =>
+        request(`/api/library/variables/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        }),
+      delete: (id: string): Promise<void> =>
+        fetch(`${BASE_URL}/api/library/variables/${id}`, { method: "DELETE" })
+          .then((r) => {
+            if (!r.ok) throw new Error(`Delete failed: ${r.status}`);
+          }),
+    },
+  },
 };
