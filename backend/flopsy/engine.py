@@ -18,7 +18,7 @@ from pathlib import Path
 from dataclasses import dataclass
 
 from flopsy.hardware import SystemProfile, Accelerator, detect_hardware
-from flopsy.utils import expand_prompt_wildcards, safe_model_name
+from flopsy.utils import expand_prompt_variables, expand_prompt_wildcards, safe_model_name
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +64,7 @@ class GenerationRequest:
     steps: int = 20
     guidance_scale: float = 7.5
     seed: int | None = None
+    pins: dict[str, str] | None = None
     # Performance tuning (optional -- defaults applied at load time)
     deepcache_interval: int | None = None   # None = use load-time default (3)
     tome_ratio: float | None = None         # None = use load-time default (0.4)
@@ -128,6 +129,11 @@ class InferenceEngine:
 
         self._device = self._resolve_device()
         self._dtype = self._resolve_dtype()
+        self._library = None  # set by server lifespan via set_library()
+
+    def set_library(self, library) -> None:
+        """Called by the FastAPI lifespan after LibraryManager is ready."""
+        self._library = library
 
     @property
     def current_model_id(self) -> str | None:
@@ -428,14 +434,23 @@ class InferenceEngine:
             torch.randint(0, 2**32 - 1, (1,)).item()
         )
 
+        # Variable pre-pass must precede wildcard expansion so the wildcard
+        # pass can pick from each variable's values.
+        original_prompt = request.prompt
+        if self._library and ("$" in request.prompt or "$" in (request.negative_prompt or "")):
+            variables = self._library.snapshot()
+            pins = request.pins or {}
+            request.prompt = expand_prompt_variables(request.prompt, variables, pins=pins)
+            if request.negative_prompt:
+                request.negative_prompt = expand_prompt_variables(request.negative_prompt, variables, pins=pins)
+
         # Wildcards keyed on the resolved seed so remixes reproduce the same picks.
         # Negative prompt uses a decorrelated stream so it doesn't mirror positive picks.
-        original_prompt = request.prompt
         request.prompt = expand_prompt_wildcards(request.prompt, seed)
         if request.negative_prompt:
             request.negative_prompt = expand_prompt_wildcards(request.negative_prompt, seed ^ 0x5AFE)
         if request.prompt != original_prompt:
-            logger.info(f"Expanded wildcards: {original_prompt!r} -> {request.prompt!r}")
+            logger.info(f"Expanded prompt: {original_prompt!r} -> {request.prompt!r}")
 
         # Dispatch to active backend
         if self._active_backend == "mlx":

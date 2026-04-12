@@ -73,7 +73,7 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `backend/flopsy/benchmark.py` — Inference benchmark harness (CLI + API)
 - `backend/flopsy/upscaler.py` — Real-ESRGAN + SwinIR super-resolution upscaling with tile mode
 - `backend/flopsy/face_restore.py` — GFPGAN face restoration with MPS fallback
-- `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file, expand_prompt_wildcards for A1111-style `{a|b|c}` syntax)
+- `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file, expand_prompt_variables for `$name` → `{val|val}` rewriting, expand_prompt_wildcards for A1111-style `{a|b|c}` syntax)
 - `backend/flopsy/log_stream.py` — WebSocket log stream: captures Python log records, ring buffer (200 lines), broadcasts to /ws/logs clients
 - `src/hooks/useJobQueue.ts` — Job queue WebSocket hook (submit, cancel, progress)
 - `src/hooks/useBackendLogs.ts` — Log stream WebSocket hook (backfill + live, 500 line cap)
@@ -86,6 +86,14 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `src/components/GenerateView.tsx` — Prompt form, canvas with live generation progress/preview, example prompts
 - `src/components/SettingsPanel.tsx` — Model selector (dropdown + eject), aspect ratio, size multiplier, steps/CFG/seed
 - `src-tauri/tauri.conf.json` — Tauri config, overlay title bar, traffic light positioning
+- `backend/flopsy/library.py` — LibraryManager (JSON-backed variables + saved prompts), `atomic_write_json` helper with parent-dir fsync, variable CRUD, saved prompt CRUD, `rename_variable` with cascade (rewrites `$refs` in saved prompts), `import_library` with replace/merge modes
+- `src/components/Library.tsx` — Library tab shell with Variables / Saved Prompts sub-tabs, Export/Import buttons (Tauri dialog + fs), empty states
+- `src/components/VariableEditor.tsx` — Two-column variable list + editor with inline validation and focus-on-Cancel delete confirmation
+- `src/components/SavedPromptEditor.tsx` — Two-column saved prompt list + detail view with copy-to-clipboard, load-into-generate, settings pills, delete confirmation
+- `src/components/PromptAutocomplete.tsx` — Generic WAI-ARIA combobox dropdown (reused across stages), caret-anchored positioning
+- `src/lib/caret-position.ts` — Vendored mirrored-div caret-to-pixel algorithm (historical `textarea-caret-position` npm package is unmaintained)
+- `src/hooks/useLibrary.ts` — Library client hook with React 19 `useOptimistic` + `useTransition` (no auto-rollback; error path toasts + refetch)
+- `src/lib/parsePins.ts` — Extracts inline `$name=value` pin syntax from prompt templates, returns cleaned prompt + pins map for backend
 
 ## Backend Management
 
@@ -95,6 +103,24 @@ The Tauri shell auto-spawns the Python backend on startup (`src-tauri/src/lib.rs
 # Manual restart — only needed when running the backend in isolation (no Tauri shell)
 lsof -ti:18423 | xargs kill -9; sleep 1; backend/.venv/bin/flopsy-backend
 ```
+
+## Smoke Testing (Tauri MCP)
+
+Flopsy uses `tauri-plugin-mcp` for automated UI smoke testing via MCP tools. This is the default way to test UI features — no manual testing or handoff needed.
+
+Setup: Rust plugin (`tauri-plugin-mcp` in Cargo.toml) creates a Unix socket server, guest-js bindings (`tauri-plugin-mcp` npm package) run event listeners in the webview, and `tauri-plugin-mcp-server` npm package bridges Claude Code to the socket. Config is in `.mcp.json`.
+
+How to use: build with `./build-and-run.sh` (debug build includes the MCP plugin), then use `mcp__tauri-mcp__*` tools — `query_page` (mode=map for element refs, state for URL/viewport, find_element for click targets), `click` (by ref or text selector), `type_text`, `take_screenshot`, `execute_js`. Start with `query_page(mode='app_info')` to discover the app, then `take_screenshot` to see current state.
+
+Gotchas:
+- MCP plugin is debug-only (`#[cfg(debug_assertions)]` in lib.rs) — release builds don't include it
+- Socket path is `/tmp/flopsy-mcp.sock` (not the default `/tmp/tauri-mcp.sock`) — configured in both lib.rs and `.mcp.json` via `TAURI_MCP_IPC_PATH` env var
+- `setupPluginListeners()` in `src/main.tsx` is required — without it, webview commands (click, type, query DOM, execute JS) hang while window management and screenshots still work
+- `.mcp.json` uses `node` directly instead of `npx` because ImageMagick's `import` binary shadows the ESM import statement
+- Backend must be running separately — the MCP plugin doesn't manage it. Use the `restart-backend` skill
+- After rebuilding the app, reconnect the MCP server via `/mcp`
+- Smoke test scripts live in `docs/smoke-tests/`
+- Always signal completion: inject a green in-app toast via `execute_js` + fire a macOS notification with `osascript` (see `docs/smoke-tests/prompt-library.md` for the snippet). Use red if tests fail.
 
 ## API Contract
 
@@ -199,3 +225,22 @@ The `api-contract-checker` agent can verify this.
 - When downloading HF models, must pass `variant="fp16"` to `from_pretrained` if fp16 weight files were downloaded
 - File download filter must not exclude `.txt` files (tokenizer needs `merges.txt`)
 - Featured models with non-standard repo layouts need `precomputed_variants` in sources.py
+
+### Prompt Library
+- Backing store: `~/.flopsy/library.json` (human-readable, shareable). Broken files are renamed to `library.json.broken-{timestamp}` on load failure — never overwritten — and the backend starts with an empty in-memory library plus a loud warning log
+- Atomic writes via `atomic_write_json` in `library.py`: write temp → fsync fd → `os.replace` → fsync parent dir. The parent-dir fsync is the piece naive implementations skip
+- `LibraryManager` lives on `app.state.library`, initialized in `lifespan`, injected into routes via the `get_library` dependency. Older code uses module-level globals (`engine`, `hw_profile`); new features should prefer `app.state` + `Depends`
+- Expansion pipeline in `engine.generate_image` is strict: `$variables` → `{a|b|c}` wildcards → backend dispatch. `expand_prompt_variables` takes a plain `dict[str, list[str]]` from `library.snapshot()`, not the manager itself — keeps the function pure. Short-circuits unless `$` is in at least one prompt
+- Unknown `$variable_name` passes through literally (logged as warning). A typo must not break generation
+- Variable name regex is ASCII-only: `^[a-z][a-z0-9_]*$`, max 32 chars. Values are unconstrained Unicode
+- Autocomplete on `$` uses `caret-position.ts` which only works for `<textarea>`, not `<input>`. The negative-prompt field is an `<input>` so it has NO autocomplete wiring — don't add `updateAutocomplete` calls there expecting them to work
+- Backend tests using FastAPI `TestClient` must use `with TestClient(app) as client:` to trigger `lifespan`, or override `get_library` via `app.dependency_overrides` to bypass
+- `useLibrary` mutations must run inside a `startTransition` (or React 19 Action). `useOptimistic` does NOT auto-rollback on error — the hook's catch block toasts and calls `refetch()` to resync
+- `rename_variable(old, new, cascade=True)` rewrites `$old` → `$new` in all saved prompt texts (word-boundary aware). Without cascade, references become orphaned — the UI should warn
+- Save preset flow: GenerateView passes (title, prompt, negativePrompt) up to App.tsx, which adds model_id + current settings and POSTs to `/api/library/prompts`. Settings include width/height/steps/guidance_scale/seed
+- Load preset flow: App.tsx seeds localStorage with preset settings, sets selectedModel + remixEntry, switches to Generate tab — the existing model-change sync effect picks up the seeded settings
+- Saved prompt routes mirror the variable pattern: `GET/POST /api/library/prompts`, `PATCH/DELETE /api/library/prompts/{sp_id}`
+- Pinning syntax `$name=value` overrides random variable picks for one generation. Parsed by `parsePins()` on the frontend before submission — backend receives clean `$name` prompt + separate `pins` dict. `expand_prompt_variables` in utils.py already supports the `pins` parameter
+- Autocomplete has two modes: `$partial` triggers variable name completion, `$name=partial` triggers pin value completion (shows the variable's values). Both share `PromptAutocomplete` — only the items list and replacement logic differ
+- Rename route: `POST /api/library/variables/{var_id}/rename` calls `library.rename_variable()` with cascade. `get_variable(var_id)` resolves id→name without loading the full list
+- Import/Export: `GET /api/library/export` returns full library JSON; `POST /api/library/import` accepts `{mode: "replace"|"merge", data: LibraryFile}`. Merge deduplicates by variable name (renames collisions with `_2` suffix) and prompt ID (skips duplicates). Frontend uses `@tauri-apps/plugin-dialog` (file picker) + `@tauri-apps/plugin-fs` (read/write) — both registered in `src-tauri/src/lib.rs` and `capabilities/default.json`

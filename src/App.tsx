@@ -27,13 +27,15 @@ import GenerateView from "./components/GenerateView";
 import ModelBrowser from "./components/ModelBrowser";
 import Gallery from "./components/Gallery";
 import BackendConsole from "./components/BackendConsole";
+import Library from "./components/Library";
 import ToastContainer, { ToastData } from "./components/Toast";
 import QueuePanel from "./components/QueuePanel";
 import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
 import { useJobQueue } from "./hooks/useJobQueue";
-import { ModelInfo, GalleryEntry, api } from "./lib/api";
+import { ModelInfo, GalleryEntry, SavedPrompt, api } from "./lib/api";
 import { truncate, getErrorMessage } from "./lib/formatting";
 import { loadJSON, saveJSON } from "./lib/storage";
+import { parsePins } from "./lib/parsePins";
 
 function settingsKey(modelId: string): string {
   return `flopsy:settings:${modelId}`;
@@ -175,6 +177,9 @@ export default function App() {
         } else if (e.key === "3") {
           e.preventDefault();
           setActiveSection("console");
+        } else if (e.key === "4") {
+          e.preventDefault();
+          setActiveSection("library");
         }
       }
     };
@@ -186,6 +191,9 @@ export default function App() {
     if (!selectedModel) return;
     setModelLoaded(true);
     const count = Math.max(1, settings.iterations);
+    const posParsed = parsePins(prompt);
+    const negParsed = parsePins(negativePrompt);
+    const pins = { ...posParsed.pins, ...negParsed.pins };
     try {
       // Submit in parallel — the backend worker is single-threaded so ordering
       // comes from the queue, not the order of these fire-and-forget posts.
@@ -193,13 +201,14 @@ export default function App() {
         Array.from({ length: count }, (_, i) =>
           submitJob("generate", {
             model_id: selectedModel.id,
-            prompt,
-            negative_prompt: negativePrompt,
+            prompt: posParsed.cleanPrompt,
+            negative_prompt: negParsed.cleanPrompt,
             width: settings.width,
             height: settings.height,
             steps: settings.steps,
             guidance_scale: settings.guidanceScale,
             seed: settings.seed === null ? null : settings.seed + i,
+            ...(Object.keys(pins).length > 0 ? { pins } : {}),
           }),
         ),
       );
@@ -249,12 +258,27 @@ export default function App() {
     });
   };
 
+  const applySettingsAndNavigate = useCallback((
+    model: ModelInfo,
+    genSettings: GenerationSettings,
+    entry: GalleryEntry,
+  ) => {
+    saveJSON(settingsKey(model.id), genSettings);
+    if (model.id !== selectedModel?.id) {
+      setSelectedModel(model);
+    } else {
+      setSettings(genSettings);
+    }
+    setRemixEntry(entry);
+    setActiveSection("generate");
+  }, [selectedModel]);
+
   const handleRemix = useCallback((entry: GalleryEntry) => {
     const model = models.find((m) => m.id === entry.model_id) ?? selectedModel;
     if (!model) return;
 
     const orientation = orientationFromDims(entry.width, entry.height);
-    const remixSettings: GenerationSettings = {
+    applySettingsAndNavigate(model, {
       width: entry.width,
       height: entry.height,
       steps: entry.steps,
@@ -264,20 +288,79 @@ export default function App() {
       selectedRatio: orientation === "square" ? "1:1" : null,
       orientation,
       sizeMultiplier: 1,
-    };
+    }, entry);
+  }, [models, selectedModel, applySettingsAndNavigate]);
 
-    // Seed localStorage so the model-change sync effect picks these up
-    // instead of reloading the previously-saved settings for this model.
-    saveJSON(settingsKey(model.id), remixSettings);
-
-    if (model.id !== selectedModel?.id) {
-      setSelectedModel(model);
-    } else {
-      setSettings(remixSettings);
+  const handleLoadPreset = useCallback((preset: SavedPrompt) => {
+    const model = models.find((m) => m.id === preset.model_id) ?? selectedModel;
+    if (!model) {
+      addToast({
+        type: "error",
+        title: "Model not found",
+        message: `Model ${preset.model_id} is not available locally.`,
+        autoDismiss: 5000,
+      });
+      return;
     }
-    setRemixEntry(entry);
-    setActiveSection("generate");
-  }, [models, selectedModel]);
+
+    applySettingsAndNavigate(model, {
+      width: preset.settings.width,
+      height: preset.settings.height,
+      steps: preset.settings.steps,
+      guidanceScale: preset.settings.guidance_scale,
+      seed: preset.settings.seed,
+      iterations: 1,
+      selectedRatio: null,
+      orientation: orientationFromDims(preset.settings.width, preset.settings.height),
+      sizeMultiplier: 1,
+    }, {
+      id: "",
+      prompt: preset.prompt,
+      negative_prompt: preset.negative_prompt,
+      model_id: model.id,
+      width: preset.settings.width,
+      height: preset.settings.height,
+      steps: preset.settings.steps,
+      guidance_scale: preset.settings.guidance_scale,
+      seed: preset.settings.seed ?? 0,
+      time_seconds: 0,
+      created_at: "",
+      has_image: false,
+    });
+  }, [models, selectedModel, addToast, applySettingsAndNavigate]);
+
+  const handleSavePreset = useCallback(async (title: string, prompt: string, negativePrompt: string) => {
+    if (!selectedModel) return;
+    try {
+      await api.library.prompts.create({
+        title,
+        prompt,
+        negative_prompt: negativePrompt,
+        model_id: selectedModel.id,
+        settings: {
+          width: settings.width,
+          height: settings.height,
+          steps: settings.steps,
+          guidance_scale: settings.guidanceScale,
+          seed: settings.seed,
+        },
+      });
+      addToast({
+        type: "success",
+        title: "Preset saved",
+        message: `"${truncate(title, 30)}" saved to library.`,
+        autoDismiss: 3000,
+      });
+    } catch (e) {
+      addToast({
+        type: "error",
+        title: "Save failed",
+        message: getErrorMessage(e, "Failed to save preset"),
+        autoDismiss: 5000,
+      });
+      throw e;
+    }
+  }, [selectedModel, settings, addToast]);
 
   const handleModelSelectFromBrowser = (model: ModelInfo) => {
     setSelectedModel(model);
@@ -346,6 +429,7 @@ export default function App() {
               <GenerateView
                 selectedModel={selectedModel}
                 onGenerate={handleGenerate}
+                onSavePreset={handleSavePreset}
                 lastCompleted={lastCompleted}
                 runningJob={runningJob}
                 remixEntry={remixEntry}
@@ -376,6 +460,12 @@ export default function App() {
           {activeSection === "console" && (
             <div className="app__section">
               <BackendConsole />
+            </div>
+          )}
+
+          {activeSection === "library" && (
+            <div className="app__section">
+              <Library onLoadPreset={handleLoadPreset} />
             </div>
           )}
 

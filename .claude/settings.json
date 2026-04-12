@@ -1,4 +1,10 @@
 {
+  "enabledPlugins": {
+    "swift-lsp@claude-plugins-official": false,
+    "gopls-lsp@claude-plugins-official": false,
+    "ruby-lsp@claude-plugins-official": false,
+    "serena@claude-plugins-official": false
+  },
   "hooks": {
     "PostToolUse": [
       {
@@ -17,6 +23,10 @@
             "type": "command",
             "command": "file=\"$CLAUDE_FILE_PATH\"; if [[ \"$file\" == */flopsy/*.py ]]; then /Users/rafael/Code/Flopsy/backend/.venv/bin/python -c 'from flopsy.server import app' 2>&1; fi",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "file=\"$CLAUDE_FILE_PATH\"; if [[ \"$file\" == */src/lib/api.ts || \"$file\" == */backend/flopsy/server.py ]]; then echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"API contract touched — consider running the api-contract-checker agent to verify src/lib/api.ts and backend/flopsy/server.py stay in sync.\"}}'; fi"
           }
         ]
       }

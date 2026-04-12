@@ -51,6 +51,7 @@ export interface GenerateRequest {
   steps?: number;
   guidance_scale?: number;
   seed?: number | null;
+  pins?: Record<string, string>;
 }
 
 export interface GenerateResponse {
@@ -79,6 +80,81 @@ export interface GalleryEntry {
   has_image: boolean;
 }
 
+// ── Library ─────────────────────────────────────────────────────
+
+export interface Variable {
+  id: string;
+  name: string;
+  values: string[];
+  created_at: number;
+  updated_at: number;
+}
+
+export interface VariableListResponse {
+  variables: Variable[];
+}
+
+export interface VariableCreateRequest {
+  name: string;
+  values: string[];
+}
+
+export interface VariableUpdateRequest {
+  name?: string;
+  values?: string[];
+}
+
+export interface RenameResult {
+  variable_id: string;
+  old_name: string;
+  new_name: string;
+  updated_prompt_ids: string[];
+}
+
+export interface ImportConflict {
+  kind: string;
+  original_name: string;
+  renamed_to: string;
+  reason: string;
+}
+
+export interface ImportResult {
+  imported_variables: number;
+  imported_prompts: number;
+  conflicts: ImportConflict[];
+}
+
+export interface SavedPromptSettings {
+  width: number;
+  height: number;
+  steps: number;
+  guidance_scale: number;
+  seed: number | null;
+}
+
+export interface SavedPrompt {
+  id: string;
+  title: string;
+  prompt: string;
+  negative_prompt: string;
+  model_id: string;
+  settings: SavedPromptSettings;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface SavedPromptListResponse {
+  prompts: SavedPrompt[];
+}
+
+export interface SavedPromptCreateRequest {
+  title: string;
+  prompt: string;
+  negative_prompt: string;
+  model_id: string;
+  settings: SavedPromptSettings;
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, {
     ...options,
@@ -88,6 +164,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     const detail = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(detail.detail || `Request failed: ${res.status}`);
   }
+  if (res.status === 204) return undefined as T;
   return res.json();
 }
 
@@ -375,4 +452,52 @@ export const api = {
     request<{ status: string }>(`/api/gallery/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
+
+  // ── Library ───────────────────────────────────────────────────
+  library: {
+    variables: {
+      list: (): Promise<VariableListResponse> =>
+        request("/api/library/variables"),
+      create: (body: VariableCreateRequest): Promise<Variable> =>
+        request("/api/library/variables", {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      update: (id: string, body: VariableUpdateRequest): Promise<Variable> =>
+        request(`/api/library/variables/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        }),
+      delete: (id: string): Promise<void> =>
+        request(`/api/library/variables/${id}`, { method: "DELETE" }),
+      rename: (id: string, newName: string, cascade = true): Promise<RenameResult> =>
+        request(`/api/library/variables/${id}/rename`, {
+          method: "POST",
+          body: JSON.stringify({ new_name: newName, cascade }),
+        }),
+    },
+    prompts: {
+      list: (): Promise<SavedPromptListResponse> =>
+        request("/api/library/prompts"),
+      create: (body: SavedPromptCreateRequest): Promise<SavedPrompt> =>
+        request("/api/library/prompts", {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      update: (id: string, body: Partial<SavedPromptCreateRequest>): Promise<SavedPrompt> =>
+        request(`/api/library/prompts/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        }),
+      delete: (id: string): Promise<void> =>
+        request(`/api/library/prompts/${id}`, { method: "DELETE" }),
+    },
+    export: (): Promise<Record<string, unknown>> =>
+      request("/api/library/export"),
+    import: (mode: "replace" | "merge", data: unknown): Promise<ImportResult> =>
+      request("/api/library/import", {
+        method: "POST",
+        body: JSON.stringify({ mode, data }),
+      }),
+  },
 };

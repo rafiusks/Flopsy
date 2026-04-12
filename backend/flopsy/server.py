@@ -11,9 +11,10 @@ import json
 import logging
 import re
 import uvicorn
+from typing import Literal
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 import aiohttp
@@ -30,10 +31,17 @@ from flopsy.sources import (
 from flopsy.job_queue import QueueManager, JobType, JobStatus
 from flopsy.utils import safe_model_name
 from flopsy.job_store import JobStore
+from flopsy.library import LibraryManager, LibraryFile, NotFoundError, NameCollisionError, SavedPromptSettings
 from flopsy.log_stream import install_log_handler, register_client, unregister_client, get_backfill
 
 logger = logging.getLogger("flopsy")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
+
+
+def get_library(request: Request) -> LibraryManager:
+    """FastAPI dependency that returns the LibraryManager from app.state."""
+    return request.app.state.library
+
 
 # ── Global state ──────────────────────────────────────────────────
 
@@ -57,6 +65,10 @@ async def lifespan(app: FastAPI):
     hw_profile = detect_hardware()
     available_backends = detect_available_backends()
     engine = InferenceEngine(profile=hw_profile)
+    library = LibraryManager(Path.home() / ".flopsy" / "library.json")
+    await library.load()
+    app.state.library = library
+    engine.set_library(library)
     download_mgr = DownloadManager()
     hf_source = HuggingFaceSource()
     civitai_source = CivitaiSource()
@@ -118,6 +130,7 @@ class GenerateRequest(BaseModel):
     steps: int = 20
     guidance_scale: float = 7.5
     seed: int | None = None
+    pins: dict[str, str] | None = None
 
 
 class GenerateResponse(BaseModel):
@@ -161,6 +174,247 @@ async def get_hardware():
     )
 
 
+# ── Library: variables ────────────────────────────────────────────
+
+class VariableResponse(BaseModel):
+    id: str
+    name: str
+    values: list[str]
+    created_at: int
+    updated_at: int
+
+
+class VariableListResponse(BaseModel):
+    variables: list[VariableResponse]
+
+
+class VariableCreateRequest(BaseModel):
+    name: str
+    values: list[str]
+
+    @field_validator("values")
+    @classmethod
+    def values_not_empty(cls, v: list[str]) -> list[str]:
+        if not v:
+            raise ValueError("values must not be empty")
+        return v
+
+
+class VariableUpdateRequest(BaseModel):
+    name: str | None = None
+    values: list[str] | None = None
+
+
+def _variable_to_response(v) -> VariableResponse:
+    return VariableResponse.model_validate(v.model_dump())
+
+
+@app.get("/api/library/variables", response_model=VariableListResponse)
+async def list_variables(library: LibraryManager = Depends(get_library)):
+    vars_ = await library.list_variables()
+    return VariableListResponse(variables=[_variable_to_response(v) for v in vars_])
+
+
+@app.post("/api/library/variables", response_model=VariableResponse, status_code=201)
+async def create_variable(
+    body: VariableCreateRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    try:
+        v = await library.create_variable(name=body.name, values=body.values)
+    except NameCollisionError as e:
+        raise HTTPException(409, str(e))
+    return _variable_to_response(v)
+
+
+@app.patch("/api/library/variables/{var_id}", response_model=VariableResponse)
+async def update_variable(
+    var_id: str,
+    body: VariableUpdateRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    patch = body.model_dump(exclude_unset=True)
+    try:
+        v = await library.update_variable(var_id, **patch)
+    except NotFoundError:
+        raise HTTPException(404, f"Variable {var_id} not found")
+    except NameCollisionError as e:
+        raise HTTPException(409, str(e))
+    return _variable_to_response(v)
+
+
+class VariableRenameRequest(BaseModel):
+    new_name: str
+    cascade: bool = True
+
+
+class RenameResultResponse(BaseModel):
+    variable_id: str
+    old_name: str
+    new_name: str
+    updated_prompt_ids: list[str]
+
+
+@app.post("/api/library/variables/{var_id}/rename", response_model=RenameResultResponse)
+async def rename_variable(
+    var_id: str,
+    body: VariableRenameRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    target = await library.get_variable(var_id)
+    if not target:
+        raise HTTPException(404, f"Variable {var_id} not found")
+    try:
+        result = await library.rename_variable(
+            target.name, body.new_name, cascade=body.cascade,
+        )
+    except NameCollisionError as e:
+        raise HTTPException(409, str(e))
+    except NotFoundError:
+        raise HTTPException(404, f"Variable {var_id} not found")
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return RenameResultResponse(
+        variable_id=result.variable_id,
+        old_name=result.old_name,
+        new_name=result.new_name,
+        updated_prompt_ids=result.updated_prompt_ids,
+    )
+
+
+@app.delete("/api/library/variables/{var_id}", status_code=204)
+async def delete_variable(var_id: str, library: LibraryManager = Depends(get_library)):
+    try:
+        await library.delete_variable(var_id)
+    except NotFoundError:
+        raise HTTPException(404, f"Variable {var_id} not found")
+    return Response(status_code=204)
+
+
+# ── Library: saved prompts ────────────────────────────────────────
+
+class SavedPromptResponse(BaseModel):
+    id: str
+    title: str
+    prompt: str
+    negative_prompt: str
+    model_id: str
+    settings: SavedPromptSettings
+    created_at: int
+    updated_at: int
+
+
+class SavedPromptListResponse(BaseModel):
+    prompts: list[SavedPromptResponse]
+
+
+class SavedPromptCreateRequest(BaseModel):
+    title: str
+    prompt: str
+    negative_prompt: str = ""
+    model_id: str
+    settings: SavedPromptSettings
+
+
+class SavedPromptUpdateRequest(BaseModel):
+    title: str | None = None
+    prompt: str | None = None
+    negative_prompt: str | None = None
+    model_id: str | None = None
+    settings: SavedPromptSettings | None = None
+
+
+def _saved_prompt_to_response(sp) -> SavedPromptResponse:
+    return SavedPromptResponse.model_validate(sp.model_dump())
+
+
+@app.get("/api/library/prompts", response_model=SavedPromptListResponse)
+async def list_saved_prompts(library: LibraryManager = Depends(get_library)):
+    prompts = await library.list_saved_prompts()
+    return SavedPromptListResponse(prompts=[_saved_prompt_to_response(sp) for sp in prompts])
+
+
+@app.post("/api/library/prompts", response_model=SavedPromptResponse, status_code=201)
+async def create_saved_prompt(
+    body: SavedPromptCreateRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    sp = await library.create_saved_prompt(
+        title=body.title,
+        prompt=body.prompt,
+        negative_prompt=body.negative_prompt,
+        model_id=body.model_id,
+        settings=body.settings,
+    )
+    return _saved_prompt_to_response(sp)
+
+
+@app.patch("/api/library/prompts/{sp_id}", response_model=SavedPromptResponse)
+async def update_saved_prompt(
+    sp_id: str,
+    body: SavedPromptUpdateRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    patch = body.model_dump(exclude_unset=True)
+    if "settings" in patch and patch["settings"] is not None:
+        patch["settings"] = SavedPromptSettings.model_validate(patch["settings"])
+    try:
+        sp = await library.update_saved_prompt(sp_id, **patch)
+    except NotFoundError:
+        raise HTTPException(404, f"Saved prompt {sp_id} not found")
+    return _saved_prompt_to_response(sp)
+
+
+@app.delete("/api/library/prompts/{sp_id}", status_code=204)
+async def delete_saved_prompt(sp_id: str, library: LibraryManager = Depends(get_library)):
+    try:
+        await library.delete_saved_prompt(sp_id)
+    except NotFoundError:
+        raise HTTPException(404, f"Saved prompt {sp_id} not found")
+    return Response(status_code=204)
+
+
+# ── Library: import/export ─────────────────────────────────────
+
+
+@app.get("/api/library/export")
+async def export_library(library: LibraryManager = Depends(get_library)):
+    return library.export_data()
+
+
+class ImportRequest(BaseModel):
+    mode: Literal["replace", "merge"]
+    data: LibraryFile
+
+
+class ImportConflict(BaseModel):
+    kind: str
+    original_name: str
+    renamed_to: str
+    reason: str
+
+
+class ImportResultResponse(BaseModel):
+    imported_variables: int
+    imported_prompts: int
+    conflicts: list[ImportConflict]
+
+
+@app.post("/api/library/import", response_model=ImportResultResponse)
+async def import_library(
+    body: ImportRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    imported_vars, imported_prompts, conflicts = await library.import_library(
+        mode=body.mode, data=body.data
+    )
+    return ImportResultResponse(
+        imported_variables=imported_vars,
+        imported_prompts=imported_prompts,
+        conflicts=[ImportConflict(**c) for c in conflicts],
+    )
+
+
 @app.post("/api/generate", response_model=GenerateResponse)
 async def generate(req: GenerateRequest):
     """Generate an image. This is the main event."""
@@ -181,6 +435,7 @@ async def generate(req: GenerateRequest):
             "steps": req.steps,
             "guidance_scale": req.guidance_scale,
             "seed": req.seed,
+            "pins": req.pins,
         })
         try:
             job = await queue_mgr.wait_for_job(job.id, timeout=600)

@@ -6,13 +6,16 @@
  * The canvas displays the most recent completed generation.
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ModelInfo, GalleryEntry, BASE_URL } from "../lib/api";
 import { QueueJob } from "@/hooks/useJobQueue";
+import PromptAutocomplete, { AutocompleteItem } from "./PromptAutocomplete";
+import { useLibrary } from "../hooks/useLibrary";
 
 interface Props {
   selectedModel: ModelInfo | null;
   onGenerate: (prompt: string, negativePrompt: string) => void;
+  onSavePreset?: (title: string, prompt: string, negativePrompt: string) => Promise<void>;
   lastCompleted: QueueJob | null;
   runningJob?: QueueJob | null;
   remixEntry?: GalleryEntry | null;
@@ -30,6 +33,7 @@ function formatBackendName(name: unknown): string {
 export default function GenerateView({
   selectedModel,
   onGenerate,
+  onSavePreset,
   lastCompleted,
   runningJob,
   remixEntry,
@@ -44,6 +48,30 @@ export default function GenerateView({
   const [showNegative, setShowNegative] = useState(
     () => localStorage.getItem("flopsy:show-negative") === "true",
   );
+
+  const { variables } = useLibrary();
+  const positivePromptRef = useRef<HTMLTextAreaElement | null>(null);
+  const [autocompleteOpen, setAutocompleteOpen] = useState(false);
+  const [autocompleteQuery, setAutocompleteQuery] = useState("");
+  const [autocompleteTarget, setAutocompleteTarget] =
+    useState<HTMLTextAreaElement | null>(null);
+  const [autocompleteCtx, setAutocompleteCtx] = useState<
+    { mode: "variable" } | { mode: "pin"; pinName: string }
+  >({ mode: "variable" });
+  const [savePopoverOpen, setSavePopoverOpen] = useState(false);
+  const [saveTitle, setSaveTitle] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const autocompleteItems: AutocompleteItem[] =
+    autocompleteCtx.mode === "pin"
+      ? (variables.find((v) => v.name === autocompleteCtx.pinName)?.values ?? []).map(
+          (val, i) => ({ id: `pin_${i}`, label: val, description: "" }),
+        )
+      : variables.map((v) => ({
+          id: v.id,
+          label: v.name,
+          description: `${v.values.length} values`,
+        }));
 
   useEffect(() => {
     localStorage.setItem("flopsy:prompt", prompt);
@@ -76,6 +104,58 @@ export default function GenerateView({
     onGenerate(prompt, negativePrompt);
   };
 
+  const updateAutocomplete = (textarea: HTMLTextAreaElement) => {
+    const before = textarea.value.substring(0, textarea.selectionStart);
+    // Pin mode: $name=partial
+    const pinMatch = before.match(/\$([a-z][a-z0-9_]*)=([^$\n{]*)$/);
+    if (pinMatch && variables.some((v) => v.name === pinMatch[1])) {
+      setAutocompleteOpen(true);
+      setAutocompleteCtx({ mode: "pin", pinName: pinMatch[1] });
+      setAutocompleteQuery(pinMatch[2].trim());
+      setAutocompleteTarget(textarea);
+      return;
+    }
+    // Variable mode: $partial
+    const match = before.match(/\$([a-z][a-z0-9_]*)?$/);
+    if (match) {
+      setAutocompleteOpen(true);
+      setAutocompleteCtx({ mode: "variable" });
+      setAutocompleteQuery(match[1] ?? "");
+      setAutocompleteTarget(textarea);
+    } else {
+      setAutocompleteOpen(false);
+    }
+  };
+
+  const handleAutocompleteSelect = (item: AutocompleteItem) => {
+    const ta = autocompleteTarget;
+    if (!ta) return;
+    const before = ta.value.substring(0, ta.selectionStart);
+    const after = ta.value.substring(ta.selectionStart);
+
+    let regex: RegExp;
+    let buildReplacement: (m: RegExpMatchArray) => string;
+    if (autocompleteCtx.mode === "pin") {
+      regex = /\$([a-z][a-z0-9_]*)=([^$\n{]*)$/;
+      buildReplacement = (m) => `$${m[1]}=${item.label}`;
+    } else {
+      regex = /\$([a-z][a-z0-9_]*)?$/;
+      buildReplacement = () => `$${item.label}`;
+    }
+
+    const m = before.match(regex);
+    if (!m) return;
+    const start = before.length - m[0].length;
+    const replacement = buildReplacement(m);
+    setPrompt(`${ta.value.substring(0, start)}${replacement}${after}`);
+    const cursorPos = start + replacement.length;
+    queueMicrotask(() => {
+      ta.setSelectionRange(cursorPos, cursorPos);
+      ta.focus();
+    });
+    setAutocompleteOpen(false);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
@@ -83,6 +163,15 @@ export default function GenerateView({
         onGenerate(prompt, negativePrompt);
       }
     }
+  };
+
+  const handleSaveSubmit = () => {
+    if (!onSavePreset || !saveTitle.trim() || saving) return;
+    setSaving(true);
+    onSavePreset(saveTitle.trim(), prompt, negativePrompt)
+      .then(() => setSavePopoverOpen(false))
+      .catch(console.error)
+      .finally(() => setSaving(false));
   };
 
   return (
@@ -164,6 +253,15 @@ export default function GenerateView({
         )}
       </div>
 
+      <PromptAutocomplete
+        textarea={autocompleteTarget}
+        items={autocompleteItems}
+        open={autocompleteOpen}
+        query={autocompleteQuery}
+        onSelect={handleAutocompleteSelect}
+        onClose={() => setAutocompleteOpen(false)}
+      />
+
       {/* Prompt bar */}
       <form className="prompt-bar" onSubmit={handleSubmit}>
         {/* Fast-gen badge */}
@@ -173,7 +271,9 @@ export default function GenerateView({
           </div>
         )}
 
-        {/* Negative prompt (collapsible) — hidden for fast-gen models */}
+        {/* Negative prompt (collapsible) — hidden for fast-gen models.
+            No autocomplete wire-up: the caret-position mirror-div only
+            produces correct coordinates for <textarea>. */}
         {!selectedModel?.fast_gen && showNegative && (
           <div className="prompt-bar__negative">
             <input
@@ -200,11 +300,45 @@ export default function GenerateView({
             </button>
           )}
 
+          {variables.length > 0 && (
+            <button
+              type="button"
+              className="prompt-bar__var-pill"
+              title="Insert variable (⌘4 to manage)"
+              onClick={() => {
+                const ta = positivePromptRef.current;
+                if (!ta) return;
+                const start = ta.selectionStart;
+                const newValue = `${ta.value.substring(0, start)}$${ta.value.substring(start)}`;
+                setPrompt(newValue);
+                queueMicrotask(() => {
+                  ta.setSelectionRange(start + 1, start + 1);
+                  ta.focus();
+                  updateAutocomplete(ta);
+                });
+              }}
+            >
+              $
+            </button>
+          )}
+
           <textarea
+            ref={positivePromptRef}
+            id="positive-prompt-ta"
             className="prompt-bar__input"
-            placeholder={selectedModel ? "Describe what you want to see..." : "Select a model first..."}
+            placeholder={
+              !selectedModel
+                ? "Select a model first..."
+                : variables.length > 0
+                  ? "Describe what you want to see... (type $ to use variables)"
+                  : "Describe what you want to see..."
+            }
             value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => {
+              setPrompt(e.target.value);
+              updateAutocomplete(e.target);
+            }}
+            onKeyUp={(e) => updateAutocomplete(e.currentTarget)}
             onKeyDown={handleKeyDown}
             rows={2}
             disabled={!selectedModel}
@@ -218,6 +352,56 @@ export default function GenerateView({
           >
             Generate
           </button>
+
+          {onSavePreset && (
+            <div className="prompt-bar__save-wrap">
+              <button
+                type="button"
+                className="prompt-bar__save"
+                disabled={!prompt.trim() || !selectedModel}
+                title="Save as preset"
+                onClick={() => {
+                  setSaveTitle(`Preset ${new Date().toLocaleDateString()}`);
+                  setSavePopoverOpen(true);
+                }}
+              >
+                &#x2606;
+              </button>
+              {savePopoverOpen && (
+                <div className="prompt-bar__save-popover">
+                  <input
+                    autoFocus
+                    className="prompt-bar__save-title"
+                    value={saveTitle}
+                    onChange={(e) => setSaveTitle(e.target.value)}
+                    placeholder="Preset title..."
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setSavePopoverOpen(false);
+                      if (e.key === "Enter" && saveTitle.trim()) {
+                        e.preventDefault();
+                        handleSaveSubmit();
+                      }
+                    }}
+                  />
+                  <div className="prompt-bar__save-actions">
+                    <button
+                      type="button"
+                      onClick={() => setSavePopoverOpen(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!saveTitle.trim() || saving}
+                      onClick={handleSaveSubmit}
+                    >
+                      {saving ? "Saving..." : "Save"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </form>
     </div>
