@@ -86,6 +86,12 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `src/components/GenerateView.tsx` — Prompt form, canvas with live generation progress/preview, example prompts
 - `src/components/SettingsPanel.tsx` — Model selector (dropdown + eject), aspect ratio, size multiplier, steps/CFG/seed
 - `src-tauri/tauri.conf.json` — Tauri config, overlay title bar, traffic light positioning
+- `backend/flopsy/library.py` — LibraryManager (JSON-backed variables + saved prompts), `atomic_write_json` helper with parent-dir fsync, variable CRUD with name collision + not-found errors
+- `src/components/Library.tsx` — Library tab shell with Variables / Saved Prompts sub-tabs, empty states
+- `src/components/VariableEditor.tsx` — Two-column variable list + editor with inline validation and focus-on-Cancel delete confirmation
+- `src/components/PromptAutocomplete.tsx` — Generic WAI-ARIA combobox dropdown (reused across stages), caret-anchored positioning
+- `src/lib/caret-position.ts` — Vendored mirrored-div caret-to-pixel algorithm (historical `textarea-caret-position` npm package is unmaintained)
+- `src/hooks/useLibrary.ts` — Library client hook with React 19 `useOptimistic` + `useTransition` (no auto-rollback; error path toasts + refetch)
 
 ## Backend Management
 
@@ -199,3 +205,14 @@ The `api-contract-checker` agent can verify this.
 - When downloading HF models, must pass `variant="fp16"` to `from_pretrained` if fp16 weight files were downloaded
 - File download filter must not exclude `.txt` files (tokenizer needs `merges.txt`)
 - Featured models with non-standard repo layouts need `precomputed_variants` in sources.py
+
+### Prompt Library
+- Backing store: `~/.flopsy/library.json` (human-readable, shareable). Broken files are renamed to `library.json.broken-{timestamp}` on load failure — never overwritten — and the backend starts with an empty in-memory library plus a loud warning log
+- Atomic writes via `atomic_write_json` in `library.py`: write temp → fsync fd → `os.replace` → fsync parent dir. The parent-dir fsync is the piece naive implementations skip
+- `LibraryManager` lives on `app.state.library`, initialized in `lifespan`, injected into routes via the `get_library` dependency. This is a **new** pattern for Flopsy — existing `server.py` code uses module-level globals (`engine`, `hw_profile`, etc.). New features should prefer `app.state` + `Depends`
+- Expansion pipeline in `engine.generate_image` is strict: `$variables` → `{a|b|c}` wildcards → backend dispatch. `expand_prompt_variables` takes a plain `dict[str, list[str]]` from `library.snapshot()`, not the manager itself — keeps the function pure. Short-circuits unless `$` is in at least one prompt
+- Unknown `$variable_name` passes through literally (logged as warning). A typo must not break generation
+- Variable name regex is ASCII-only: `^[a-z][a-z0-9_]*$`, max 32 chars. Values are unconstrained Unicode. Intentional — see spec `docs/superpowers/specs/2026-04-12-prompt-library-design.md`
+- Autocomplete on `$` uses `caret-position.ts` which only works for `<textarea>`, not `<input>`. The negative-prompt field is an `<input>` so it has NO autocomplete wiring — don't add `updateAutocomplete` calls there expecting them to work
+- Backend tests using FastAPI `TestClient` must use `with TestClient(app) as client:` to trigger `lifespan`, or override `get_library` via `app.dependency_overrides` to bypass
+- `useLibrary` mutations must run inside a `startTransition` (or React 19 Action). `useOptimistic` does NOT auto-rollback on error — the hook's catch block toasts and calls `refetch()` to resync
