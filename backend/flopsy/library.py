@@ -13,7 +13,14 @@ import os
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, Field
+
 logger = logging.getLogger(__name__)
+
+NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
+NAME_MAX_LEN = 32
+MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_ENTRIES_PER_LIST = 10_000
 
 
 def atomic_write_json(path: Path, data: Any) -> None:
@@ -46,3 +53,36 @@ def atomic_write_json(path: Path, data: Any) -> None:
         os.fsync(dir_fd)
     finally:
         os.close(dir_fd)
+
+
+class Variable(BaseModel):
+    id: str
+    name: str = Field(pattern=NAME_PATTERN, max_length=NAME_MAX_LEN)
+    values: list[str] = Field(min_length=1)
+    created_at: int
+    updated_at: int
+
+
+class SavedPromptSettings(BaseModel):
+    width: int
+    height: int
+    steps: int
+    guidance_scale: float
+    seed: int | None = None
+
+
+class SavedPrompt(BaseModel):
+    id: str
+    title: str
+    prompt: str
+    negative_prompt: str = ""
+    model_id: str
+    settings: SavedPromptSettings
+    created_at: int
+    updated_at: int
+
+
+class LibraryFile(BaseModel):
+    schema_version: int = 1
+    variables: list[Variable] = Field(default_factory=list)
+    saved_prompts: list[SavedPrompt] = Field(default_factory=list)
