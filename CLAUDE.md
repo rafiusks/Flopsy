@@ -73,7 +73,7 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `backend/flopsy/benchmark.py` — Inference benchmark harness (CLI + API)
 - `backend/flopsy/upscaler.py` — Real-ESRGAN + SwinIR super-resolution upscaling with tile mode
 - `backend/flopsy/face_restore.py` — GFPGAN face restoration with MPS fallback
-- `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file, expand_prompt_wildcards for A1111-style `{a|b|c}` syntax)
+- `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file, expand_prompt_variables for `$name` → `{val|val}` rewriting, expand_prompt_wildcards for A1111-style `{a|b|c}` syntax)
 - `backend/flopsy/log_stream.py` — WebSocket log stream: captures Python log records, ring buffer (200 lines), broadcasts to /ws/logs clients
 - `src/hooks/useJobQueue.ts` — Job queue WebSocket hook (submit, cancel, progress)
 - `src/hooks/useBackendLogs.ts` — Log stream WebSocket hook (backfill + live, 500 line cap)
@@ -210,10 +210,10 @@ The `api-contract-checker` agent can verify this.
 ### Prompt Library
 - Backing store: `~/.flopsy/library.json` (human-readable, shareable). Broken files are renamed to `library.json.broken-{timestamp}` on load failure — never overwritten — and the backend starts with an empty in-memory library plus a loud warning log
 - Atomic writes via `atomic_write_json` in `library.py`: write temp → fsync fd → `os.replace` → fsync parent dir. The parent-dir fsync is the piece naive implementations skip
-- `LibraryManager` lives on `app.state.library`, initialized in `lifespan`, injected into routes via the `get_library` dependency. This is a **new** pattern for Flopsy — existing `server.py` code uses module-level globals (`engine`, `hw_profile`, etc.). New features should prefer `app.state` + `Depends`
+- `LibraryManager` lives on `app.state.library`, initialized in `lifespan`, injected into routes via the `get_library` dependency. Older code uses module-level globals (`engine`, `hw_profile`); new features should prefer `app.state` + `Depends`
 - Expansion pipeline in `engine.generate_image` is strict: `$variables` → `{a|b|c}` wildcards → backend dispatch. `expand_prompt_variables` takes a plain `dict[str, list[str]]` from `library.snapshot()`, not the manager itself — keeps the function pure. Short-circuits unless `$` is in at least one prompt
 - Unknown `$variable_name` passes through literally (logged as warning). A typo must not break generation
-- Variable name regex is ASCII-only: `^[a-z][a-z0-9_]*$`, max 32 chars. Values are unconstrained Unicode. Intentional — see spec `docs/superpowers/specs/2026-04-12-prompt-library-design.md`
+- Variable name regex is ASCII-only: `^[a-z][a-z0-9_]*$`, max 32 chars. Values are unconstrained Unicode
 - Autocomplete on `$` uses `caret-position.ts` which only works for `<textarea>`, not `<input>`. The negative-prompt field is an `<input>` so it has NO autocomplete wiring — don't add `updateAutocomplete` calls there expecting them to work
 - Backend tests using FastAPI `TestClient` must use `with TestClient(app) as client:` to trigger `lifespan`, or override `get_library` via `app.dependency_overrides` to bypass
 - `useLibrary` mutations must run inside a `startTransition` (or React 19 Action). `useOptimistic` does NOT auto-rollback on error — the hook's catch block toasts and calls `refetch()` to resync
