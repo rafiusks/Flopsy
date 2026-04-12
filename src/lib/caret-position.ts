@@ -50,26 +50,30 @@ export interface CaretCoordinates {
   height: number;
 }
 
+let mirrorDiv: HTMLDivElement | null = null;
+
+function getMirrorDiv(): HTMLDivElement {
+  if (mirrorDiv && mirrorDiv.isConnected) return mirrorDiv;
+  mirrorDiv = document.createElement("div");
+  mirrorDiv.style.position = "absolute";
+  mirrorDiv.style.visibility = "hidden";
+  mirrorDiv.style.whiteSpace = "pre-wrap";
+  mirrorDiv.style.wordWrap = "break-word";
+  document.body.appendChild(mirrorDiv);
+  return mirrorDiv;
+}
+
 export function getCaretCoordinates(
   element: HTMLTextAreaElement,
   position: number,
 ): CaretCoordinates {
-  const div = document.createElement("div");
-  div.id = "input-textarea-caret-position-mirror-div";
-  document.body.appendChild(div);
-
-  const style = div.style;
+  const div = getMirrorDiv();
   const computed = window.getComputedStyle(element);
-
-  style.whiteSpace = "pre-wrap";
-  style.wordWrap = "break-word";
-  style.position = "absolute";
-  style.visibility = "hidden";
 
   for (const prop of PROPERTIES) {
     const value = computed[prop];
     if (value != null) {
-      (style as any)[prop] = value;
+      (div.style as any)[prop] = value;
     }
   }
 
@@ -85,6 +89,7 @@ export function getCaretCoordinates(
     height: parseInt(computed.lineHeight, 10),
   };
 
-  document.body.removeChild(div);
+  div.removeChild(span);
+  div.textContent = "";
   return coordinates;
 }

@@ -433,14 +433,14 @@ class InferenceEngine:
             torch.randint(0, 2**32 - 1, (1,)).item()
         )
 
-        # Pre-pass: expand $name variable refs into {a|b|c} wildcard groups.
-        # Must come before the wildcard pass so the wildcard pass picks from
-        # the variable's values. Unknown names pass through literally.
+        # Variable pre-pass must precede wildcard expansion so the wildcard
+        # pass can pick from each variable's values.
         original_prompt = request.prompt
-        variables = self._library.snapshot() if self._library else {}
-        request.prompt = expand_prompt_variables(request.prompt, variables)
-        if request.negative_prompt:
-            request.negative_prompt = expand_prompt_variables(request.negative_prompt, variables)
+        if self._library and ("$" in request.prompt or "$" in (request.negative_prompt or "")):
+            variables = self._library.snapshot()
+            request.prompt = expand_prompt_variables(request.prompt, variables)
+            if request.negative_prompt:
+                request.negative_prompt = expand_prompt_variables(request.negative_prompt, variables)
 
         # Wildcards keyed on the resolved seed so remixes reproduce the same picks.
         # Negative prompt uses a decorrelated stream so it doesn't mirror positive picks.

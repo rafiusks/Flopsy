@@ -64,8 +64,7 @@ async def lifespan(app: FastAPI):
     hw_profile = detect_hardware()
     available_backends = detect_available_backends()
     engine = InferenceEngine(profile=hw_profile)
-    from pathlib import Path as _Path
-    library = LibraryManager(_Path.home() / ".flopsy" / "library.json")
+    library = LibraryManager(Path.home() / ".flopsy" / "library.json")
     await library.load()
     app.state.library = library
     engine.set_library(library)
@@ -205,13 +204,7 @@ class VariableUpdateRequest(BaseModel):
 
 
 def _variable_to_response(v) -> VariableResponse:
-    return VariableResponse(
-        id=v.id,
-        name=v.name,
-        values=list(v.values),
-        created_at=v.created_at,
-        updated_at=v.updated_at,
-    )
+    return VariableResponse.model_validate(v.model_dump())
 
 
 @app.get("/api/library/variables", response_model=VariableListResponse)
@@ -229,8 +222,6 @@ async def create_variable(
         v = await library.create_variable(name=body.name, values=body.values)
     except NameCollisionError as e:
         raise HTTPException(409, str(e))
-    except ValueError as e:
-        raise HTTPException(400, str(e))
     return _variable_to_response(v)
 
 

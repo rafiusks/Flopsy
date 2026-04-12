@@ -112,6 +112,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     const detail = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(detail.detail || `Request failed: ${res.status}`);
   }
+  if (res.status === 204) return undefined as T;
   return res.json();
 }
 
@@ -416,10 +417,7 @@ export const api = {
           body: JSON.stringify(body),
         }),
       delete: (id: string): Promise<void> =>
-        fetch(`${BASE_URL}/api/library/variables/${id}`, { method: "DELETE" })
-          .then((r) => {
-            if (!r.ok) throw new Error(`Delete failed: ${r.status}`);
-          }),
+        request(`/api/library/variables/${id}`, { method: "DELETE" }),
     },
   },
 };

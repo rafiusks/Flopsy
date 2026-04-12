@@ -6,7 +6,7 @@
  * The canvas displays the most recent completed generation.
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ModelInfo, GalleryEntry, BASE_URL } from "../lib/api";
 import { QueueJob } from "@/hooks/useJobQueue";
 import PromptAutocomplete, { AutocompleteItem } from "./PromptAutocomplete";
@@ -48,6 +48,7 @@ export default function GenerateView({
   );
 
   const { variables } = useLibrary();
+  const positivePromptRef = useRef<HTMLTextAreaElement | null>(null);
   const [autocompleteOpen, setAutocompleteOpen] = useState(false);
   const [autocompleteQuery, setAutocompleteQuery] = useState("");
   const [autocompleteTarget, setAutocompleteTarget] =
@@ -111,11 +112,7 @@ export default function GenerateView({
     if (!match) return;
     const start = before.length - match[0].length;
     const newValue = `${ta.value.substring(0, start)}$${item.label}${after}`;
-    if (ta.id === "positive-prompt-ta") {
-      setPrompt(newValue);
-    } else if (ta.id === "negative-prompt-ta") {
-      setNegativePrompt(newValue);
-    }
+    setPrompt(newValue);
     const cursorPos = start + item.label.length + 1;
     queueMicrotask(() => {
       ta.setSelectionRange(cursorPos, cursorPos);
@@ -230,21 +227,16 @@ export default function GenerateView({
           </div>
         )}
 
-        {/* Negative prompt (collapsible) — hidden for fast-gen models */}
+        {/* Negative prompt (collapsible) — hidden for fast-gen models.
+            No autocomplete wire-up: the caret-position mirror-div only
+            produces correct coordinates for <textarea>. */}
         {!selectedModel?.fast_gen && showNegative && (
           <div className="prompt-bar__negative">
             <input
-              id="negative-prompt-ta"
               type="text"
               className="prompt-bar__neg-input"
               value={negativePrompt}
-              onChange={(e) => {
-                setNegativePrompt(e.target.value);
-                updateAutocomplete(e.target as unknown as HTMLTextAreaElement);
-              }}
-              onKeyUp={(e) =>
-                updateAutocomplete(e.currentTarget as unknown as HTMLTextAreaElement)
-              }
+              onChange={(e) => setNegativePrompt(e.target.value)}
               placeholder="Negative prompt — what to avoid..."
             />
           </div>
@@ -270,7 +262,7 @@ export default function GenerateView({
               className="prompt-bar__var-pill"
               title="Insert variable (⌘4 to manage)"
               onClick={() => {
-                const ta = document.getElementById("positive-prompt-ta") as HTMLTextAreaElement | null;
+                const ta = positivePromptRef.current;
                 if (!ta) return;
                 const start = ta.selectionStart;
                 const newValue = `${ta.value.substring(0, start)}$${ta.value.substring(start)}`;
@@ -287,6 +279,7 @@ export default function GenerateView({
           )}
 
           <textarea
+            ref={positivePromptRef}
             id="positive-prompt-ta"
             className="prompt-bar__input"
             placeholder={

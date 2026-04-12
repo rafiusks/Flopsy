@@ -37,7 +37,9 @@ export default function VariableEditor({
     v.name.toLowerCase().includes(search.toLowerCase()),
   );
 
-  // Sync drafts when selection changes.
+  // Re-sync drafts only when the selected row changes (selectedId), not on
+  // every parent re-render — `selected` is derived via find() so it's a new
+  // reference each render, which would thrash the drafts mid-edit.
   useEffect(() => {
     if (selected) {
       setDraftName(selected.name);
