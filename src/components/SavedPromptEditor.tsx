@@ -6,8 +6,8 @@ interface Props {
   prompts: SavedPrompt[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onUpdate: (id: string, patch: { title?: string; prompt?: string; negative_prompt?: string }) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
+  onUpdate: (id: string, patch: { title?: string; prompt?: string; negative_prompt?: string }) => Promise<unknown>;
+  onDelete: (id: string) => Promise<unknown>;
   onLoad: (prompt: SavedPrompt) => void;
 }
 

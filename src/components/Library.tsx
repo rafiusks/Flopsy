@@ -2,7 +2,7 @@
  * Library — tab shell with Variables / Saved Prompts sub-tabs.
  */
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import VariableEditor from "./VariableEditor";
 import SavedPromptEditor from "./SavedPromptEditor";
 import { useLibrary } from "../hooks/useLibrary";
@@ -25,10 +25,19 @@ export default function Library({ onLoadPreset }: Props) {
     error,
     createVariable,
     updateVariable,
+    renameVariable,
     deleteVariable,
     updatePrompt,
     deletePrompt,
   } = useLibrary();
+
+  const savedPromptCount = useCallback(
+    (varName: string) => {
+      const pattern = new RegExp("\\$" + varName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![a-z0-9_])");
+      return prompts.filter((p) => pattern.test(p.prompt) || pattern.test(p.negative_prompt)).length;
+    },
+    [prompts],
+  );
 
   if (loading) {
     return <div className="library__loading">Loading library...</div>;
@@ -68,10 +77,10 @@ export default function Library({ onLoadPreset }: Props) {
               const v = await createVariable({ name, values });
               setSelectedVarId(v.id);
             }}
-            onUpdate={async (id, patch) => {
-              await updateVariable(id, patch);
-            }}
+            onUpdate={updateVariable}
+            onRename={renameVariable}
             onDelete={deleteVariable}
+            savedPromptCount={savedPromptCount}
           />
         )}
         {subTab === "prompts" && (
@@ -79,9 +88,7 @@ export default function Library({ onLoadPreset }: Props) {
             prompts={prompts}
             selectedId={selectedPromptId}
             onSelect={setSelectedPromptId}
-            onUpdate={async (id, patch) => {
-              await updatePrompt(id, patch);
-            }}
+            onUpdate={updatePrompt}
             onDelete={deletePrompt}
             onLoad={onLoadPreset}
           />

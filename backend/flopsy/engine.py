@@ -64,6 +64,7 @@ class GenerationRequest:
     steps: int = 20
     guidance_scale: float = 7.5
     seed: int | None = None
+    pins: dict[str, str] | None = None
     # Performance tuning (optional -- defaults applied at load time)
     deepcache_interval: int | None = None   # None = use load-time default (3)
     tome_ratio: float | None = None         # None = use load-time default (0.4)
@@ -438,9 +439,10 @@ class InferenceEngine:
         original_prompt = request.prompt
         if self._library and ("$" in request.prompt or "$" in (request.negative_prompt or "")):
             variables = self._library.snapshot()
-            request.prompt = expand_prompt_variables(request.prompt, variables)
+            pins = request.pins or {}
+            request.prompt = expand_prompt_variables(request.prompt, variables, pins=pins)
             if request.negative_prompt:
-                request.negative_prompt = expand_prompt_variables(request.negative_prompt, variables)
+                request.negative_prompt = expand_prompt_variables(request.negative_prompt, variables, pins=pins)
 
         # Wildcards keyed on the resolved seed so remixes reproduce the same picks.
         # Negative prompt uses a decorrelated stream so it doesn't mirror positive picks.

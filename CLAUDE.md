@@ -93,6 +93,7 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `src/components/PromptAutocomplete.tsx` — Generic WAI-ARIA combobox dropdown (reused across stages), caret-anchored positioning
 - `src/lib/caret-position.ts` — Vendored mirrored-div caret-to-pixel algorithm (historical `textarea-caret-position` npm package is unmaintained)
 - `src/hooks/useLibrary.ts` — Library client hook with React 19 `useOptimistic` + `useTransition` (no auto-rollback; error path toasts + refetch)
+- `src/lib/parsePins.ts` — Extracts inline `$name=value` pin syntax from prompt templates, returns cleaned prompt + pins map for backend
 
 ## Backend Management
 
@@ -221,3 +222,6 @@ The `api-contract-checker` agent can verify this.
 - Save preset flow: GenerateView passes (title, prompt, negativePrompt) up to App.tsx, which adds model_id + current settings and POSTs to `/api/library/prompts`. Settings include width/height/steps/guidance_scale/seed
 - Load preset flow: App.tsx seeds localStorage with preset settings, sets selectedModel + remixEntry, switches to Generate tab — the existing model-change sync effect picks up the seeded settings
 - Saved prompt routes mirror the variable pattern: `GET/POST /api/library/prompts`, `PATCH/DELETE /api/library/prompts/{sp_id}`
+- Pinning syntax `$name=value` overrides random variable picks for one generation. Parsed by `parsePins()` on the frontend before submission — backend receives clean `$name` prompt + separate `pins` dict. `expand_prompt_variables` in utils.py already supports the `pins` parameter
+- Autocomplete has two modes: `$partial` triggers variable name completion, `$name=partial` triggers pin value completion (shows the variable's values). Both share `PromptAutocomplete` — only the items list and replacement logic differ
+- Rename route: `POST /api/library/variables/{var_id}/rename` calls `library.rename_variable()` with cascade. `get_variable(var_id)` resolves id→name without loading the full list

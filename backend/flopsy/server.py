@@ -129,6 +129,7 @@ class GenerateRequest(BaseModel):
     steps: int = 20
     guidance_scale: float = 7.5
     seed: int | None = None
+    pins: dict[str, str] | None = None
 
 
 class GenerateResponse(BaseModel):
@@ -239,6 +240,45 @@ async def update_variable(
     except NameCollisionError as e:
         raise HTTPException(409, str(e))
     return _variable_to_response(v)
+
+
+class VariableRenameRequest(BaseModel):
+    new_name: str
+    cascade: bool = True
+
+
+class RenameResultResponse(BaseModel):
+    variable_id: str
+    old_name: str
+    new_name: str
+    updated_prompt_ids: list[str]
+
+
+@app.post("/api/library/variables/{var_id}/rename", response_model=RenameResultResponse)
+async def rename_variable(
+    var_id: str,
+    body: VariableRenameRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    target = await library.get_variable(var_id)
+    if not target:
+        raise HTTPException(404, f"Variable {var_id} not found")
+    try:
+        result = await library.rename_variable(
+            target.name, body.new_name, cascade=body.cascade,
+        )
+    except NameCollisionError as e:
+        raise HTTPException(409, str(e))
+    except NotFoundError:
+        raise HTTPException(404, f"Variable {var_id} not found")
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return RenameResultResponse(
+        variable_id=result.variable_id,
+        old_name=result.old_name,
+        new_name=result.new_name,
+        updated_prompt_ids=result.updated_prompt_ids,
+    )
 
 
 @app.delete("/api/library/variables/{var_id}", status_code=204)
@@ -353,6 +393,7 @@ async def generate(req: GenerateRequest):
             "steps": req.steps,
             "guidance_scale": req.guidance_scale,
             "seed": req.seed,
+            "pins": req.pins,
         })
         try:
             job = await queue_mgr.wait_for_job(job.id, timeout=600)

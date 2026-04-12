@@ -3891,6 +3891,13 @@ body {
   cursor: pointer;
 }
 
+.variable-editor__orphan-warning {
+  color: #fbbf24;
+  font-size: 12px;
+  margin: 4px 0 8px;
+  line-height: 1.4;
+}
+
 .variable-editor__label {
   display: block;
   color: var(--text-secondary);

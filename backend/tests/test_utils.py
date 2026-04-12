@@ -128,6 +128,17 @@ def test_expand_prompt_variables_pin_unknown_variable() -> None:
     assert result == "a literal value"
 
 
+def test_expand_prompt_variables_pin_value_not_in_list() -> None:
+    from flopsy.utils import expand_prompt_variables
+
+    result = expand_prompt_variables(
+        "a $subject",
+        variables={"subject": ["cat"]},
+        pins={"subject": "mouse"},
+    )
+    assert result == "a mouse"
+
+
 def test_expand_prompt_variables_adjacent_identifiers() -> None:
     from flopsy.utils import expand_prompt_variables
 

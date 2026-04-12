@@ -172,6 +172,10 @@ class LibraryManager:
     async def list_variables(self) -> list[Variable]:
         return list(self._data.variables)
 
+    async def get_variable(self, var_id: str) -> Variable | None:
+        """Look up a variable by ID. Lock-free read."""
+        return next((v for v in self._data.variables if v.id == var_id), None)
+
     async def create_variable(self, *, name: str, values: list[str]) -> Variable:
         async with self._lock:
             if any(v.name == name for v in self._data.variables):

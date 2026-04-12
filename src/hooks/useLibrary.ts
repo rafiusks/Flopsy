@@ -3,6 +3,7 @@ import {
   Variable,
   VariableCreateRequest,
   VariableUpdateRequest,
+  RenameResult,
   SavedPrompt,
   SavedPromptCreateRequest,
   api,
@@ -129,6 +130,39 @@ export function useLibrary() {
     [applyOptimisticVariable, refetch, variables],
   );
 
+  const renameVariable = useCallback(
+    (id: string, newName: string, cascade = true) =>
+      new Promise<RenameResult>((resolve, reject) => {
+        startTx(async () => {
+          const existing = variables.find((v) => v.id === id);
+          if (!existing) {
+            reject(new Error(`Variable ${id} not found`));
+            return;
+          }
+          applyOptimisticVariable({
+            type: "update",
+            variable: { ...existing, name: newName, updated_at: Math.floor(Date.now() / 1000) },
+          });
+          try {
+            const result = await api.library.variables.rename(id, newName, cascade);
+            setVariables((prev) =>
+              prev.map((v) => (v.id === id ? { ...v, name: newName, updated_at: Math.floor(Date.now() / 1000) } : v)),
+            );
+            // Cascade may have rewritten $refs in saved prompts — refetch only prompts
+            if (cascade && result.updated_prompt_ids.length > 0) {
+              const res = await api.library.prompts.list();
+              setPrompts(res.prompts);
+            }
+            resolve(result);
+          } catch (e) {
+            await refetch();
+            reject(e);
+          }
+        });
+      }),
+    [applyOptimisticVariable, refetch, variables],
+  );
+
   const deleteVariable = useCallback(
     (id: string) =>
       new Promise<void>((resolve, reject) => {
@@ -226,6 +260,7 @@ export function useLibrary() {
     refetch,
     createVariable,
     updateVariable,
+    renameVariable,
     deleteVariable,
     createPrompt,
     updatePrompt,

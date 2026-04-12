@@ -55,15 +55,23 @@ export default function GenerateView({
   const [autocompleteQuery, setAutocompleteQuery] = useState("");
   const [autocompleteTarget, setAutocompleteTarget] =
     useState<HTMLTextAreaElement | null>(null);
+  const [autocompleteCtx, setAutocompleteCtx] = useState<
+    { mode: "variable" } | { mode: "pin"; pinName: string }
+  >({ mode: "variable" });
   const [savePopoverOpen, setSavePopoverOpen] = useState(false);
   const [saveTitle, setSaveTitle] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const autocompleteItems: AutocompleteItem[] = variables.map((v) => ({
-    id: v.id,
-    label: v.name,
-    description: `${v.values.length} values`,
-  }));
+  const autocompleteItems: AutocompleteItem[] =
+    autocompleteCtx.mode === "pin"
+      ? (variables.find((v) => v.name === autocompleteCtx.pinName)?.values ?? []).map(
+          (val, i) => ({ id: `pin_${i}`, label: val, description: "" }),
+        )
+      : variables.map((v) => ({
+          id: v.id,
+          label: v.name,
+          description: `${v.values.length} values`,
+        }));
 
   useEffect(() => {
     localStorage.setItem("flopsy:prompt", prompt);
@@ -98,9 +106,20 @@ export default function GenerateView({
 
   const updateAutocomplete = (textarea: HTMLTextAreaElement) => {
     const before = textarea.value.substring(0, textarea.selectionStart);
+    // Pin mode: $name=partial
+    const pinMatch = before.match(/\$([a-z][a-z0-9_]*)=([^$\n{]*)$/);
+    if (pinMatch && variables.some((v) => v.name === pinMatch[1])) {
+      setAutocompleteOpen(true);
+      setAutocompleteCtx({ mode: "pin", pinName: pinMatch[1] });
+      setAutocompleteQuery(pinMatch[2].trim());
+      setAutocompleteTarget(textarea);
+      return;
+    }
+    // Variable mode: $partial
     const match = before.match(/\$([a-z][a-z0-9_]*)?$/);
     if (match) {
       setAutocompleteOpen(true);
+      setAutocompleteCtx({ mode: "variable" });
       setAutocompleteQuery(match[1] ?? "");
       setAutocompleteTarget(textarea);
     } else {
@@ -113,12 +132,23 @@ export default function GenerateView({
     if (!ta) return;
     const before = ta.value.substring(0, ta.selectionStart);
     const after = ta.value.substring(ta.selectionStart);
-    const match = before.match(/\$([a-z][a-z0-9_]*)?$/);
-    if (!match) return;
-    const start = before.length - match[0].length;
-    const newValue = `${ta.value.substring(0, start)}$${item.label}${after}`;
-    setPrompt(newValue);
-    const cursorPos = start + item.label.length + 1;
+
+    let regex: RegExp;
+    let buildReplacement: (m: RegExpMatchArray) => string;
+    if (autocompleteCtx.mode === "pin") {
+      regex = /\$([a-z][a-z0-9_]*)=([^$\n{]*)$/;
+      buildReplacement = (m) => `$${m[1]}=${item.label}`;
+    } else {
+      regex = /\$([a-z][a-z0-9_]*)?$/;
+      buildReplacement = () => `$${item.label}`;
+    }
+
+    const m = before.match(regex);
+    if (!m) return;
+    const start = before.length - m[0].length;
+    const replacement = buildReplacement(m);
+    setPrompt(`${ta.value.substring(0, start)}${replacement}${after}`);
+    const cursorPos = start + replacement.length;
     queueMicrotask(() => {
       ta.setSelectionRange(cursorPos, cursorPos);
       ta.focus();

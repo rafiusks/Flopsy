@@ -35,6 +35,7 @@ import { useJobQueue } from "./hooks/useJobQueue";
 import { ModelInfo, GalleryEntry, SavedPrompt, api } from "./lib/api";
 import { truncate, getErrorMessage } from "./lib/formatting";
 import { loadJSON, saveJSON } from "./lib/storage";
+import { parsePins } from "./lib/parsePins";
 
 function settingsKey(modelId: string): string {
   return `flopsy:settings:${modelId}`;
@@ -190,6 +191,9 @@ export default function App() {
     if (!selectedModel) return;
     setModelLoaded(true);
     const count = Math.max(1, settings.iterations);
+    const posParsed = parsePins(prompt);
+    const negParsed = parsePins(negativePrompt);
+    const pins = { ...posParsed.pins, ...negParsed.pins };
     try {
       // Submit in parallel — the backend worker is single-threaded so ordering
       // comes from the queue, not the order of these fire-and-forget posts.
@@ -197,13 +201,14 @@ export default function App() {
         Array.from({ length: count }, (_, i) =>
           submitJob("generate", {
             model_id: selectedModel.id,
-            prompt,
-            negative_prompt: negativePrompt,
+            prompt: posParsed.cleanPrompt,
+            negative_prompt: negParsed.cleanPrompt,
             width: settings.width,
             height: settings.height,
             steps: settings.steps,
             guidance_scale: settings.guidanceScale,
             seed: settings.seed === null ? null : settings.seed + i,
+            ...(Object.keys(pins).length > 0 ? { pins } : {}),
           }),
         ),
       );

@@ -11,9 +11,11 @@ interface Props {
   variables: Variable[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onCreate: (name: string, values: string[]) => Promise<void>;
-  onUpdate: (id: string, patch: { name?: string; values?: string[] }) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
+  onCreate: (name: string, values: string[]) => Promise<unknown>;
+  onUpdate: (id: string, patch: { name?: string; values?: string[] }) => Promise<unknown>;
+  onRename: (id: string, newName: string) => Promise<unknown>;
+  onDelete: (id: string) => Promise<unknown>;
+  savedPromptCount?: (variableName: string) => number;
 }
 
 const NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
@@ -24,7 +26,9 @@ export default function VariableEditor({
   onSelect,
   onCreate,
   onUpdate,
+  onRename,
   onDelete,
+  savedPromptCount,
 }: Props) {
   const [search, setSearch] = useState("");
   const [draftName, setDraftName] = useState("");
@@ -33,6 +37,9 @@ export default function VariableEditor({
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const selected = variables.find((v) => v.id === selectedId) ?? null;
+  const deleteRefCount = confirmDelete && selected
+    ? (savedPromptCount?.(selected.name) ?? 0)
+    : 0;
   const filtered = variables.filter((v) =>
     v.name.toLowerCase().includes(search.toLowerCase()),
   );
@@ -62,7 +69,7 @@ export default function VariableEditor({
       return;
     }
     try {
-      await onUpdate(selected.id, { name: draftName });
+      await onRename(selected.id, draftName);
       setNameError(null);
     } catch (e) {
       setNameError(e instanceof Error ? e.message : "Failed to rename");
@@ -182,6 +189,13 @@ export default function VariableEditor({
             {confirmDelete && (
               <div className="variable-editor__confirm">
                 <p>Delete ${selected.name}?</p>
+                {deleteRefCount > 0 && (
+                  <p className="variable-editor__orphan-warning">
+                    {deleteRefCount === 1
+                      ? "1 saved prompt references this variable and will have an orphan $reference."
+                      : `${deleteRefCount} saved prompts reference this variable and will have orphan $references.`}
+                  </p>
+                )}
                 <button
                   autoFocus
                   className="variable-editor__confirm-cancel"

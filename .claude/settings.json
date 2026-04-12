@@ -1,4 +1,10 @@
 {
+  "enabledPlugins": {
+    "swift-lsp@claude-plugins-official": false,
+    "gopls-lsp@claude-plugins-official": false,
+    "ruby-lsp@claude-plugins-official": false,
+    "serena@claude-plugins-official": false
+  },
   "hooks": {
     "PostToolUse": [
       {

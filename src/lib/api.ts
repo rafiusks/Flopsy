@@ -51,6 +51,7 @@ export interface GenerateRequest {
   steps?: number;
   guidance_scale?: number;
   seed?: number | null;
+  pins?: Record<string, string>;
 }
 
 export interface GenerateResponse {
@@ -101,6 +102,13 @@ export interface VariableCreateRequest {
 export interface VariableUpdateRequest {
   name?: string;
   values?: string[];
+}
+
+export interface RenameResult {
+  variable_id: string;
+  old_name: string;
+  new_name: string;
+  updated_prompt_ids: string[];
 }
 
 export interface SavedPromptSettings {
@@ -449,6 +457,11 @@ export const api = {
         }),
       delete: (id: string): Promise<void> =>
         request(`/api/library/variables/${id}`, { method: "DELETE" }),
+      rename: (id: string, newName: string, cascade = true): Promise<RenameResult> =>
+        request(`/api/library/variables/${id}/rename`, {
+          method: "POST",
+          body: JSON.stringify({ new_name: newName, cascade }),
+        }),
     },
     prompts: {
       list: (): Promise<SavedPromptListResponse> =>
