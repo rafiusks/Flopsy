@@ -35,7 +35,11 @@ def atomic_write_json(path: Path, data: Any) -> None:
     finally:
         os.close(fd)
 
-    os.replace(tmp, path)
+    try:
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
     dir_fd = os.open(path.parent, os.O_RDONLY)
     try:

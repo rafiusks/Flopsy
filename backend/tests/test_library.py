@@ -3,8 +3,6 @@
 import json
 from pathlib import Path
 
-import pytest
-
 
 def test_atomic_write_json_creates_file(tmp_path: Path) -> None:
     from flopsy.library import atomic_write_json
