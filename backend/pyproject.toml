@@ -17,6 +17,7 @@ dependencies = [
     "psutil>=5.9.0",
     "aiohttp>=3.9.0",
     "protobuf>=3.20.0",
+    "python-ulid>=2.7",
 ]
 
 [project.optional-dependencies]
