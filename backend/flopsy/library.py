@@ -11,9 +11,12 @@ import asyncio
 import json
 import logging
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from ulid import ULID
 
 from pydantic import BaseModel, Field
 
@@ -94,6 +97,14 @@ class LibraryFormatError(Exception):
     """Raised when library.json is unloadable (corrupt, oversized, unknown schema)."""
 
 
+class NotFoundError(Exception):
+    """Raised when update/delete targets an unknown id."""
+
+
+class NameCollisionError(Exception):
+    """Raised when create/rename would produce a duplicate variable name."""
+
+
 class LibraryManager:
     """Manages the library.json backing store with an asyncio lock.
 
@@ -147,3 +158,55 @@ class LibraryManager:
     async def save(self) -> None:
         """Serialize current state to disk atomically. Caller must hold the lock."""
         atomic_write_json(self._path, self._data.model_dump(mode="json"))
+
+    async def list_variables(self) -> list[Variable]:
+        return list(self._data.variables)
+
+    async def create_variable(self, *, name: str, values: list[str]) -> Variable:
+        async with self._lock:
+            if any(v.name == name for v in self._data.variables):
+                raise NameCollisionError(f"Variable {name!r} already exists")
+            now = int(time.time())
+            v = Variable(
+                id=f"var_{ULID()}",
+                name=name,
+                values=values,
+                created_at=now,
+                updated_at=now,
+            )
+            self._data.variables.append(v)
+            await self.save()
+            return v
+
+    async def update_variable(
+        self,
+        var_id: str,
+        *,
+        name: str | None = None,
+        values: list[str] | None = None,
+    ) -> Variable:
+        async with self._lock:
+            for i, v in enumerate(self._data.variables):
+                if v.id == var_id:
+                    if name is not None and name != v.name:
+                        if any(other.name == name for other in self._data.variables if other.id != var_id):
+                            raise NameCollisionError(f"Variable {name!r} already exists")
+                    updated = Variable(
+                        id=v.id,
+                        name=name if name is not None else v.name,
+                        values=values if values is not None else v.values,
+                        created_at=v.created_at,
+                        updated_at=int(time.time()),
+                    )
+                    self._data.variables[i] = updated
+                    await self.save()
+                    return updated
+            raise NotFoundError(f"Variable {var_id!r} not found")
+
+    async def delete_variable(self, var_id: str) -> None:
+        async with self._lock:
+            before = len(self._data.variables)
+            self._data.variables = [v for v in self._data.variables if v.id != var_id]
+            if len(self._data.variables) == before:
+                raise NotFoundError(f"Variable {var_id!r} not found")
+            await self.save()
