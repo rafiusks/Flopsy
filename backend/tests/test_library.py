@@ -487,3 +487,70 @@ async def test_rename_variable_unknown_raises(tmp_path: Path) -> None:
     await mgr.load()
     with pytest.raises(NotFoundError):
         await mgr.rename_variable("nonexistent", "new_name", cascade=False)
+
+
+# ── Integration tests: saved prompt CRUD routes ──────────────────
+
+
+def test_post_saved_prompt_201(client_with_library) -> None:
+    client, _ = client_with_library
+    body = {
+        "title": "Test",
+        "prompt": "a $subject",
+        "negative_prompt": "",
+        "model_id": "m",
+        "settings": {"width": 512, "height": 512, "steps": 20, "guidance_scale": 7.5},
+    }
+    r = client.post("/api/library/prompts", json=body)
+    assert r.status_code == 201
+    assert r.json()["title"] == "Test"
+
+
+def test_get_saved_prompts(client_with_library) -> None:
+    client, _ = client_with_library
+    body = {
+        "title": "Test",
+        "prompt": "x",
+        "negative_prompt": "",
+        "model_id": "m",
+        "settings": {"width": 512, "height": 512, "steps": 20, "guidance_scale": 7.5},
+    }
+    client.post("/api/library/prompts", json=body)
+    r = client.get("/api/library/prompts")
+    assert r.status_code == 200
+    assert len(r.json()["prompts"]) == 1
+
+
+def test_delete_saved_prompt_204(client_with_library) -> None:
+    client, _ = client_with_library
+    body = {
+        "title": "Test",
+        "prompt": "x",
+        "negative_prompt": "",
+        "model_id": "m",
+        "settings": {"width": 512, "height": 512, "steps": 20, "guidance_scale": 7.5},
+    }
+    created = client.post("/api/library/prompts", json=body).json()
+    r = client.delete(f"/api/library/prompts/{created['id']}")
+    assert r.status_code == 204
+
+
+def test_patch_saved_prompt(client_with_library) -> None:
+    client, _ = client_with_library
+    body = {
+        "title": "Test",
+        "prompt": "x",
+        "negative_prompt": "",
+        "model_id": "m",
+        "settings": {"width": 512, "height": 512, "steps": 20, "guidance_scale": 7.5},
+    }
+    created = client.post("/api/library/prompts", json=body).json()
+    r = client.patch(f"/api/library/prompts/{created['id']}", json={"title": "Updated"})
+    assert r.status_code == 200
+    assert r.json()["title"] == "Updated"
+
+
+def test_delete_unknown_saved_prompt_404(client_with_library) -> None:
+    client, _ = client_with_library
+    r = client.delete("/api/library/prompts/sp_missing")
+    assert r.status_code == 404

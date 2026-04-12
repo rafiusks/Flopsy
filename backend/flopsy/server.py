@@ -250,6 +250,102 @@ async def delete_variable(var_id: str, library: LibraryManager = Depends(get_lib
     return Response(status_code=204)
 
 
+# ── Library: saved prompts ────────────────────────────────────────
+
+class SavedPromptSettingsModel(BaseModel):
+    width: int
+    height: int
+    steps: int
+    guidance_scale: float
+    seed: int | None = None
+
+
+class SavedPromptResponse(BaseModel):
+    id: str
+    title: str
+    prompt: str
+    negative_prompt: str
+    model_id: str
+    settings: SavedPromptSettingsModel
+    created_at: int
+    updated_at: int
+
+
+class SavedPromptListResponse(BaseModel):
+    prompts: list[SavedPromptResponse]
+
+
+class SavedPromptCreateRequest(BaseModel):
+    title: str
+    prompt: str
+    negative_prompt: str = ""
+    model_id: str
+    settings: SavedPromptSettingsModel
+
+
+class SavedPromptUpdateRequest(BaseModel):
+    title: str | None = None
+    prompt: str | None = None
+    negative_prompt: str | None = None
+    model_id: str | None = None
+    settings: SavedPromptSettingsModel | None = None
+
+
+def _saved_prompt_to_response(sp) -> SavedPromptResponse:
+    return SavedPromptResponse.model_validate(sp.model_dump())
+
+
+@app.get("/api/library/prompts", response_model=SavedPromptListResponse)
+async def list_saved_prompts(library: LibraryManager = Depends(get_library)):
+    prompts = await library.list_saved_prompts()
+    return SavedPromptListResponse(prompts=[_saved_prompt_to_response(sp) for sp in prompts])
+
+
+@app.post("/api/library/prompts", response_model=SavedPromptResponse, status_code=201)
+async def create_saved_prompt(
+    body: SavedPromptCreateRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    from flopsy.library import SavedPromptSettings
+
+    settings = SavedPromptSettings.model_validate(body.settings.model_dump())
+    sp = await library.create_saved_prompt(
+        title=body.title,
+        prompt=body.prompt,
+        negative_prompt=body.negative_prompt,
+        model_id=body.model_id,
+        settings=settings,
+    )
+    return _saved_prompt_to_response(sp)
+
+
+@app.patch("/api/library/prompts/{sp_id}", response_model=SavedPromptResponse)
+async def update_saved_prompt(
+    sp_id: str,
+    body: SavedPromptUpdateRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    from flopsy.library import SavedPromptSettings
+
+    patch = body.model_dump(exclude_unset=True)
+    if "settings" in patch and patch["settings"] is not None:
+        patch["settings"] = SavedPromptSettings.model_validate(patch["settings"])
+    try:
+        sp = await library.update_saved_prompt(sp_id, **patch)
+    except NotFoundError:
+        raise HTTPException(404, f"Saved prompt {sp_id} not found")
+    return _saved_prompt_to_response(sp)
+
+
+@app.delete("/api/library/prompts/{sp_id}", status_code=204)
+async def delete_saved_prompt(sp_id: str, library: LibraryManager = Depends(get_library)):
+    try:
+        await library.delete_saved_prompt(sp_id)
+    except NotFoundError:
+        raise HTTPException(404, f"Saved prompt {sp_id} not found")
+    return Response(status_code=204)
+
+
 @app.post("/api/generate", response_model=GenerateResponse)
 async def generate(req: GenerateRequest):
     """Generate an image. This is the main event."""
