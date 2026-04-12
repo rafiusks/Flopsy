@@ -9,6 +9,8 @@
 import { useState, useEffect } from "react";
 import { ModelInfo, GalleryEntry, BASE_URL } from "../lib/api";
 import { QueueJob } from "@/hooks/useJobQueue";
+import PromptAutocomplete, { AutocompleteItem } from "./PromptAutocomplete";
+import { useLibrary } from "../hooks/useLibrary";
 
 interface Props {
   selectedModel: ModelInfo | null;
@@ -45,6 +47,18 @@ export default function GenerateView({
     () => localStorage.getItem("flopsy:show-negative") === "true",
   );
 
+  const { variables } = useLibrary();
+  const [autocompleteOpen, setAutocompleteOpen] = useState(false);
+  const [autocompleteQuery, setAutocompleteQuery] = useState("");
+  const [autocompleteTarget, setAutocompleteTarget] =
+    useState<HTMLTextAreaElement | null>(null);
+
+  const autocompleteItems: AutocompleteItem[] = variables.map((v) => ({
+    id: v.id,
+    label: v.name,
+    description: `${v.values.length} values`,
+  }));
+
   useEffect(() => {
     localStorage.setItem("flopsy:prompt", prompt);
   }, [prompt]);
@@ -74,6 +88,40 @@ export default function GenerateView({
     e.preventDefault();
     if (!prompt.trim() || !selectedModel) return;
     onGenerate(prompt, negativePrompt);
+  };
+
+  const updateAutocomplete = (textarea: HTMLTextAreaElement) => {
+    const before = textarea.value.substring(0, textarea.selectionStart);
+    const match = before.match(/\$([a-z][a-z0-9_]*)?$/);
+    if (match) {
+      setAutocompleteOpen(true);
+      setAutocompleteQuery(match[1] ?? "");
+      setAutocompleteTarget(textarea);
+    } else {
+      setAutocompleteOpen(false);
+    }
+  };
+
+  const handleAutocompleteSelect = (item: AutocompleteItem) => {
+    const ta = autocompleteTarget;
+    if (!ta) return;
+    const before = ta.value.substring(0, ta.selectionStart);
+    const after = ta.value.substring(ta.selectionStart);
+    const match = before.match(/\$([a-z][a-z0-9_]*)?$/);
+    if (!match) return;
+    const start = before.length - match[0].length;
+    const newValue = `${ta.value.substring(0, start)}$${item.label}${after}`;
+    if (ta.id === "positive-prompt-ta") {
+      setPrompt(newValue);
+    } else if (ta.id === "negative-prompt-ta") {
+      setNegativePrompt(newValue);
+    }
+    const cursorPos = start + item.label.length + 1;
+    queueMicrotask(() => {
+      ta.setSelectionRange(cursorPos, cursorPos);
+      ta.focus();
+    });
+    setAutocompleteOpen(false);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -164,6 +212,15 @@ export default function GenerateView({
         )}
       </div>
 
+      <PromptAutocomplete
+        textarea={autocompleteTarget}
+        items={autocompleteItems}
+        open={autocompleteOpen}
+        query={autocompleteQuery}
+        onSelect={handleAutocompleteSelect}
+        onClose={() => setAutocompleteOpen(false)}
+      />
+
       {/* Prompt bar */}
       <form className="prompt-bar" onSubmit={handleSubmit}>
         {/* Fast-gen badge */}
@@ -177,10 +234,17 @@ export default function GenerateView({
         {!selectedModel?.fast_gen && showNegative && (
           <div className="prompt-bar__negative">
             <input
+              id="negative-prompt-ta"
               type="text"
               className="prompt-bar__neg-input"
               value={negativePrompt}
-              onChange={(e) => setNegativePrompt(e.target.value)}
+              onChange={(e) => {
+                setNegativePrompt(e.target.value);
+                updateAutocomplete(e.target as unknown as HTMLTextAreaElement);
+              }}
+              onKeyUp={(e) =>
+                updateAutocomplete(e.currentTarget as unknown as HTMLTextAreaElement)
+              }
               placeholder="Negative prompt — what to avoid..."
             />
           </div>
@@ -200,11 +264,44 @@ export default function GenerateView({
             </button>
           )}
 
+          {variables.length > 0 && (
+            <button
+              type="button"
+              className="prompt-bar__var-pill"
+              title="Insert variable (⌘4 to manage)"
+              onClick={() => {
+                const ta = document.getElementById("positive-prompt-ta") as HTMLTextAreaElement | null;
+                if (!ta) return;
+                const start = ta.selectionStart;
+                const newValue = `${ta.value.substring(0, start)}$${ta.value.substring(start)}`;
+                setPrompt(newValue);
+                queueMicrotask(() => {
+                  ta.setSelectionRange(start + 1, start + 1);
+                  ta.focus();
+                  updateAutocomplete(ta);
+                });
+              }}
+            >
+              $
+            </button>
+          )}
+
           <textarea
+            id="positive-prompt-ta"
             className="prompt-bar__input"
-            placeholder={selectedModel ? "Describe what you want to see..." : "Select a model first..."}
+            placeholder={
+              !selectedModel
+                ? "Select a model first..."
+                : variables.length > 0
+                  ? "Describe what you want to see... (type $ to use variables)"
+                  : "Describe what you want to see..."
+            }
             value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => {
+              setPrompt(e.target.value);
+              updateAutocomplete(e.target);
+            }}
+            onKeyUp={(e) => updateAutocomplete(e.currentTarget)}
             onKeyDown={handleKeyDown}
             rows={2}
             disabled={!selectedModel}
