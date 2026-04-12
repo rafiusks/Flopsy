@@ -13,7 +13,7 @@ import re
 import uvicorn
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 import aiohttp
@@ -30,10 +30,17 @@ from flopsy.sources import (
 from flopsy.job_queue import QueueManager, JobType, JobStatus
 from flopsy.utils import safe_model_name
 from flopsy.job_store import JobStore
+from flopsy.library import LibraryManager
 from flopsy.log_stream import install_log_handler, register_client, unregister_client, get_backfill
 
 logger = logging.getLogger("flopsy")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
+
+
+def get_library(request: Request) -> LibraryManager:
+    """FastAPI dependency that returns the LibraryManager from app.state."""
+    return request.app.state.library
+
 
 # ── Global state ──────────────────────────────────────────────────
 
@@ -57,6 +64,11 @@ async def lifespan(app: FastAPI):
     hw_profile = detect_hardware()
     available_backends = detect_available_backends()
     engine = InferenceEngine(profile=hw_profile)
+    from pathlib import Path as _Path
+    library = LibraryManager(_Path.home() / ".flopsy" / "library.json")
+    await library.load()
+    app.state.library = library
+    engine.set_library(library)
     download_mgr = DownloadManager()
     hf_source = HuggingFaceSource()
     civitai_source = CivitaiSource()
