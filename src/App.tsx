@@ -27,6 +27,7 @@ import GenerateView from "./components/GenerateView";
 import ModelBrowser from "./components/ModelBrowser";
 import Gallery from "./components/Gallery";
 import BackendConsole from "./components/BackendConsole";
+import Library from "./components/Library";
 import ToastContainer, { ToastData } from "./components/Toast";
 import QueuePanel from "./components/QueuePanel";
 import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
@@ -175,6 +176,9 @@ export default function App() {
         } else if (e.key === "3") {
           e.preventDefault();
           setActiveSection("console");
+        } else if (e.key === "4") {
+          e.preventDefault();
+          setActiveSection("library");
         }
       }
     };
@@ -376,6 +380,12 @@ export default function App() {
           {activeSection === "console" && (
             <div className="app__section">
               <BackendConsole />
+            </div>
+          )}
+
+          {activeSection === "library" && (
+            <div className="app__section">
+              <Library />
             </div>
           )}
 
