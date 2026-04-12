@@ -1,26 +1,33 @@
 /**
  * Library — tab shell with Variables / Saved Prompts sub-tabs.
- *
- * Stage 1: Variables populated via useLibrary hook; Saved Prompts stubbed.
- * Stage 2 will replace the stub with SavedPromptEditor.
  */
 
 import { useState } from "react";
 import VariableEditor from "./VariableEditor";
+import SavedPromptEditor from "./SavedPromptEditor";
 import { useLibrary } from "../hooks/useLibrary";
+import { SavedPrompt } from "../lib/api";
 
 type SubTab = "variables" | "prompts";
 
-export default function Library() {
+interface Props {
+  onLoadPreset: (preset: SavedPrompt) => void;
+}
+
+export default function Library({ onLoadPreset }: Props) {
   const [subTab, setSubTab] = useState<SubTab>("variables");
   const [selectedVarId, setSelectedVarId] = useState<string | null>(null);
+  const [selectedPromptId, setSelectedPromptId] = useState<string | null>(null);
   const {
     variables,
+    prompts,
     loading,
     error,
     createVariable,
     updateVariable,
     deleteVariable,
+    updatePrompt,
+    deletePrompt,
   } = useLibrary();
 
   if (loading) {
@@ -68,9 +75,16 @@ export default function Library() {
           />
         )}
         {subTab === "prompts" && (
-          <div className="library__stub">
-            <p>Saved Prompts — coming in stage 2.</p>
-          </div>
+          <SavedPromptEditor
+            prompts={prompts}
+            selectedId={selectedPromptId}
+            onSelect={setSelectedPromptId}
+            onUpdate={async (id, patch) => {
+              await updatePrompt(id, patch);
+            }}
+            onDelete={deletePrompt}
+            onLoad={onLoadPreset}
+          />
         )}
       </div>
     </div>

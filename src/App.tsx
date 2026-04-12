@@ -32,7 +32,7 @@ import ToastContainer, { ToastData } from "./components/Toast";
 import QueuePanel from "./components/QueuePanel";
 import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
 import { useJobQueue } from "./hooks/useJobQueue";
-import { ModelInfo, GalleryEntry, api } from "./lib/api";
+import { ModelInfo, GalleryEntry, SavedPrompt, api } from "./lib/api";
 import { truncate, getErrorMessage } from "./lib/formatting";
 import { loadJSON, saveJSON } from "./lib/storage";
 
@@ -283,6 +283,87 @@ export default function App() {
     setActiveSection("generate");
   }, [models, selectedModel]);
 
+  const handleLoadPreset = useCallback((preset: SavedPrompt) => {
+    const model = models.find((m) => m.id === preset.model_id) ?? selectedModel;
+    if (!model) {
+      addToast({
+        type: "error",
+        title: "Model not found",
+        message: `Model ${preset.model_id} is not available locally.`,
+        autoDismiss: 5000,
+      });
+      return;
+    }
+
+    const presetSettings: GenerationSettings = {
+      width: preset.settings.width,
+      height: preset.settings.height,
+      steps: preset.settings.steps,
+      guidanceScale: preset.settings.guidance_scale,
+      seed: preset.settings.seed,
+      iterations: 1,
+      selectedRatio: null,
+      orientation: orientationFromDims(preset.settings.width, preset.settings.height),
+      sizeMultiplier: 1,
+    };
+
+    saveJSON(settingsKey(model.id), presetSettings);
+
+    if (model.id !== selectedModel?.id) {
+      setSelectedModel(model);
+    } else {
+      setSettings(presetSettings);
+    }
+    setRemixEntry({
+      id: "",
+      prompt: preset.prompt,
+      negative_prompt: preset.negative_prompt,
+      model_id: model.id,
+      width: preset.settings.width,
+      height: preset.settings.height,
+      steps: preset.settings.steps,
+      guidance_scale: preset.settings.guidance_scale,
+      seed: preset.settings.seed ?? 0,
+      time_seconds: 0,
+      created_at: "",
+      has_image: false,
+    });
+    setActiveSection("generate");
+  }, [models, selectedModel, addToast]);
+
+  const handleSavePreset = useCallback(async (title: string, prompt: string, negativePrompt: string) => {
+    if (!selectedModel) return;
+    try {
+      await api.library.prompts.create({
+        title,
+        prompt,
+        negative_prompt: negativePrompt,
+        model_id: selectedModel.id,
+        settings: {
+          width: settings.width,
+          height: settings.height,
+          steps: settings.steps,
+          guidance_scale: settings.guidanceScale,
+          seed: settings.seed,
+        },
+      });
+      addToast({
+        type: "success",
+        title: "Preset saved",
+        message: `"${truncate(title, 30)}" saved to library.`,
+        autoDismiss: 3000,
+      });
+    } catch (e) {
+      addToast({
+        type: "error",
+        title: "Save failed",
+        message: getErrorMessage(e, "Failed to save preset"),
+        autoDismiss: 5000,
+      });
+      throw e;
+    }
+  }, [selectedModel, settings, addToast]);
+
   const handleModelSelectFromBrowser = (model: ModelInfo) => {
     setSelectedModel(model);
     setActiveSection("generate");
@@ -350,6 +431,7 @@ export default function App() {
               <GenerateView
                 selectedModel={selectedModel}
                 onGenerate={handleGenerate}
+                onSavePreset={handleSavePreset}
                 lastCompleted={lastCompleted}
                 runningJob={runningJob}
                 remixEntry={remixEntry}
@@ -385,7 +467,7 @@ export default function App() {
 
           {activeSection === "library" && (
             <div className="app__section">
-              <Library />
+              <Library onLoadPreset={handleLoadPreset} />
             </div>
           )}
 

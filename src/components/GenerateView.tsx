@@ -15,6 +15,7 @@ import { useLibrary } from "../hooks/useLibrary";
 interface Props {
   selectedModel: ModelInfo | null;
   onGenerate: (prompt: string, negativePrompt: string) => void;
+  onSavePreset?: (title: string, prompt: string, negativePrompt: string) => Promise<void>;
   lastCompleted: QueueJob | null;
   runningJob?: QueueJob | null;
   remixEntry?: GalleryEntry | null;
@@ -32,6 +33,7 @@ function formatBackendName(name: unknown): string {
 export default function GenerateView({
   selectedModel,
   onGenerate,
+  onSavePreset,
   lastCompleted,
   runningJob,
   remixEntry,
@@ -53,6 +55,9 @@ export default function GenerateView({
   const [autocompleteQuery, setAutocompleteQuery] = useState("");
   const [autocompleteTarget, setAutocompleteTarget] =
     useState<HTMLTextAreaElement | null>(null);
+  const [savePopoverOpen, setSavePopoverOpen] = useState(false);
+  const [saveTitle, setSaveTitle] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const autocompleteItems: AutocompleteItem[] = variables.map((v) => ({
     id: v.id,
@@ -308,6 +313,66 @@ export default function GenerateView({
           >
             Generate
           </button>
+
+          {onSavePreset && (
+            <div className="prompt-bar__save-wrap">
+              <button
+                type="button"
+                className="prompt-bar__save"
+                disabled={!prompt.trim() || !selectedModel}
+                title="Save as preset"
+                onClick={() => {
+                  setSaveTitle(`Preset ${new Date().toLocaleDateString()}`);
+                  setSavePopoverOpen(true);
+                }}
+              >
+                &#x2606;
+              </button>
+              {savePopoverOpen && (
+                <div className="prompt-bar__save-popover">
+                  <input
+                    autoFocus
+                    className="prompt-bar__save-title"
+                    value={saveTitle}
+                    onChange={(e) => setSaveTitle(e.target.value)}
+                    placeholder="Preset title..."
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setSavePopoverOpen(false);
+                      if (e.key === "Enter" && saveTitle.trim()) {
+                        e.preventDefault();
+                        setSaving(true);
+                        onSavePreset(saveTitle.trim(), prompt, negativePrompt)
+                          .then(() => setSavePopoverOpen(false))
+                          .catch(console.error)
+                          .finally(() => setSaving(false));
+                      }
+                    }}
+                  />
+                  <div className="prompt-bar__save-actions">
+                    <button
+                      type="button"
+                      onClick={() => setSavePopoverOpen(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!saveTitle.trim() || saving}
+                      onClick={() => {
+                        setSaving(true);
+                        onSavePreset(saveTitle.trim(), prompt, negativePrompt)
+                          .then(() => setSavePopoverOpen(false))
+                          .catch(console.error)
+                          .finally(() => setSaving(false));
+                      }}
+                    >
+                      {saving ? "Saving..." : "Save"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </form>
     </div>
