@@ -13,7 +13,7 @@ import re
 import uvicorn
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 import aiohttp
@@ -30,7 +30,7 @@ from flopsy.sources import (
 from flopsy.job_queue import QueueManager, JobType, JobStatus
 from flopsy.utils import safe_model_name
 from flopsy.job_store import JobStore
-from flopsy.library import LibraryManager
+from flopsy.library import LibraryManager, NotFoundError, NameCollisionError
 from flopsy.log_stream import install_log_handler, register_client, unregister_client, get_backfill
 
 logger = logging.getLogger("flopsy")
@@ -171,6 +171,92 @@ async def get_hardware():
         best_vram_mb=hw_profile.best_vram_mb,
         available_backends=available_backends,
     )
+
+
+# ── Library: variables ────────────────────────────────────────────
+
+class VariableResponse(BaseModel):
+    id: str
+    name: str
+    values: list[str]
+    created_at: int
+    updated_at: int
+
+
+class VariableListResponse(BaseModel):
+    variables: list[VariableResponse]
+
+
+class VariableCreateRequest(BaseModel):
+    name: str
+    values: list[str]
+
+    @field_validator("values")
+    @classmethod
+    def values_not_empty(cls, v: list[str]) -> list[str]:
+        if not v:
+            raise ValueError("values must not be empty")
+        return v
+
+
+class VariableUpdateRequest(BaseModel):
+    name: str | None = None
+    values: list[str] | None = None
+
+
+def _variable_to_response(v) -> VariableResponse:
+    return VariableResponse(
+        id=v.id,
+        name=v.name,
+        values=list(v.values),
+        created_at=v.created_at,
+        updated_at=v.updated_at,
+    )
+
+
+@app.get("/api/library/variables", response_model=VariableListResponse)
+async def list_variables(library: LibraryManager = Depends(get_library)):
+    vars_ = await library.list_variables()
+    return VariableListResponse(variables=[_variable_to_response(v) for v in vars_])
+
+
+@app.post("/api/library/variables", response_model=VariableResponse, status_code=201)
+async def create_variable(
+    body: VariableCreateRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    try:
+        v = await library.create_variable(name=body.name, values=body.values)
+    except NameCollisionError as e:
+        raise HTTPException(409, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _variable_to_response(v)
+
+
+@app.patch("/api/library/variables/{var_id}", response_model=VariableResponse)
+async def update_variable(
+    var_id: str,
+    body: VariableUpdateRequest,
+    library: LibraryManager = Depends(get_library),
+):
+    patch = body.model_dump(exclude_unset=True)
+    try:
+        v = await library.update_variable(var_id, **patch)
+    except NotFoundError:
+        raise HTTPException(404, f"Variable {var_id} not found")
+    except NameCollisionError as e:
+        raise HTTPException(409, str(e))
+    return _variable_to_response(v)
+
+
+@app.delete("/api/library/variables/{var_id}", status_code=204)
+async def delete_variable(var_id: str, library: LibraryManager = Depends(get_library)):
+    try:
+        await library.delete_variable(var_id)
+    except NotFoundError:
+        raise HTTPException(404, f"Variable {var_id} not found")
+    return Response(status_code=204)
 
 
 @app.post("/api/generate", response_model=GenerateResponse)

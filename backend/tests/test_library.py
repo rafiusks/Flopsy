@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 
@@ -261,3 +262,79 @@ async def test_list_variables(tmp_path: Path) -> None:
     all_vars = await mgr.list_variables()
     assert len(all_vars) == 2
     assert {v.name for v in all_vars} == {"subject", "outfit"}
+
+
+# ── Integration tests: variable CRUD routes ───────────────────────
+
+
+@pytest.fixture
+def client_with_library(tmp_path: Path):
+    """Return (client, library) with get_library overridden for isolation."""
+    from flopsy.server import app, get_library
+    from flopsy.library import LibraryManager
+    import asyncio
+
+    library = LibraryManager(tmp_path / "library.json")
+    asyncio.get_event_loop().run_until_complete(library.load())
+
+    async def override_get_library():
+        return library
+
+    app.dependency_overrides[get_library] = override_get_library
+    try:
+        yield TestClient(app), library
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_post_variable_returns_201(client_with_library) -> None:
+    client, _ = client_with_library
+    r = client.post("/api/library/variables", json={"name": "subject", "values": ["a", "b"]})
+    assert r.status_code == 201
+    body = r.json()
+    assert body["name"] == "subject"
+    assert body["values"] == ["a", "b"]
+    assert body["id"].startswith("var_")
+
+
+def test_get_variables_after_post(client_with_library) -> None:
+    client, _ = client_with_library
+    client.post("/api/library/variables", json={"name": "subject", "values": ["a"]})
+    r = client.get("/api/library/variables")
+    assert r.status_code == 200
+    assert len(r.json()["variables"]) == 1
+
+
+def test_post_duplicate_name_returns_409(client_with_library) -> None:
+    client, _ = client_with_library
+    client.post("/api/library/variables", json={"name": "subject", "values": ["a"]})
+    r = client.post("/api/library/variables", json={"name": "subject", "values": ["x"]})
+    assert r.status_code == 409
+
+
+def test_post_empty_values_returns_422(client_with_library) -> None:
+    client, _ = client_with_library
+    r = client.post("/api/library/variables", json={"name": "subject", "values": []})
+    assert r.status_code == 422
+
+
+def test_patch_variable(client_with_library) -> None:
+    client, _ = client_with_library
+    created = client.post("/api/library/variables", json={"name": "subject", "values": ["a"]}).json()
+    r = client.patch(f"/api/library/variables/{created['id']}", json={"values": ["x", "y"]})
+    assert r.status_code == 200
+    assert r.json()["values"] == ["x", "y"]
+
+
+def test_delete_variable_returns_204_empty_body(client_with_library) -> None:
+    client, _ = client_with_library
+    created = client.post("/api/library/variables", json={"name": "subject", "values": ["a"]}).json()
+    r = client.delete(f"/api/library/variables/{created['id']}")
+    assert r.status_code == 204
+    assert r.content == b""
+
+
+def test_delete_unknown_returns_404(client_with_library) -> None:
+    client, _ = client_with_library
+    r = client.delete("/api/library/variables/var_missing")
+    assert r.status_code == 404
