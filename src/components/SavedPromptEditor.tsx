@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { SavedPrompt } from "../lib/api";
+import { truncate } from "../lib/formatting";
 
 interface Props {
   prompts: SavedPrompt[];
@@ -109,7 +110,7 @@ export default function SavedPromptEditor({
           >
             <span className="saved-prompt-editor__item-title">{p.title}</span>
             <span className="saved-prompt-editor__item-preview">
-              {p.prompt.length > 60 ? p.prompt.slice(0, 60) + "..." : p.prompt}
+              {truncate(p.prompt, 60)}
             </span>
           </button>
         ))}

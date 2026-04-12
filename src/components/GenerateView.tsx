@@ -135,6 +135,15 @@ export default function GenerateView({
     }
   };
 
+  const handleSaveSubmit = () => {
+    if (!onSavePreset || !saveTitle.trim() || saving) return;
+    setSaving(true);
+    onSavePreset(saveTitle.trim(), prompt, negativePrompt)
+      .then(() => setSavePopoverOpen(false))
+      .catch(console.error)
+      .finally(() => setSaving(false));
+  };
+
   return (
     <div className="generate-view">
       {/* Canvas */}
@@ -340,11 +349,7 @@ export default function GenerateView({
                       if (e.key === "Escape") setSavePopoverOpen(false);
                       if (e.key === "Enter" && saveTitle.trim()) {
                         e.preventDefault();
-                        setSaving(true);
-                        onSavePreset(saveTitle.trim(), prompt, negativePrompt)
-                          .then(() => setSavePopoverOpen(false))
-                          .catch(console.error)
-                          .finally(() => setSaving(false));
+                        handleSaveSubmit();
                       }
                     }}
                   />
@@ -358,13 +363,7 @@ export default function GenerateView({
                     <button
                       type="button"
                       disabled={!saveTitle.trim() || saving}
-                      onClick={() => {
-                        setSaving(true);
-                        onSavePreset(saveTitle.trim(), prompt, negativePrompt)
-                          .then(() => setSavePopoverOpen(false))
-                          .catch(console.error)
-                          .finally(() => setSaving(false));
-                      }}
+                      onClick={handleSaveSubmit}
                     >
                       {saving ? "Saving..." : "Save"}
                     </button>

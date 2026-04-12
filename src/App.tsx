@@ -253,12 +253,27 @@ export default function App() {
     });
   };
 
+  const applySettingsAndNavigate = useCallback((
+    model: ModelInfo,
+    genSettings: GenerationSettings,
+    entry: GalleryEntry,
+  ) => {
+    saveJSON(settingsKey(model.id), genSettings);
+    if (model.id !== selectedModel?.id) {
+      setSelectedModel(model);
+    } else {
+      setSettings(genSettings);
+    }
+    setRemixEntry(entry);
+    setActiveSection("generate");
+  }, [selectedModel]);
+
   const handleRemix = useCallback((entry: GalleryEntry) => {
     const model = models.find((m) => m.id === entry.model_id) ?? selectedModel;
     if (!model) return;
 
     const orientation = orientationFromDims(entry.width, entry.height);
-    const remixSettings: GenerationSettings = {
+    applySettingsAndNavigate(model, {
       width: entry.width,
       height: entry.height,
       steps: entry.steps,
@@ -268,20 +283,8 @@ export default function App() {
       selectedRatio: orientation === "square" ? "1:1" : null,
       orientation,
       sizeMultiplier: 1,
-    };
-
-    // Seed localStorage so the model-change sync effect picks these up
-    // instead of reloading the previously-saved settings for this model.
-    saveJSON(settingsKey(model.id), remixSettings);
-
-    if (model.id !== selectedModel?.id) {
-      setSelectedModel(model);
-    } else {
-      setSettings(remixSettings);
-    }
-    setRemixEntry(entry);
-    setActiveSection("generate");
-  }, [models, selectedModel]);
+    }, entry);
+  }, [models, selectedModel, applySettingsAndNavigate]);
 
   const handleLoadPreset = useCallback((preset: SavedPrompt) => {
     const model = models.find((m) => m.id === preset.model_id) ?? selectedModel;
@@ -295,7 +298,7 @@ export default function App() {
       return;
     }
 
-    const presetSettings: GenerationSettings = {
+    applySettingsAndNavigate(model, {
       width: preset.settings.width,
       height: preset.settings.height,
       steps: preset.settings.steps,
@@ -305,16 +308,7 @@ export default function App() {
       selectedRatio: null,
       orientation: orientationFromDims(preset.settings.width, preset.settings.height),
       sizeMultiplier: 1,
-    };
-
-    saveJSON(settingsKey(model.id), presetSettings);
-
-    if (model.id !== selectedModel?.id) {
-      setSelectedModel(model);
-    } else {
-      setSettings(presetSettings);
-    }
-    setRemixEntry({
+    }, {
       id: "",
       prompt: preset.prompt,
       negative_prompt: preset.negative_prompt,
@@ -328,8 +322,7 @@ export default function App() {
       created_at: "",
       has_image: false,
     });
-    setActiveSection("generate");
-  }, [models, selectedModel, addToast]);
+  }, [models, selectedModel, addToast, applySettingsAndNavigate]);
 
   const handleSavePreset = useCallback(async (title: string, prompt: string, negativePrompt: string) => {
     if (!selectedModel) return;

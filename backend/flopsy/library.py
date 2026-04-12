@@ -277,37 +277,42 @@ class LibraryManager:
     async def rename_variable(
         self, old_name: str, new_name: str, *, cascade: bool
     ) -> RenameResult:
+        if not re.match(NAME_PATTERN, new_name) or len(new_name) > NAME_MAX_LEN:
+            raise ValueError(f"Invalid variable name: {new_name!r}")
+
+        pattern = re.compile(r"\$" + re.escape(old_name) + r"(?![a-z0-9_])")
+
         async with self._lock:
-            if not re.match(NAME_PATTERN, new_name) or len(new_name) > NAME_MAX_LEN:
-                raise ValueError(f"Invalid variable name: {new_name!r}")
             if any(v.name == new_name for v in self._data.variables):
                 raise NameCollisionError(f"Variable {new_name!r} already exists")
 
             target = None
-            for v in self._data.variables:
+            for i, v in enumerate(self._data.variables):
                 if v.name == old_name:
                     target = v
                     break
             if target is None:
                 raise NotFoundError(f"Variable {old_name!r} not found")
 
-            target.name = new_name
-            target.updated_at = int(time.time())
+            now = int(time.time())
+            self._data.variables[i] = target.model_copy(
+                update={"name": new_name, "updated_at": now}
+            )
 
             updated_prompt_ids: list[str] = []
             if cascade:
-                # Word-boundary aware: $old_name not followed by [a-z0-9_]
-                pattern = re.compile(
-                    r"\$" + re.escape(old_name) + r"(?![a-z0-9_])"
-                )
                 replacement = f"${new_name}"
-                for sp in self._data.saved_prompts:
+                for j, sp in enumerate(self._data.saved_prompts):
                     new_prompt = pattern.sub(replacement, sp.prompt)
                     new_neg = pattern.sub(replacement, sp.negative_prompt)
                     if new_prompt != sp.prompt or new_neg != sp.negative_prompt:
-                        sp.prompt = new_prompt
-                        sp.negative_prompt = new_neg
-                        sp.updated_at = int(time.time())
+                        self._data.saved_prompts[j] = sp.model_copy(
+                            update={
+                                "prompt": new_prompt,
+                                "negative_prompt": new_neg,
+                                "updated_at": now,
+                            }
+                        )
                         updated_prompt_ids.append(sp.id)
 
             await self.save()

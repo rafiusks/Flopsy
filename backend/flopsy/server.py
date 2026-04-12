@@ -30,7 +30,7 @@ from flopsy.sources import (
 from flopsy.job_queue import QueueManager, JobType, JobStatus
 from flopsy.utils import safe_model_name
 from flopsy.job_store import JobStore
-from flopsy.library import LibraryManager, NotFoundError, NameCollisionError
+from flopsy.library import LibraryManager, NotFoundError, NameCollisionError, SavedPromptSettings
 from flopsy.log_stream import install_log_handler, register_client, unregister_client, get_backfill
 
 logger = logging.getLogger("flopsy")
@@ -252,21 +252,13 @@ async def delete_variable(var_id: str, library: LibraryManager = Depends(get_lib
 
 # ── Library: saved prompts ────────────────────────────────────────
 
-class SavedPromptSettingsModel(BaseModel):
-    width: int
-    height: int
-    steps: int
-    guidance_scale: float
-    seed: int | None = None
-
-
 class SavedPromptResponse(BaseModel):
     id: str
     title: str
     prompt: str
     negative_prompt: str
     model_id: str
-    settings: SavedPromptSettingsModel
+    settings: SavedPromptSettings
     created_at: int
     updated_at: int
 
@@ -280,7 +272,7 @@ class SavedPromptCreateRequest(BaseModel):
     prompt: str
     negative_prompt: str = ""
     model_id: str
-    settings: SavedPromptSettingsModel
+    settings: SavedPromptSettings
 
 
 class SavedPromptUpdateRequest(BaseModel):
@@ -288,7 +280,7 @@ class SavedPromptUpdateRequest(BaseModel):
     prompt: str | None = None
     negative_prompt: str | None = None
     model_id: str | None = None
-    settings: SavedPromptSettingsModel | None = None
+    settings: SavedPromptSettings | None = None
 
 
 def _saved_prompt_to_response(sp) -> SavedPromptResponse:
@@ -306,15 +298,12 @@ async def create_saved_prompt(
     body: SavedPromptCreateRequest,
     library: LibraryManager = Depends(get_library),
 ):
-    from flopsy.library import SavedPromptSettings
-
-    settings = SavedPromptSettings.model_validate(body.settings.model_dump())
     sp = await library.create_saved_prompt(
         title=body.title,
         prompt=body.prompt,
         negative_prompt=body.negative_prompt,
         model_id=body.model_id,
-        settings=settings,
+        settings=body.settings,
     )
     return _saved_prompt_to_response(sp)
 
@@ -325,8 +314,6 @@ async def update_saved_prompt(
     body: SavedPromptUpdateRequest,
     library: LibraryManager = Depends(get_library),
 ):
-    from flopsy.library import SavedPromptSettings
-
     patch = body.model_dump(exclude_unset=True)
     if "settings" in patch and patch["settings"] is not None:
         patch["settings"] = SavedPromptSettings.model_validate(patch["settings"])
