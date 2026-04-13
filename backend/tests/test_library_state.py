@@ -5,7 +5,6 @@ import logging
 import time
 from pathlib import Path
 
-import pytest
 
 
 def test_read_last_used_returns_empty_dict_on_missing_file(tmp_path: Path) -> None:

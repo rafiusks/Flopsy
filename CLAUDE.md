@@ -244,3 +244,12 @@ The `api-contract-checker` agent can verify this.
 - Autocomplete has two modes: `$partial` triggers variable name completion, `$name=partial` triggers pin value completion (shows the variable's values). Both share `PromptAutocomplete` — only the items list and replacement logic differ
 - Rename route: `POST /api/library/variables/{var_id}/rename` calls `library.rename_variable()` with cascade. `get_variable(var_id)` resolves id→name without loading the full list
 - Import/Export: `GET /api/library/export` returns full library JSON; `POST /api/library/import` accepts `{mode: "replace"|"merge", data: LibraryFile}`. Merge deduplicates by variable name (renames collisions with `_2` suffix) and prompt ID (skips duplicates). Frontend uses `@tauri-apps/plugin-dialog` (file picker) + `@tauri-apps/plugin-fs` (read/write) — both registered in `src-tauri/src/lib.rs` and `capabilities/default.json`
+
+### Models Screen
+- Models screen lives in `src/components/ModelsScreen.tsx` — replaces the old `ModelBrowser`. Tab + view state is owned locally; persisted under `flopsy:models-tab` and `flopsy:discover-filters`
+- `/api/sources/discover` caches the merged Featured+HF+Civitai list for 1h. Cache key is `()` because all filters run client-side; if you add a backend filter you MUST include its args in the key
+- `/api/models/readme` and `/api/models/examples` cache responses to `~/.flopsy/cache/{readmes,example_urls}/` for 7 days. Failures return `null`/`[]` silently — frontend hides the section
+- Tauri CSP in `src-tauri/tauri.conf.json` explicitly allows `https://huggingface.co`, `https://cdn-lfs.huggingface.co`, `https://civitai.com`, `https://image.civitai.com` under `img-src`. Adding a new image source means updating the CSP
+- `ModelCardReadme` is `React.lazy()`-loaded so `react-markdown` + `rehype-sanitize` ship only when a card opens. The wrapper exists because `React.lazy` requires a default export — sanitization schema is encapsulated there so callers can't bypass it
+- `library_state.json` at `~/.flopsy/library_state.json` tracks per-model `last_used` timestamps. Touched at the route layer in `/api/model/load` (NOT inside `engine.load_model`) so engine logic stays testable without filesystem state
+- `LocalModelInfo.is_loaded` comparison normalizes `engine.current_model_id` via `download_mgr._safe_name()` because the engine stores HF repo ids (`org/repo`) but local dirs use safe names (`org--repo`)

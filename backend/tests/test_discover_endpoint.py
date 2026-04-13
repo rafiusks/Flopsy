@@ -1,7 +1,7 @@
 """Tests for the /api/sources/discover endpoint."""
 
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -114,7 +114,6 @@ def test_discover_uses_cache_within_ttl(monkeypatch, fresh_cache) -> None:
 
 def test_discover_cache_expires(monkeypatch, fresh_cache) -> None:
     from flopsy import server as server_module
-    from flopsy.sources import RemoteModel, ModelSource
 
     call_count = {"hf": 0}
     def counting_list_popular(limit=30):
