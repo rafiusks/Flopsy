@@ -11,7 +11,9 @@ Download manager handles progress tracking, cancellation, and disk management.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -624,29 +626,145 @@ class DownloadManager:
             except Exception:
                 pass
 
-    def get_local_models(self) -> list[dict]:
-        """List all downloaded models."""
-        models = []
+    # ── Local model classification ───────────────────────────────
+
+    _CLASS_NAME_TO_ARCH = {
+        "StableDiffusionPipeline": "sd15",
+        "StableDiffusionXLPipeline": "sdxl",
+        "StableDiffusion3Pipeline": "sd3",
+        "FluxPipeline": "flux",
+    }
+
+    def _infer_arch_from_model_index(self, model_dir: Path) -> str:
+        """Read model_index.json and map _class_name → arch enum."""
+        idx = model_dir / "model_index.json"
+        if not idx.exists():
+            return "other"
+        try:
+            data = json.loads(idx.read_text())
+        except (OSError, json.JSONDecodeError):
+            return "other"
+        cls = data.get("_class_name", "")
+        # Heuristic for SDXL fine-tunes — directory name often signals the family
+        name_lc = model_dir.name.lower()
+        base = self._CLASS_NAME_TO_ARCH.get(cls, "other")
+        if base == "sdxl":
+            if "pony" in name_lc:
+                return "pony"
+            if "illustrious" in name_lc:
+                return "illustrious"
+            if "noob" in name_lc:
+                return "noob"
+        if "z-image" in name_lc or "z_image" in name_lc:
+            return "z-image"
+        return base
+
+    def _infer_model_type(self, entry: Path) -> str:
+        """Classify a local entry into checkpoint / lora / vae / controlnet / other."""
+        if entry.is_dir():
+            if (entry / "model_index.json").exists():
+                return "checkpoint"
+            # Lone VAE / ControlNet folders
+            name = entry.name.lower()
+            if "vae" in name:
+                return "vae"
+            if "controlnet" in name or "control_net" in name:
+                return "controlnet"
+            if any(entry.glob("*.safetensors")):
+                return "lora"
+            return "other"
+        # Single-file at root
+        name = entry.name.lower()
+        if name.endswith(".safetensors"):
+            if "lora" in name:
+                return "lora"
+            if "vae" in name:
+                return "vae"
+            if "controlnet" in name:
+                return "controlnet"
+            return "checkpoint"
+        return "other"
+
+    def _infer_format(self, entry: Path) -> str | None:
+        """Best-effort hint string from weight filenames present on disk."""
+        if entry.is_dir():
+            files = list(entry.rglob("*.safetensors"))
+            files += list(entry.rglob("*.bin"))
+            files += list(entry.rglob("*.gguf"))
+        else:
+            files = [entry]
+        for f in files:
+            n = f.name.lower()
+            if ".gguf" in n:
+                # Try to extract quant marker like q4_0
+                m = re.search(r"(q\d+_\d+|q\d+|nf4|fp8|bf16|fp16|fp32)", n)
+                return f"gguf-{m.group(1)}" if m else "gguf"
+            if "fp8" in n:
+                return "fp8"
+            if "nf4" in n:
+                return "nf4"
+            if "bf16" in n:
+                return "bf16"
+            if ".fp16." in n:
+                return "fp16"
+        # Diffusers folder with no fp16 marker → assume fp32
+        if entry.is_dir() and any(entry.rglob("*.safetensors")):
+            return "fp32"
+        return None
+
+    def get_local_models(self, current_loaded_id: str | None = None) -> list[dict]:
+        """List all downloaded models with rich metadata.
+
+        Args:
+            current_loaded_id: model id currently held by InferenceEngine, used
+                to populate the per-row `is_loaded` flag.
+        """
+        from flopsy import library_state
+
+        last_used = library_state.read_last_used()
+        models: list[dict] = []
         if not self.models_dir.exists():
             return models
 
         for entry in self.models_dir.iterdir():
+            # Diffusers folder
             if entry.is_dir():
-                # Check if it looks like a HF model (has model_index.json or config.json)
                 is_model = (
                     (entry / "model_index.json").exists()
                     or (entry / "config.json").exists()
                     or any(entry.glob("*.safetensors"))
                 )
-                if is_model:
-                    size = sum(
-                        f.stat().st_size for f in entry.rglob("*") if f.is_file()
-                    )
-                    models.append({
-                        "id": entry.name,
-                        "path": str(entry),
-                        "size_mb": int(size / (1024 * 1024)),
-                    })
+                if not is_model:
+                    continue
+                size = sum(
+                    f.stat().st_size for f in entry.rglob("*") if f.is_file()
+                )
+                model_id = entry.name
+                models.append({
+                    "id": model_id,
+                    "path": str(entry),
+                    "size_mb": int(size / (1024 * 1024)),
+                    "arch": self._infer_arch_from_model_index(entry),
+                    "model_type": self._infer_model_type(entry),
+                    "format": self._infer_format(entry),
+                    "is_loaded": model_id == current_loaded_id,
+                    "last_used_at": last_used.get(model_id),
+                })
+                continue
+            # Single-file checkpoint/lora at the models_dir root
+            if entry.is_file() and entry.suffix == ".safetensors":
+                size = entry.stat().st_size
+                model_id = entry.stem
+                models.append({
+                    "id": model_id,
+                    "path": str(entry),
+                    "size_mb": int(size / (1024 * 1024)),
+                    "arch": "other",
+                    "model_type": self._infer_model_type(entry),
+                    "format": self._infer_format(entry),
+                    "is_loaded": model_id == current_loaded_id,
+                    "last_used_at": last_used.get(model_id),
+                })
         return models
 
     def is_downloaded(self, model_id: str) -> bool:

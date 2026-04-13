@@ -972,6 +972,17 @@ class DiskUsageResponse(BaseModel):
     free_disk_mb: int
 
 
+class LocalModelInfo(BaseModel):
+    id: str
+    path: str
+    size_mb: int
+    arch: str
+    model_type: str
+    format: str | None
+    is_loaded: bool
+    last_used_at: float | None
+
+
 class VariantResponse(BaseModel):
     key: str
     precision: str
@@ -1163,10 +1174,11 @@ async def get_disk_usage():
     return DiskUsageResponse(**usage)
 
 
-@app.get("/api/models/local")
+@app.get("/api/models/local", response_model=list[LocalModelInfo])
 async def list_local_models():
-    """List all locally downloaded models."""
-    return download_mgr.get_local_models()
+    """List all locally downloaded models with rich metadata."""
+    current = engine.current_model_id if engine else None
+    return download_mgr.get_local_models(current_loaded_id=current)
 
 
 @app.get("/api/models/local/usage")
