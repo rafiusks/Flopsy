@@ -4483,3 +4483,42 @@ body {
 .model-card__download-status { font-weight: 600; }
 .model-card__progress { width: 100%; height: 6px; }
 .model-card__error { color: var(--danger, #e55); font-size: 12px; }
+
+.model-card { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.model-card__header {
+  display: flex; align-items: center; gap: 16px; padding: 12px 24px;
+  border-bottom: 1px solid var(--border, #333);
+  --model-card-top-offset: 64px;
+}
+.model-card__back {
+  background: none; border: 1px solid var(--border, #333);
+  padding: 6px 12px; border-radius: 6px; cursor: pointer;
+}
+.model-card__title { margin: 0; font-size: 18px; font-weight: 600; }
+.model-card__body {
+  flex: 1; overflow-y: auto; display: grid;
+  grid-template-columns: 1fr 320px;
+  gap: 24px; padding: 24px;
+}
+.model-card__main { min-width: 0; }
+.model-card__sidebar { position: relative; }
+.model-card__sidebar > .model-card__action-panel {
+  position: sticky;
+  top: var(--model-card-top-offset, 24px);
+  /* CRITICAL: without max-height, sticky breaks the moment the right
+     column grows taller than the viewport. */
+  max-height: calc(100vh - var(--model-card-top-offset, 24px) - 24px);
+  overflow-y: auto;
+}
+.model-card__readme-loading { padding: 24px; color: var(--text-muted, #888); }
+
+@media (max-width: 1100px) {
+  .model-card__body {
+    grid-template-columns: 1fr;
+  }
+  .model-card__sidebar > .model-card__action-panel {
+    position: sticky;
+    bottom: 0; top: auto;
+    max-height: none;
+  }
+}
