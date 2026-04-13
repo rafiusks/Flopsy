@@ -67,5 +67,12 @@ Run this after any change to `ModelsScreen`, `LibraryGrid`, `DiscoverGrid`,
 - Sticky action panel stays in view as the README scrolls.
 
 ## Completion signal
-Inject the standard green/red toast + macOS notification per
-`docs/smoke-tests/prompt-library.md`.
+Fire a macOS notification — green sound on pass, red on fail. Skip the in-app
+toast (the strict CSP blocks `execute_js`-based injection):
+
+```bash
+# pass
+osascript -e 'display notification "Models screen smoke test passed" with title "Flopsy" sound name "Glass"'
+# fail
+osascript -e 'display notification "Models screen smoke test FAILED" with title "Flopsy" sound name "Basso"'
+```

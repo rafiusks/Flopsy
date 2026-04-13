@@ -105,21 +105,21 @@ lsof -ti:18423 | xargs kill -9; sleep 1; backend/.venv/bin/flopsy-backend
 
 ## Smoke Testing (Tauri MCP)
 
-Flopsy uses `tauri-plugin-mcp` for automated UI smoke testing via MCP tools. This is the default way to test UI features — no manual testing or handoff needed.
+Flopsy uses `tauri-plugin-mcp-bridge` for automated UI smoke testing via MCP tools. This is the default way to test UI features — no manual testing or handoff needed.
 
-Setup: Rust plugin (`tauri-plugin-mcp` in Cargo.toml) creates a Unix socket server, guest-js bindings (`tauri-plugin-mcp` npm package) run event listeners in the webview, and `tauri-plugin-mcp-server` npm package bridges Claude Code to the socket. Config is in `.mcp.json`.
+Setup: Rust plugin (`tauri-plugin-mcp-bridge` in Cargo.toml, gated behind the `dev-mcp` cargo feature) communicates via Tauri's IPC channel — no socket, no webview JS injection, no host-OS focus required. The MCP server bridge is `@hypothesi/tauri-mcp-server` (npx'd from `.mcp.json`).
 
-How to use: build with `./build-and-run.sh` (debug build includes the MCP plugin), then use `mcp__tauri-mcp__*` tools — `query_page` (mode=map for element refs, state for URL/viewport, find_element for click targets), `click` (by ref or text selector), `type_text`, `take_screenshot`, `execute_js`. Start with `query_page(mode='app_info')` to discover the app, then `take_screenshot` to see current state.
+How to use: build with `./build-and-run.sh` (passes `--features dev-mcp`), then use `mcp__tauri-mcp__*` tools — `query_page` (mode=map for element refs, state for URL/viewport, find_element for click targets), `click` (by ref or text selector), `type_text`, `take_screenshot`. Start with `query_page(mode='app_info')` to discover the app, then `take_screenshot` to see current state. Tools work whether or not the Flopsy window has OS focus.
 
 Gotchas:
-- MCP plugin is debug-only (`#[cfg(debug_assertions)]` in lib.rs) — release builds don't include it
-- Socket path is `/tmp/flopsy-mcp.sock` (not the default `/tmp/tauri-mcp.sock`) — configured in both lib.rs and `.mcp.json` via `TAURI_MCP_IPC_PATH` env var
-- `setupPluginListeners()` in `src/main.tsx` is required — without it, webview commands (click, type, query DOM, execute JS) hang while window management and screenshots still work
-- `.mcp.json` uses `node` directly instead of `npx` because ImageMagick's `import` binary shadows the ESM import statement
-- Backend must be running separately — the MCP plugin doesn't manage it. Use the `restart-backend` skill
+- The MCP bridge is gated behind a cargo feature, NOT `#[cfg(debug_assertions)]`. Build with `--features dev-mcp` (already wired into `build-and-run.sh`). Without the feature, the plugin isn't compiled in at all, so the capability resolver won't see `mcp-bridge:default` and the build won't fail
+- `build.rs` writes `capabilities/dev-mcp.json` when `CARGO_FEATURE_DEV_MCP` is set, removes it otherwise. Don't add `mcp-bridge:default` to `capabilities/default.json` — Tauri's compile-time capability resolver hard-fails on unknown permission prefixes when the plugin isn't a dependency
+- `tauri.conf.json` has `withGlobalTauri: true` so the bridge plugin's init script can access `window.__TAURI__` IPC. This applies to all builds (Tauri has no per-profile config override) — the production-build security trade-off is acceptable because rehype-sanitize already blocks script injection from untrusted README content
+- CSP `script-src 'self'` is still in place (does NOT include `'unsafe-eval'`). Anything that previously needed `execute_js` (e.g. injecting a completion toast) won't work — use the bridge plugin's native tools instead
+- Backend must be running separately — the MCP plugin doesn't manage it. The Tauri shell auto-spawns it on debug builds via `spawn_backend()` in lib.rs
 - After rebuilding the app, reconnect the MCP server via `/mcp`
 - Smoke test scripts live in `docs/smoke-tests/`
-- Always signal completion: inject a green in-app toast via `execute_js` + fire a macOS notification with `osascript` (see `docs/smoke-tests/prompt-library.md` for the snippet). Use red if tests fail.
+- Signal completion via macOS notification: `osascript -e 'display notification "All tests passed" with title "Flopsy Smoke Tests" sound name "Glass"'`. (The previous in-app toast pattern relied on `execute_js` and is no longer usable under the strict CSP.)
 
 ## API Contract
 

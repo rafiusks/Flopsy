@@ -50,29 +50,22 @@ fn spawn_backend() -> Option<Child> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
 
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "dev-mcp")]
     {
-        builder = builder.plugin(tauri_plugin_mcp::init_with_config(
-            tauri_plugin_mcp::PluginConfig::new("Flopsy".to_string())
-                .start_socket_server(true)
-                .socket_path("/tmp/flopsy-mcp.sock".into()),
-        ));
+        builder = builder.plugin(tauri_plugin_mcp_bridge::init());
     }
 
     builder
         .manage(BackendProcess::new())
         .setup(|app| {
             *app.state::<BackendProcess>().lock() = spawn_backend();
-            #[cfg(debug_assertions)]
-            if let Some(window) = app.get_webview_window("main") {
-                window.open_devtools();
-            }
             Ok(())
         })
         .build(tauri::generate_context!())

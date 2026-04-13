@@ -8,12 +8,15 @@ INSTALL_PATH="/Applications/Flopsy.app"
 CONTENTS="$INSTALL_PATH/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 
-echo "==> Building Flopsy (tauri build --debug)..."
+echo "==> Building Flopsy (tauri build --debug --features dev-mcp)..."
 # tauri build --debug runs `npm run build` + cargo build, sets the env vars
 # that make the binary use frontendDist instead of the :1420 dev server,
 # so the resulting $BIN runs standalone. Plain `cargo build` produces a
 # dev-mode binary that still expects Vite at :1420.
-npm run tauri build -- --debug --no-bundle
+#
+# --features dev-mcp enables the tauri-plugin-mcp-bridge plugin so smoke
+# tests can drive the app via Tauri MCP (debug builds only).
+npm run tauri build -- --debug --no-bundle --features dev-mcp
 
 if [[ ! -x "$BIN" ]]; then
   echo "[build-and-run] binary not found at $BIN" >&2
