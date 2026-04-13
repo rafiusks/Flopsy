@@ -8,11 +8,12 @@
   --bg-primary: #0c0c10;
   --bg-secondary: #131318;
   --bg-tertiary:  #1c1c26;
-  --border: #2a2a3a;
-  --border-subtle: #222230;
-  --text-primary: #e8e8ef;
-  --text-secondary: #9898a8;
-  --text-muted: #5e5e72;
+  --border: #3a3a50;
+  --border-subtle: #2e2e3e;
+  /* Contrast tokens: all tiers meet WCAG AA (≥4.5:1) against --bg-primary. */
+  --text-primary: #f0f0f5;
+  --text-secondary: #b8b8c8;
+  --text-muted: #8a8a9c;
   --accent: #8b5cf6;
   --accent-hover: #7c3aed;
   --accent-subtle: rgba(139, 92, 246, 0.12);
@@ -4438,7 +4439,7 @@ body {
 .model-card__readme {
   font-size: 14px;
   line-height: 1.6;
-  color: var(--text, #ddd);
+  color: var(--text-primary);
 }
 .model-card__readme h1, .model-card__readme h2, .model-card__readme h3 {
   margin-top: 1.4em; margin-bottom: 0.4em;
@@ -4525,8 +4526,10 @@ body {
 
 .library-card {
   display: flex; flex-direction: column; gap: 8px;
-  background: var(--bg-elev1, #1a1a1a); border: 1px solid var(--border, #333);
+  background: var(--bg-elev1, #1a1a1a); border: 1px solid var(--border);
   border-radius: 8px; padding: 0; cursor: pointer; text-align: left; overflow: hidden;
+  color: var(--text-primary);
+  font: inherit;
 }
 .library-card:hover { border-color: var(--accent, #5e9cff); }
 .library-card__hero {
@@ -4549,11 +4552,11 @@ body {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .library-card__meta {
-  display: flex; gap: 4px; font-size: 11px;
-  color: var(--text-muted, #888); margin-top: 4px;
+  display: flex; gap: 4px; font-size: 12px;
+  color: var(--text-secondary); margin-top: 4px;
 }
-.library-card__arch { font-weight: 600; color: var(--text, #ccc); }
-.library-card__sep { opacity: 0.5; }
+.library-card__arch { font-weight: 600; color: var(--text-primary); }
+.library-card__sep { color: var(--text-muted); }
 
 .library-grid { padding: 16px 24px; overflow-y: auto; }
 .library-grid__loading, .library-grid__empty, .library-grid__error {
@@ -4593,8 +4596,10 @@ body {
 
 .discover-card {
   display: flex; flex-direction: column; gap: 8px;
-  background: var(--bg-elev1, #1a1a1a); border: 1px solid var(--border, #333);
+  background: var(--bg-elev1, #1a1a1a); border: 1px solid var(--border);
   border-radius: 8px; padding: 0; cursor: pointer; text-align: left; overflow: hidden;
+  color: var(--text-primary);
+  font: inherit;
 }
 .discover-card:hover { border-color: var(--accent, #5e9cff); }
 .discover-card__hero {
@@ -4624,10 +4629,10 @@ body {
 }
 .discover-card__meta {
   display: flex; gap: 4px; align-items: center;
-  font-size: 11px; color: var(--text-muted, #888); margin-top: 4px;
+  font-size: 12px; color: var(--text-secondary); margin-top: 4px;
 }
-.discover-card__source { font-weight: 600; color: var(--text, #ccc); }
-.discover-card__sep { opacity: 0.5; }
+.discover-card__source { font-weight: 600; color: var(--text-primary); }
+.discover-card__sep { color: var(--text-muted); }
 
 .discover-grid { display: grid; grid-template-columns: 220px 1fr; height: 100%; overflow: hidden; }
 .discover-grid__filters {
@@ -4641,8 +4646,9 @@ body {
 }
 .discover-grid__filter-row {
   display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 13px;
+  color: var(--text-primary);
 }
-.discover-grid__filter-count { margin-left: auto; color: var(--text-muted, #666); font-size: 11px; }
+.discover-grid__filter-count { margin-left: auto; color: var(--text-secondary); font-size: 12px; }
 .discover-grid__search {
   width: 100%; padding: 6px 10px; box-sizing: border-box;
   background: var(--bg-elev1, #1a1a1a); border: 1px solid var(--border, #333);
@@ -4670,6 +4676,7 @@ body {
 }
 .models-screen__tab {
   padding: 10px 18px; background: none; border: none; border-bottom: 2px solid transparent;
-  cursor: pointer; color: var(--text-muted, #888); font-weight: 500;
+  cursor: pointer; color: var(--text-secondary); font-weight: 500;
 }
-.models-screen__tab--active { color: var(--text, #fff); border-bottom-color: var(--accent, #5e9cff); }
+.models-screen__tab:hover { color: var(--text-primary); }
+.models-screen__tab--active { color: var(--text-primary); border-bottom-color: var(--accent); }
