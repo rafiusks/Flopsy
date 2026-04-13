@@ -11,7 +11,9 @@ Download manager handles progress tracking, cancellation, and disk management.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -99,6 +101,12 @@ class RemoteModel:
     max_steps: int = 150
     scheduler_class: str = ""             # Override scheduler on load
     scheduler_config: dict = field(default_factory=dict)
+    # ── Metadata for Model Card ──
+    license: str | None = None
+    trigger_words: list[str] = field(default_factory=list)
+    model_type: str = "checkpoint"   # checkpoint | lora | vae | controlnet | other
+    format: str | None = None        # "fp16", "fp8", "bf16", "gguf-q4_0", "single-file", ...
+    base_model: str | None = None    # for LoRAs/VAEs — the checkpoint they target
 
 
 @dataclass
@@ -447,6 +455,11 @@ class HuggingFaceSource:
             )
             results = []
             for m in models:
+                license_val = None
+                cd = getattr(m, "card_data", None)
+                if cd is not None:
+                    raw = getattr(cd, "license", None)
+                    license_val = raw if raw else None
                 results.append(RemoteModel(
                     id=m.id,
                     name=m.id.split("/")[-1].replace("-", " ").title(),
@@ -458,16 +471,70 @@ class HuggingFaceSource:
                     tags=list(getattr(m, "tags", []) or []),
                     pipeline_type=PipelineType.TEXT2IMG,
                     size_mb=self._estimate_size(m),
+                    license=license_val,
+                    trigger_words=[],
+                    model_type="checkpoint",
+                    format=None,
+                    base_model=None,
                 ))
             return results
         except Exception as e:
             logger.error(f"HuggingFace search failed: {e}")
             return []
 
+    def list_popular(self, limit: int = 30) -> list[RemoteModel]:
+        """List trending text-to-image models on HuggingFace.
+
+        Uses sort='trendingScore' rather than all-time downloads, which would
+        be dominated by fossilized SD 1.5-era repos. Single-file safetensors
+        repos are kept (not filtered) because they are the majority of what
+        Flopsy's SD/SDXL users care about; the download path handles them via
+        single_file=True.
+        """
+        try:
+            models = self.api.list_models(
+                pipeline_tag="text-to-image",
+                sort="trendingScore",
+                limit=limit,
+            )
+            results: list[RemoteModel] = []
+            for m in models:
+                license_val = None
+                cd = getattr(m, "card_data", None)
+                if cd is not None:
+                    raw = getattr(cd, "license", None)
+                    license_val = raw if raw else None
+                results.append(RemoteModel(
+                    id=m.id,
+                    name=m.id.split("/")[-1].replace("-", " ").title(),
+                    description=self._get_short_description(m),
+                    source=ModelSource.HUGGINGFACE,
+                    author=m.id.split("/")[0] if "/" in m.id else "",
+                    likes=getattr(m, "likes", 0) or 0,
+                    downloads=getattr(m, "downloads", 0) or 0,
+                    tags=list(getattr(m, "tags", []) or []),
+                    pipeline_type=PipelineType.TEXT2IMG,
+                    size_mb=self._estimate_size(m),
+                    license=license_val,
+                    trigger_words=[],
+                    model_type="checkpoint",
+                    format=None,
+                    base_model=None,
+                ))
+            return results
+        except Exception as e:
+            logger.error(f"HuggingFace list_popular failed: {e}")
+            return []
+
     def get_model_info(self, model_id: str) -> RemoteModel | None:
         """Get detailed info for a specific HuggingFace model."""
         try:
             info = self.api.model_info(model_id)
+            license_val = None
+            cd = getattr(info, "card_data", None)
+            if cd is not None:
+                raw = getattr(cd, "license", None)
+                license_val = raw if raw else None
             return RemoteModel(
                 id=info.id,
                 name=info.id.split("/")[-1].replace("-", " ").title(),
@@ -479,6 +546,11 @@ class HuggingFaceSource:
                 tags=list(getattr(info, "tags", []) or []),
                 pipeline_type=PipelineType.TEXT2IMG,
                 size_mb=self._estimate_size(info),
+                license=license_val,
+                trigger_words=[],
+                model_type="checkpoint",
+                format=None,
+                base_model=None,
             )
         except (RepositoryNotFoundError, Exception) as e:
             logger.error(f"Failed to get model info for {model_id}: {e}")
@@ -512,6 +584,15 @@ class CivitaiSource:
 
     BASE_URL = "https://civitai.com/api/v1"
 
+    _CIVITAI_TYPE_MAP = {
+        "checkpoint": "checkpoint",
+        "lora": "lora",
+        "locon": "lora",
+        "lycoris": "lora",
+        "vae": "vae",
+        "controlnet": "controlnet",
+    }
+
     async def search(self, query: str, limit: int = 20) -> list[RemoteModel]:
         """Search Civitai for image generation models."""
         import aiohttp
@@ -536,50 +617,93 @@ class CivitaiSource:
             if "error" in data and "region" in data.get("error", "").lower():
                 raise RegionBlockedError(data["error"])
 
-            results = []
-            for item in data.get("items", []):
-                # Get the latest version
-                versions = item.get("modelVersions", [])
-                if not versions:
-                    continue
-                latest = versions[0]
-                files = latest.get("files", [])
-                primary_file = next(
-                    (f for f in files if f.get("primary")),
-                    files[0] if files else None,
-                )
-
-                # Get preview image
-                images = latest.get("images", [])
-                preview = images[0].get("url", "") if images else ""
-
-                results.append(RemoteModel(
-                    id=f"civitai:{item['id']}",
-                    name=item.get("name", "Unknown"),
-                    description=self._clean_description(
-                        item.get("description", "")
-                    ),
-                    source=ModelSource.CIVITAI,
-                    author=item.get("creator", {}).get("username", ""),
-                    likes=item.get("stats", {}).get("favoriteCount", 0),
-                    downloads=item.get("stats", {}).get("downloadCount", 0),
-                    tags=item.get("tags", []),
-                    pipeline_type=PipelineType.TEXT2IMG,
-                    size_mb=int(
-                        primary_file.get("sizeKB", 0) / 1024
-                    ) if primary_file else 0,
-                    preview_url=preview,
-                    download_url=(
-                        primary_file.get("downloadUrl", "")
-                        if primary_file else ""
-                    ),
-                ))
-            return results
+            return self._parse_response(data)
         except RegionBlockedError:
             raise
         except Exception as e:
             logger.error(f"Civitai search failed: {e}")
             return []
+
+    async def list_popular(self, limit: int = 30) -> list[RemoteModel]:
+        """List trending image-gen models on Civitai.
+
+        Uses sort='Highest Rated' to avoid the stale all-time-downloads list,
+        which is dominated by very old SD 1.5 anime checkpoints. Forces
+        nsfw=false to match Flopsy's family-safe default. nsfwLevel is also
+        capped because the single nsfw flag under-filters in the current API.
+        """
+        import aiohttp
+
+        try:
+            params = {
+                "limit": limit,
+                "types": "Checkpoint",
+                "sort": "Highest Rated",
+                "period": "Month",
+                "nsfw": "false",
+                "nsfwLevel": "1",
+            }
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    f"{self.BASE_URL}/models", params=params
+                ) as resp:
+                    if resp.status != 200:
+                        logger.error(f"Civitai list_popular returned {resp.status}")
+                        return []
+                    data = await resp.json()
+
+            if "error" in data and "region" in (data.get("error") or "").lower():
+                raise RegionBlockedError(data["error"])
+
+            return self._parse_response(data)
+        except RegionBlockedError:
+            raise
+        except Exception as e:
+            logger.error(f"Civitai list_popular failed: {e}")
+            return []
+
+    def _parse_response(self, payload: dict) -> list[RemoteModel]:
+        """Parse a Civitai /models response into RemoteModel rows.
+
+        Extracted so tests can call it directly without spinning up HTTP.
+        """
+        results: list[RemoteModel] = []
+        for item in payload.get("items", []):
+            versions = item.get("modelVersions") or []
+            if not versions:
+                continue
+            primary_version = versions[0]
+            files = primary_version.get("files") or []
+            primary_file = next(
+                (f for f in files if f.get("primary")),
+                files[0] if files else {},
+            )
+            preview = ""
+            images = primary_version.get("images") or []
+            if images:
+                preview = images[0].get("url", "")
+            fp = (primary_file.get("metadata") or {}).get("fp")
+            type_str = (item.get("type") or "Checkpoint").lower()
+            results.append(RemoteModel(
+                id=f"civitai:{item['id']}",
+                name=item.get("name", "Unknown"),
+                description=self._clean_description(item.get("description", "") or ""),
+                source=ModelSource.CIVITAI,
+                author=(item.get("creator") or {}).get("username", ""),
+                likes=(item.get("stats") or {}).get("favoriteCount", 0) or 0,
+                downloads=(item.get("stats") or {}).get("downloadCount", 0) or 0,
+                tags=list(item.get("tags") or []),
+                pipeline_type=PipelineType.TEXT2IMG,
+                size_mb=int((primary_file.get("sizeKB") or 0) / 1024),
+                preview_url=preview,
+                download_url=primary_file.get("downloadUrl", ""),
+                license=item.get("license") if isinstance(item.get("license"), str) else None,
+                trigger_words=list(primary_version.get("trainedWords") or []),
+                model_type=self._CIVITAI_TYPE_MAP.get(type_str, "other"),
+                format=fp,
+                base_model=primary_version.get("baseModel"),
+            ))
+        return results
 
     def _clean_description(self, html: str) -> str:
         """Strip HTML tags from Civitai descriptions."""
@@ -623,29 +747,161 @@ class DownloadManager:
             except Exception:
                 pass
 
-    def get_local_models(self) -> list[dict]:
-        """List all downloaded models."""
-        models = []
+    # ── Local model classification ───────────────────────────────
+
+    _CLASS_NAME_TO_ARCH = {
+        "StableDiffusionPipeline": "sd15",
+        "StableDiffusionXLPipeline": "sdxl",
+        "StableDiffusion3Pipeline": "sd3",
+        "FluxPipeline": "flux",
+    }
+
+    def _infer_arch_from_model_index(self, model_dir: Path) -> str:
+        """Read model_index.json and map _class_name → arch enum."""
+        idx = model_dir / "model_index.json"
+        if not idx.exists():
+            return "other"
+        try:
+            data = json.loads(idx.read_text())
+        except (OSError, json.JSONDecodeError):
+            return "other"
+        cls = data.get("_class_name", "")
+        # Heuristic for SDXL fine-tunes — directory name often signals the family
+        name_lc = model_dir.name.lower()
+        base = self._CLASS_NAME_TO_ARCH.get(cls, "other")
+        if base == "sdxl":
+            if "pony" in name_lc:
+                return "pony"
+            if "illustrious" in name_lc:
+                return "illustrious"
+            if "noob" in name_lc:
+                return "noob"
+        if base == "other" and ("z-image" in name_lc or "z_image" in name_lc):
+            return "z-image"
+        return base
+
+    def _infer_model_type(
+        self, entry: Path, has_model_index: bool, has_safetensors: bool,
+    ) -> str:
+        """Classify a local entry into checkpoint / lora / vae / controlnet / other.
+
+        Takes pre-computed flags so the caller's single directory walk can be
+        reused instead of re-globbing.
+        """
+        if entry.is_dir():
+            if has_model_index:
+                return "checkpoint"
+            # Lone VAE / ControlNet folders
+            name = entry.name.lower()
+            if "vae" in name:
+                return "vae"
+            if "controlnet" in name or "control_net" in name:
+                return "controlnet"
+            if has_safetensors:
+                return "lora"
+            return "other"
+        # Single-file at root
+        name = entry.name.lower()
+        if name.endswith(".safetensors"):
+            if "lora" in name:
+                return "lora"
+            if "vae" in name:
+                return "vae"
+            if "controlnet" in name:
+                return "controlnet"
+            return "checkpoint"
+        return "other"
+
+    def _infer_format(self, entry: Path, weight_filenames: list[str]) -> str | None:
+        """Best-effort hint string from weight filenames present on disk.
+
+        Takes a pre-collected list of weight filenames so the caller's single
+        walk can be reused.
+        """
+        for n in weight_filenames:
+            if ".gguf" in n:
+                m = re.search(r"(q\d+_\d+|q\d+|nf4|fp8|bf16|fp16|fp32)", n)
+                return f"gguf-{m.group(1)}" if m else "gguf"
+            if "fp8" in n:
+                return "fp8"
+            if "nf4" in n:
+                return "nf4"
+            if "bf16" in n:
+                return "bf16"
+            if ".fp16." in n:
+                return "fp16"
+        # Diffusers folder with no fp16 marker → assume fp32
+        if entry.is_dir() and any(n.endswith(".safetensors") for n in weight_filenames):
+            return "fp32"
+        return None
+
+    def get_local_models(self, current_loaded_id: str | None = None) -> list[dict]:
+        """List all downloaded models with rich metadata.
+
+        Walks each entry exactly once: a single rglob collects sizes plus the
+        weight filenames, and the inference helpers reuse that data instead of
+        re-walking for arch/type/format.
+
+        Args:
+            current_loaded_id: model id currently held by InferenceEngine, used
+                to populate the per-row `is_loaded` flag.
+        """
+        from flopsy import library_state
+
+        last_used = library_state.read_last_used()
+        models: list[dict] = []
         if not self.models_dir.exists():
             return models
 
         for entry in self.models_dir.iterdir():
+            # Diffusers folder
             if entry.is_dir():
-                # Check if it looks like a HF model (has model_index.json or config.json)
-                is_model = (
-                    (entry / "model_index.json").exists()
-                    or (entry / "config.json").exists()
-                    or any(entry.glob("*.safetensors"))
-                )
-                if is_model:
-                    size = sum(
-                        f.stat().st_size for f in entry.rglob("*") if f.is_file()
-                    )
-                    models.append({
-                        "id": entry.name,
-                        "path": str(entry),
-                        "size_mb": int(size / (1024 * 1024)),
-                    })
+                total_size = 0
+                weight_filenames: list[str] = []
+                has_safetensors_top = False
+                for f in entry.rglob("*"):
+                    if not f.is_file():
+                        continue
+                    total_size += f.stat().st_size
+                    name_lower = f.name.lower()
+                    if name_lower.endswith((".safetensors", ".bin", ".gguf")):
+                        weight_filenames.append(name_lower)
+                    if f.parent == entry and name_lower.endswith(".safetensors"):
+                        has_safetensors_top = True
+
+                has_model_index = (entry / "model_index.json").exists()
+                has_config = (entry / "config.json").exists()
+                if not (has_model_index or has_config or has_safetensors_top):
+                    continue
+
+                model_id = entry.name
+                models.append({
+                    "id": model_id,
+                    "path": str(entry),
+                    "size_mb": int(total_size / (1024 * 1024)),
+                    "arch": self._infer_arch_from_model_index(entry),
+                    "model_type": self._infer_model_type(
+                        entry, has_model_index, bool(weight_filenames),
+                    ),
+                    "format": self._infer_format(entry, weight_filenames),
+                    "is_loaded": model_id == current_loaded_id,
+                    "last_used_at": last_used.get(model_id),
+                })
+                continue
+            # Single-file checkpoint/lora at the models_dir root
+            if entry.is_file() and entry.suffix == ".safetensors":
+                size = entry.stat().st_size
+                model_id = entry.stem
+                models.append({
+                    "id": model_id,
+                    "path": str(entry),
+                    "size_mb": int(size / (1024 * 1024)),
+                    "arch": "other",
+                    "model_type": self._infer_model_type(entry, False, True),
+                    "format": self._infer_format(entry, [entry.name.lower()]),
+                    "is_loaded": model_id == current_loaded_id,
+                    "last_used_at": last_used.get(model_id),
+                })
         return models
 
     def is_downloaded(self, model_id: str) -> bool:

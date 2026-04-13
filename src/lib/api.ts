@@ -196,6 +196,42 @@ export interface RemoteModelInfo {
   default_guidance_scale: number;
   min_steps: number;
   max_steps: number;
+  license: string | null;
+  trigger_words: string[];
+  model_type: "checkpoint" | "lora" | "vae" | "controlnet" | "other";
+  format: string | null;
+  base_model: string | null;
+}
+
+export interface LocalModelInfo {
+  id: string;
+  path: string;
+  size_mb: number;
+  arch: string;
+  model_type: "checkpoint" | "lora" | "vae" | "controlnet" | "other";
+  format: string | null;
+  is_loaded: boolean;
+  last_used_at: number | null;
+}
+
+export interface DiscoverResponse {
+  models: RemoteModelInfo[];
+  sources_status: Record<string, string>;
+}
+
+export interface ReadmeResponse {
+  readme: string | null;
+  source: string;
+  cached: boolean;
+}
+
+export interface ExampleImage {
+  url: string;
+  thumbnail_url: string | null;
+}
+
+export interface ExamplesResponse {
+  images: ExampleImage[];
 }
 
 export interface ModelStatus {
@@ -335,6 +371,16 @@ export const api = {
     request<RemoteModelInfo[]>(`/api/sources/search/hf?q=${encodeURIComponent(query)}&limit=${limit}`),
   searchCivitai: (query: string, limit = 20) =>
     request<RemoteModelInfo[]>(`/api/sources/search/civitai?q=${encodeURIComponent(query)}&limit=${limit}`),
+  getDiscover: () =>
+    request<DiscoverResponse>("/api/sources/discover"),
+  getModelReadme: (modelId: string, source: string) =>
+    request<ReadmeResponse>(
+      `/api/models/readme?model_id=${encodeURIComponent(modelId)}&source=${encodeURIComponent(source)}`,
+    ),
+  getModelExamples: (modelId: string, source: string) =>
+    request<ExamplesResponse>(
+      `/api/models/examples?model_id=${encodeURIComponent(modelId)}&source=${encodeURIComponent(source)}`,
+    ),
 
   // ── Variants ───────────────────────────────────────────────
   getVariants: (modelId: string) =>
@@ -356,7 +402,7 @@ export const api = {
 
   // ── Local models ───────────────────────────────────────────
   getLocalModels: () =>
-    request<Array<{ id: string; path: string; size_mb: number }>>("/api/models/local"),
+    request<LocalModelInfo[]>("/api/models/local"),
   getModelDiskUsage: (modelId: string) =>
     request<{ model_id: string; flopsy_mb: number; hf_cache_mb: number; total_mb: number }>(
       `/api/models/local/usage?model_id=${encodeURIComponent(modelId)}`),

@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uvicorn
 from typing import Literal
 from contextlib import asynccontextmanager
@@ -18,7 +19,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Requ
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 import aiohttp
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from pydantic import field_validator, model_validator
 
@@ -31,7 +32,7 @@ from flopsy.sources import (
 from flopsy.job_queue import QueueManager, JobType, JobStatus
 from flopsy.utils import safe_model_name
 from flopsy.job_store import JobStore
-from flopsy.library import LibraryManager, LibraryFile, NotFoundError, NameCollisionError, SavedPromptSettings
+from flopsy.library import LibraryManager, LibraryFile, NotFoundError, NameCollisionError, SavedPromptSettings, atomic_write_json
 from flopsy.log_stream import install_log_handler, register_client, unregister_client, get_backfill
 
 logger = logging.getLogger("flopsy")
@@ -53,6 +54,13 @@ hf_source: HuggingFaceSource | None = None
 civitai_source: CivitaiSource | None = None
 queue_mgr: QueueManager | None = None
 job_store: JobStore | None = None
+
+# In-memory cache for /api/sources/discover. Keyed by `()` because every
+# filter and sort runs client-side. If you ever add backend-side filtering,
+# you MUST include the filter args in the key or the cache will silently
+# return wrong results.
+_discover_cache: dict[tuple, tuple["DiscoverResponse", float]] = {}
+_DISCOVER_TTL_SECONDS = 60 * 60  # 1 hour
 
 
 @asynccontextmanager
@@ -750,9 +758,16 @@ async def load_model(model_id: str):
         await loop.run_in_executor(
             queue_mgr._gpu_executor, engine.load_model, model_id,
         )
+        # Touch happens at the route layer, NOT inside engine.load_model,
+        # so engine logic stays testable without filesystem state.
+        from flopsy import library_state
+        try:
+            library_state.touch(model_id)
+        except Exception as e:
+            logger.warning("Failed to touch library_state for %s: %s", model_id, e)
         return {"status": "loaded", "model_id": model_id}
     except Exception as e:
-        logger.error(f"Failed to load model: {e}", exc_info=True)
+        logger.error("Failed to load model: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -937,6 +952,17 @@ class RemoteModelResponse(BaseModel):
     default_guidance_scale: float = 7.5
     min_steps: int = 1
     max_steps: int = 150
+    # Metadata for Model Card
+    license: str | None = None
+    trigger_words: list[str] = Field(default_factory=list)
+    model_type: str = "checkpoint"
+    format: str | None = None
+    base_model: str | None = None
+
+
+class DiscoverResponse(BaseModel):
+    models: list[RemoteModelResponse]
+    sources_status: dict[str, str]
 
 
 class FileProgressResponse(BaseModel):
@@ -963,6 +989,17 @@ class DiskUsageResponse(BaseModel):
     models_count: int
     total_mb: int
     free_disk_mb: int
+
+
+class LocalModelInfo(BaseModel):
+    id: str
+    path: str
+    size_mb: int
+    arch: str
+    model_type: str
+    format: str | None
+    is_loaded: bool
+    last_used_at: float | None
 
 
 class VariantResponse(BaseModel):
@@ -1024,6 +1061,11 @@ def _model_to_response(m: RemoteModel) -> RemoteModelResponse:
         default_guidance_scale=m.default_guidance_scale,
         min_steps=m.min_steps,
         max_steps=m.max_steps,
+        license=m.license,
+        trigger_words=list(m.trigger_words),
+        model_type=m.model_type,
+        format=m.format,
+        base_model=m.base_model,
     )
 
 
@@ -1050,6 +1092,70 @@ async def search_civitai(q: str, limit: int = 20):
     except RegionBlockedError as e:
         raise HTTPException(451, str(e))
     return [_model_to_response(m) for m in results]
+
+
+@app.get("/api/sources/discover", response_model=DiscoverResponse)
+async def get_discover_models():
+    """Merged Featured + popular HF + popular Civitai, deduped + cached 1h."""
+    cache_key: tuple = ()
+    cached = _discover_cache.get(cache_key)
+    if cached and (time.time() - cached[1] < _DISCOVER_TTL_SECONDS):
+        return cached[0]
+
+    sources_status: dict[str, str] = {}
+
+    # HF and Civitai are independent — fetch them concurrently. HF is sync so
+    # it goes through the default executor; Civitai is async-native.
+    loop = asyncio.get_running_loop()
+    hf_result, civ_result = await asyncio.gather(
+        loop.run_in_executor(None, hf_source.list_popular, 30),
+        civitai_source.list_popular(limit=30),
+        return_exceptions=True,
+    )
+
+    hf_models: list = []
+    if isinstance(hf_result, BaseException):
+        logger.warning("HF list_popular failed: %s", hf_result)
+        sources_status["huggingface"] = f"error: {hf_result}"
+    else:
+        hf_models = hf_result
+        sources_status["huggingface"] = "ok"
+
+    civ_models: list = []
+    if isinstance(civ_result, BaseException):
+        logger.warning("Civitai list_popular failed: %s", civ_result)
+        sources_status["civitai"] = f"error: {civ_result}"
+    else:
+        civ_models = civ_result
+        sources_status["civitai"] = "ok"
+
+    # Deprecation suppression: featured entries can self-hide when a fresher
+    # competitor is trending. The featured registry entry may carry an optional
+    # `deprecated_if_trending: list[str]` attribute.
+    trending_ids = {m.id for m in hf_models} | {m.id for m in civ_models}
+    featured_filtered = []
+    for f in FEATURED_MODELS:
+        deprecated_by = getattr(f, "deprecated_if_trending", None) or []
+        if any(d in trending_ids for d in deprecated_by):
+            continue
+        featured_filtered.append(f)
+
+    # Merge order: Featured first, then Civitai (closer to actual gen-user
+    # demand), then HF. Dedupe by id.
+    merged: list = []
+    seen: set[str] = set()
+    for m in featured_filtered + civ_models + hf_models:
+        if m.id in seen:
+            continue
+        seen.add(m.id)
+        merged.append(m)
+
+    response = DiscoverResponse(
+        models=[_model_to_response(m) for m in merged],
+        sources_status=sources_status,
+    )
+    _discover_cache[cache_key] = (response, time.time())
+    return response
 
 
 @app.get("/api/sources/variants", response_model=list[VariantResponse])
@@ -1156,10 +1262,16 @@ async def get_disk_usage():
     return DiskUsageResponse(**usage)
 
 
-@app.get("/api/models/local")
+@app.get("/api/models/local", response_model=list[LocalModelInfo])
 async def list_local_models():
-    """List all locally downloaded models."""
-    return download_mgr.get_local_models()
+    """List all locally downloaded models with rich metadata."""
+    current = engine.current_model_id if engine else None
+    if current:
+        # engine stores the original HF id ("Lykon/dreamshaper-8") but
+        # DownloadManager rows use _safe_name ("Lykon--dreamshaper-8"). Normalize
+        # so the is_loaded flag actually matches.
+        current = download_mgr._safe_name(current)
+    return download_mgr.get_local_models(current_loaded_id=current)
 
 
 @app.get("/api/models/local/usage")
@@ -1183,6 +1295,32 @@ async def delete_local_model(model_id: str):
 
 PREVIEW_CACHE_DIR = Path.home() / ".flopsy" / "cache" / "previews"
 PREVIEW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+README_CACHE_DIR = Path.home() / ".flopsy" / "cache" / "readmes"
+README_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+README_CACHE_TTL_SECONDS = 7 * 86400
+
+EXAMPLES_CACHE_DIR = Path.home() / ".flopsy" / "cache" / "example_urls"
+EXAMPLES_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+EXAMPLES_CACHE_TTL_SECONDS = 7 * 86400
+EXAMPLES_LIMIT = 6
+_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+
+class ReadmeResponse(BaseModel):
+    readme: str | None
+    source: str
+    cached: bool
+
+
+class ExampleImage(BaseModel):
+    url: str
+    thumbnail_url: str | None = None
+
+
+class ExamplesResponse(BaseModel):
+    images: list[ExampleImage]
+
+
 _featured_by_id = {m.id: m for m in FEATURED_MODELS}
 
 # Preview proxy security
@@ -1256,6 +1394,175 @@ async def get_model_preview(model_id: str):
     except Exception as e:
         logger.warning(f"Preview fetch error for {model_id}: {e}")
         raise HTTPException(502, "Failed to fetch preview")
+
+
+# ── Model README routes ─────────────────────────────────────────
+#
+# README and example caches share the preview routes' filesystem encoding
+# (safe_model_name → "org--repo") so a single model never has two cache-key
+# encodings sitting in different directories. The cache filename also includes
+# the source ("huggingface"/"civitai") so the same id under different sources
+# never collides.
+
+_README_HTTP_MAX_BYTES = 1 * 1024 * 1024  # 1 MB — README only
+_README_HTTP_TIMEOUT = aiohttp.ClientTimeout(total=10)
+_readme_http_semaphore = asyncio.Semaphore(3)
+
+
+def _readme_cache_paths(model_id: str, source: str) -> tuple[Path, Path]:
+    safe = f"{safe_model_name(model_id)}__{source}"
+    return README_CACHE_DIR / f"{safe}.md", README_CACHE_DIR / f"{safe}.meta.json"
+
+
+def _read_cached_readme(model_id: str, source: str) -> tuple[str, dict] | None:
+    md_path, meta_path = _readme_cache_paths(model_id, source)
+    if not md_path.exists() or not meta_path.exists():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (time.time() - float(meta.get("fetched_at", 0))) > README_CACHE_TTL_SECONDS:
+        return None
+    try:
+        return md_path.read_text(), meta
+    except OSError:
+        return None
+
+
+def _write_readme_cache(model_id: str, readme: str, source: str) -> None:
+    md_path, meta_path = _readme_cache_paths(model_id, source)
+    try:
+        md_path.parent.mkdir(parents=True, exist_ok=True)
+        md_path.write_text(readme)
+        atomic_write_json(meta_path, {"source": source, "fetched_at": time.time()})
+    except OSError as e:
+        logger.warning("Failed to write readme cache for %s: %s", model_id, e)
+
+
+async def _fetch_text_capped(url: str) -> str | None:
+    """Fetch a text body with timeout, semaphore, and size cap."""
+    async with _readme_http_semaphore:
+        async with aiohttp.ClientSession(timeout=_README_HTTP_TIMEOUT) as session:
+            async with session.get(url) as resp:
+                if resp.status != 200:
+                    return None
+                content_length = resp.content_length or 0
+                if content_length > _README_HTTP_MAX_BYTES:
+                    return None
+                data = await resp.content.read(_README_HTTP_MAX_BYTES + 1)
+                if len(data) > _README_HTTP_MAX_BYTES:
+                    return None
+                return data.decode("utf-8", errors="replace")
+
+
+@app.get("/api/models/readme", response_model=ReadmeResponse)
+async def get_model_readme(model_id: str, source: str):
+    """Fetch and cache the README for a model from HF or Civitai."""
+    cached = _read_cached_readme(model_id, source)
+    if cached is not None:
+        return ReadmeResponse(readme=cached[0], source=cached[1].get("source", source), cached=True)
+
+    readme: str | None = None
+    if source == "huggingface":
+        # The HF model_info card_data fallback was always weaker than the raw
+        # README.md and added a second round-trip on cache miss. Skip it.
+        try:
+            readme = await _fetch_text_capped(
+                f"https://huggingface.co/{model_id}/raw/main/README.md"
+            )
+        except Exception as e:
+            logger.debug("HF raw README fetch failed for %s: %s", model_id, e)
+    elif source == "civitai":
+        try:
+            text = await _fetch_text_capped(
+                f"https://civitai.com/api/v1/models/{model_id}"
+            )
+            if text:
+                data = json.loads(text)
+                readme = data.get("description")
+        except Exception as e:
+            logger.debug("Civitai readme fetch failed for %s: %s", model_id, e)
+
+    if readme:
+        _write_readme_cache(model_id, readme, source)
+    return ReadmeResponse(readme=readme, source=source, cached=False)
+
+
+# ── Model example images routes ─────────────────────────────────
+
+
+def _examples_cache_path(model_id: str, source: str) -> Path:
+    safe = f"{safe_model_name(model_id)}__{source}"
+    return EXAMPLES_CACHE_DIR / f"{safe}.json"
+
+
+def _read_cached_examples(model_id: str, source: str) -> list[dict] | None:
+    p = _examples_cache_path(model_id, source)
+    if not p.exists():
+        return None
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (time.time() - float(data.get("fetched_at", 0))) > EXAMPLES_CACHE_TTL_SECONDS:
+        return None
+    return data.get("images") or []
+
+
+def _write_examples_cache(model_id: str, images: list[dict], source: str) -> None:
+    p = _examples_cache_path(model_id, source)
+    try:
+        atomic_write_json(p, {"images": images, "fetched_at": time.time()})
+    except OSError as e:
+        logger.warning("Failed to write examples cache for %s: %s", model_id, e)
+
+
+@app.get("/api/models/examples", response_model=ExamplesResponse)
+async def get_model_examples(model_id: str, source: str):
+    """Return up to EXAMPLES_LIMIT example image URLs for a model."""
+    cached = _read_cached_examples(model_id, source)
+    if cached is not None:
+        return ExamplesResponse(images=[ExampleImage(**img) for img in cached])
+
+    images: list[dict] = []
+    if source == "huggingface":
+        try:
+            loop = asyncio.get_running_loop()
+            info = await loop.run_in_executor(None, hf_source.api.model_info, model_id)
+            siblings = list(getattr(info, "siblings", []) or [])
+            image_files = [
+                s.rfilename for s in siblings
+                if getattr(s, "rfilename", "").lower().endswith(_IMAGE_EXTS)
+            ][:EXAMPLES_LIMIT]
+            images = [
+                {
+                    "url": f"https://huggingface.co/{model_id}/resolve/main/{fname}",
+                    "thumbnail_url": None,
+                }
+                for fname in image_files
+            ]
+        except Exception as e:
+            logger.debug("HF examples fetch failed for %s: %s", model_id, e)
+    elif source == "civitai":
+        try:
+            text = await _fetch_text_capped(
+                f"https://civitai.com/api/v1/models/{model_id}"
+            )
+            if text:
+                data = json.loads(text)
+                versions = data.get("modelVersions") or []
+                primary = versions[0] if versions else {}
+                for img in (primary.get("images") or [])[:EXAMPLES_LIMIT]:
+                    url = img.get("url")
+                    if url:
+                        images.append({"url": url, "thumbnail_url": None})
+        except Exception as e:
+            logger.debug("Civitai examples fetch failed for %s: %s", model_id, e)
+
+    if images:
+        _write_examples_cache(model_id, images, source)
+    return ExamplesResponse(images=[ExampleImage(**img) for img in images])
 
 
 # ── Upscale / Face-Restore / Enhance routes ─────────────────────

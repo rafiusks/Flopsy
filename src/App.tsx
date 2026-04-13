@@ -24,7 +24,7 @@ import TopBar from "./components/TopBar";
 import HardwareFooter from "./components/HardwareFooter";
 import SettingsPanel, { GenerationSettings, orientationFromDims } from "./components/SettingsPanel";
 import GenerateView from "./components/GenerateView";
-import ModelBrowser from "./components/ModelBrowser";
+import ModelsScreen from "./components/ModelsScreen";
 import Gallery from "./components/Gallery";
 import BackendConsole from "./components/BackendConsole";
 import Library from "./components/Library";
@@ -441,11 +441,9 @@ export default function App() {
           {/* Section: Models */}
           {activeSection === "models" && (
             <div className="app__section">
-              <ModelBrowser
-                hardware={hardware}
-                onSelect={handleModelSelectFromBrowser}
-                isOpen={true}
-                onClose={() => setActiveSection("generate")}
+              <ModelsScreen
+                models={models}
+                onSelectModel={handleModelSelectFromBrowser}
               />
             </div>
           )}
