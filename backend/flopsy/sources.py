@@ -625,6 +625,44 @@ class CivitaiSource:
             logger.error(f"Civitai search failed: {e}")
             return []
 
+    async def list_popular(self, limit: int = 30) -> list[RemoteModel]:
+        """List trending image-gen models on Civitai.
+
+        Uses sort='Highest Rated' to avoid the stale all-time-downloads list,
+        which is dominated by very old SD 1.5 anime checkpoints. Forces
+        nsfw=false to match Flopsy's family-safe default. nsfwLevel is also
+        capped because the single nsfw flag under-filters in the current API.
+        """
+        import aiohttp
+
+        try:
+            params = {
+                "limit": limit,
+                "types": "Checkpoint",
+                "sort": "Highest Rated",
+                "period": "Month",
+                "nsfw": "false",
+                "nsfwLevel": "1",
+            }
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    f"{self.BASE_URL}/models", params=params
+                ) as resp:
+                    if resp.status != 200:
+                        logger.error(f"Civitai list_popular returned {resp.status}")
+                        return []
+                    data = await resp.json()
+
+            if "error" in data and "region" in (data.get("error") or "").lower():
+                raise RegionBlockedError(data["error"])
+
+            return self._parse_response(data)
+        except RegionBlockedError:
+            raise
+        except Exception as e:
+            logger.error(f"Civitai list_popular failed: {e}")
+            return []
+
     def _parse_response(self, payload: dict) -> list[RemoteModel]:
         """Parse a Civitai /models response into RemoteModel rows.
 
