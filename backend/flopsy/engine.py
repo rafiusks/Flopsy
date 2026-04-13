@@ -242,13 +242,17 @@ class InferenceEngine:
             except (json.JSONDecodeError, OSError):
                 pass  # fall through to heuristic
 
-        # 2. Check featured models registry (arch field is authoritative)
+        # 2. Check featured models registry (arch field is authoritative).
         # The registry uses the UI taxonomy (sd15/sd21/z-image/pony/...), so we
         # collapse family fine-tunes back down to pipeline tokens here.
+        # model_id may arrive in either HF form (`org/repo`) or safe-name form
+        # (`org--repo`), so we compare against both.
         try:
             from flopsy.sources import FEATURED_MODELS
+            mid_safe = model_id.replace("/", "--")
             for fm in FEATURED_MODELS:
-                if fm.id == model_id and hasattr(fm, "arch") and fm.arch:
+                if (fm.id == model_id or fm.id.replace("/", "--") == mid_safe) \
+                        and hasattr(fm, "arch") and fm.arch:
                     return _ui_arch_to_pipeline_type(fm.arch)
         except ImportError:
             pass
@@ -266,11 +270,15 @@ class InferenceEngine:
         return "sd"
 
     def _get_featured_model_meta(self, model_id: str):
-        """Look up featured model metadata, or None."""
+        """Look up featured model metadata, or None.
+
+        Accepts HF form (`org/repo`) or safe-name form (`org--repo`).
+        """
         try:
             from flopsy.sources import FEATURED_MODELS
+            mid_safe = model_id.replace("/", "--")
             for fm in FEATURED_MODELS:
-                if fm.id == model_id:
+                if fm.id == model_id or fm.id.replace("/", "--") == mid_safe:
                     return fm
         except ImportError:
             pass

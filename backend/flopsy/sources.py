@@ -758,8 +758,16 @@ class DownloadManager:
 
     def _infer_arch_from_model_index(self, model_dir: Path) -> str:
         """Read model_index.json and map _class_name → arch enum."""
+        name_lc = model_dir.name.lower()
         idx = model_dir / "model_index.json"
         if not idx.exists():
+            # No pipeline manifest — fall back to name heuristics so mflux-only
+            # layouts (e.g. filipstrand--Z-Image-Turbo-mflux-4bit) still get
+            # tagged correctly instead of collapsing to "other".
+            if "z-image" in name_lc or "z_image" in name_lc or "zimage" in name_lc:
+                return "z-image"
+            if "flux" in name_lc:
+                return "flux"
             return "other"
         try:
             data = json.loads(idx.read_text())
@@ -767,7 +775,6 @@ class DownloadManager:
             return "other"
         cls = data.get("_class_name", "")
         # Heuristic for SDXL fine-tunes — directory name often signals the family
-        name_lc = model_dir.name.lower()
         base = self._CLASS_NAME_TO_ARCH.get(cls, "other")
         if base == "sdxl":
             if "pony" in name_lc:
@@ -797,6 +804,10 @@ class DownloadManager:
                 return "vae"
             if "controlnet" in name or "control_net" in name:
                 return "controlnet"
+            # Pipeline-shaped dir with component subfolders but no model_index.json
+            # (e.g. mflux-quantized Z-Image Turbo) is still a checkpoint.
+            if (entry / "transformer").is_dir() or (entry / "unet").is_dir():
+                return "checkpoint"
             if has_safetensors:
                 return "lora"
             return "other"
@@ -849,11 +860,16 @@ class DownloadManager:
         from flopsy import library_state
 
         last_used = library_state.read_last_used()
+        # Sibling directories inside ~/.flopsy/models/ that are tool caches,
+        # not actual models — skip them so they don't show up as LoRAs.
+        SKIP_DIRS = {"coreml", "face_restore", "upscalers"}
         models: list[dict] = []
         if not self.models_dir.exists():
             return models
 
         for entry in self.models_dir.iterdir():
+            if entry.name in SKIP_DIRS:
+                continue
             # Diffusers folder
             if entry.is_dir():
                 total_size = 0
@@ -871,7 +887,17 @@ class DownloadManager:
 
                 has_model_index = (entry / "model_index.json").exists()
                 has_config = (entry / "config.json").exists()
-                if not (has_model_index or has_config or has_safetensors_top):
+                # Nested-only layouts (e.g. mflux-quantized Z-Image Turbo) have
+                # no model_index.json and no top-level safetensors — all weights
+                # live under component subdirs. Accept them if the rglob picked
+                # up at least one weight file.
+                has_nested_weights = bool(weight_filenames)
+                if not (
+                    has_model_index
+                    or has_config
+                    or has_safetensors_top
+                    or has_nested_weights
+                ):
                     continue
 
                 model_id = entry.name
