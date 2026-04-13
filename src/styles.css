@@ -4662,3 +4662,14 @@ body {
 .discover-grid__items {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px;
 }
+
+.models-screen { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.models-screen__tabs {
+  display: flex; gap: 4px; padding: 12px 24px 0;
+  border-bottom: 1px solid var(--border, #333);
+}
+.models-screen__tab {
+  padding: 10px 18px; background: none; border: none; border-bottom: 2px solid transparent;
+  cursor: pointer; color: var(--text-muted, #888); font-weight: 500;
+}
+.models-screen__tab--active { color: var(--text, #fff); border-bottom-color: var(--accent, #5e9cff); }
