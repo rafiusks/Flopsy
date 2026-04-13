@@ -17,9 +17,6 @@ def test_remote_model_default_field_values() -> None:
 def test_hf_source_populates_license_from_card_data() -> None:
     from flopsy.sources import HuggingFaceSource
 
-    fake_card = MagicMock()
-    fake_card.data = {"license": "apache-2.0"}
-
     fake_model = MagicMock()
     fake_model.id = "stabilityai/stable-diffusion-xl-base-1.0"
     fake_model.tags = ["stable-diffusion-xl"]

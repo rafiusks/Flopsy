@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Requ
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 import aiohttp
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from pydantic import field_validator, model_validator
 
@@ -946,7 +946,7 @@ class RemoteModelResponse(BaseModel):
     max_steps: int = 150
     # Metadata for Model Card
     license: str | None = None
-    trigger_words: list[str] = []
+    trigger_words: list[str] = Field(default_factory=list)
     model_type: str = "checkpoint"
     format: str | None = None
     base_model: str | None = None

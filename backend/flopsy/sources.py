@@ -459,9 +459,8 @@ class HuggingFaceSource:
                 license_val = None
                 cd = getattr(m, "card_data", None)
                 if cd is not None:
-                    license_val = getattr(cd, "license", None) or (
-                        cd.get("license") if isinstance(cd, dict) else None
-                    )
+                    raw = getattr(cd, "license", None)
+                    license_val = raw if raw else None
                 results.append(RemoteModel(
                     id=m.id,
                     name=m.id.split("/")[-1].replace("-", " ").title(),
@@ -491,9 +490,8 @@ class HuggingFaceSource:
             license_val = None
             cd = getattr(info, "card_data", None)
             if cd is not None:
-                license_val = getattr(cd, "license", None) or (
-                    cd.get("license") if isinstance(cd, dict) else None
-                )
+                raw = getattr(cd, "license", None)
+                license_val = raw if raw else None
             return RemoteModel(
                 id=info.id,
                 name=info.id.split("/")[-1].replace("-", " ").title(),
@@ -542,6 +540,15 @@ class CivitaiSource:
     """Search and download models from Civitai."""
 
     BASE_URL = "https://civitai.com/api/v1"
+
+    _CIVITAI_TYPE_MAP = {
+        "checkpoint": "checkpoint",
+        "lora": "lora",
+        "locon": "lora",
+        "lycoris": "lora",
+        "vae": "vae",
+        "controlnet": "controlnet",
+    }
 
     async def search(self, query: str, limit: int = 20) -> list[RemoteModel]:
         """Search Civitai for image generation models."""
@@ -596,14 +603,6 @@ class CivitaiSource:
                 preview = images[0].get("url", "")
             fp = (primary_file.get("metadata") or {}).get("fp")
             type_str = (item.get("type") or "Checkpoint").lower()
-            type_map = {
-                "checkpoint": "checkpoint",
-                "lora": "lora",
-                "locon": "lora",
-                "lycoris": "lora",
-                "vae": "vae",
-                "controlnet": "controlnet",
-            }
             results.append(RemoteModel(
                 id=f"civitai:{item['id']}",
                 name=item.get("name", "Unknown"),
@@ -619,7 +618,7 @@ class CivitaiSource:
                 download_url=primary_file.get("downloadUrl", ""),
                 license=item.get("license") if isinstance(item.get("license"), str) else None,
                 trigger_words=list(primary_version.get("trainedWords") or []),
-                model_type=type_map.get(type_str, "other"),
+                model_type=self._CIVITAI_TYPE_MAP.get(type_str, "other"),
                 format=fp,
                 base_model=primary_version.get("baseModel"),
             ))
