@@ -1178,6 +1178,11 @@ async def get_disk_usage():
 async def list_local_models():
     """List all locally downloaded models with rich metadata."""
     current = engine.current_model_id if engine else None
+    if current:
+        # engine stores the original HF id ("Lykon/dreamshaper-8") but
+        # DownloadManager rows use _safe_name ("Lykon--dreamshaper-8"). Normalize
+        # so the is_loaded flag actually matches.
+        current = download_mgr._safe_name(current)
     return download_mgr.get_local_models(current_loaded_id=current)
 
 

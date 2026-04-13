@@ -655,7 +655,7 @@ class DownloadManager:
                 return "illustrious"
             if "noob" in name_lc:
                 return "noob"
-        if "z-image" in name_lc or "z_image" in name_lc:
+        if base == "other" and ("z-image" in name_lc or "z_image" in name_lc):
             return "z-image"
         return base
 
@@ -708,7 +708,7 @@ class DownloadManager:
             if ".fp16." in n:
                 return "fp16"
         # Diffusers folder with no fp16 marker → assume fp32
-        if entry.is_dir() and any(entry.rglob("*.safetensors")):
+        if entry.is_dir() and any(f.suffix == ".safetensors" for f in files):
             return "fp32"
         return None
 

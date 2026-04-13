@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
 
 def _make_diffusers_model(root: Path, name: str, *, fp16: bool = True) -> Path:
     d = root / name
@@ -72,7 +74,8 @@ def test_get_local_models_classifies_single_file_lora(tmp_path: Path) -> None:
 
     rows = mgr.get_local_models()
     # Single-file safetensors at the root should be picked up
-    assert any(r["model_type"] in ("lora", "checkpoint") for r in rows)
+    assert len(rows) == 1
+    assert rows[0]["model_type"] == "lora"
 
 
 def test_get_local_models_unknown_arch_falls_to_other(tmp_path: Path) -> None:
@@ -88,3 +91,42 @@ def test_get_local_models_unknown_arch_falls_to_other(tmp_path: Path) -> None:
 
     rows = mgr.get_local_models()
     assert rows[0]["arch"] == "other"
+
+
+def test_list_local_models_route_normalizes_engine_id_for_is_loaded(tmp_path: Path, monkeypatch) -> None:
+    """When the engine holds 'org/repo', the route must normalize before comparing."""
+    from flopsy import server as server_module
+
+    # Create an HF-style local model directory (with -- in the name)
+    _make_diffusers_model(tmp_path, "org--repo")
+
+    with TestClient(server_module.app) as client:
+        # Override the download_mgr.models_dir and the engine.current_model_id
+        original_models_dir = server_module.download_mgr.models_dir
+        server_module.download_mgr.models_dir = tmp_path
+        try:
+            class FakeEngine:
+                current_model_id = "org/repo"
+
+                def unload(self):
+                    pass
+            monkeypatch.setattr(server_module, "engine", FakeEngine())
+
+            r = client.get("/api/models/local")
+            assert r.status_code == 200
+            rows = r.json()
+            row = next((r for r in rows if r["id"] == "org--repo"), None)
+            assert row is not None
+            assert row["is_loaded"] is True
+        finally:
+            server_module.download_mgr.models_dir = original_models_dir
+
+
+def test_get_local_models_z_image_heuristic_does_not_override_sdxl(tmp_path: Path) -> None:
+    """A folder name containing 'z-image' must not override a real SDXL classification."""
+    from flopsy.sources import DownloadManager
+    _make_diffusers_model(tmp_path, "sdxl-z-image-finetune")
+    mgr = DownloadManager()
+    mgr.models_dir = tmp_path
+    rows = mgr.get_local_models()
+    assert rows[0]["arch"] == "sdxl"
