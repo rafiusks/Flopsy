@@ -756,10 +756,10 @@ async def load_model(model_id: str):
         try:
             library_state.touch(model_id)
         except Exception as e:
-            logger.warning(f"Failed to touch library_state for {model_id}: {e}")
+            logger.warning("Failed to touch library_state for %s: %s", model_id, e)
         return {"status": "loaded", "model_id": model_id}
     except Exception as e:
-        logger.error(f"Failed to load model: {e}", exc_info=True)
+        logger.error("Failed to load model: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 
