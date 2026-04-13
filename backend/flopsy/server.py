@@ -1295,11 +1295,26 @@ README_CACHE_DIR = Path.home() / ".flopsy" / "cache" / "readmes"
 README_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 README_CACHE_TTL_SECONDS = 7 * 86400
 
+EXAMPLES_CACHE_DIR = Path.home() / ".flopsy" / "cache" / "example_urls"
+EXAMPLES_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+EXAMPLES_CACHE_TTL_SECONDS = 7 * 86400
+EXAMPLES_LIMIT = 6
+_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
 
 class ReadmeResponse(BaseModel):
     readme: str | None
     source: str
     cached: bool
+
+
+class ExampleImage(BaseModel):
+    url: str
+    thumbnail_url: str | None = None
+
+
+class ExamplesResponse(BaseModel):
+    images: list[ExampleImage]
 
 
 _featured_by_id = {m.id: m for m in FEATURED_MODELS}
@@ -1455,6 +1470,84 @@ async def get_model_readme(model_id: str, source: str):
     if readme:
         _write_readme_cache(model_id, readme, source)
     return ReadmeResponse(readme=readme, source=source, cached=False)
+
+
+# ── Model example images routes ─────────────────────────────────
+
+
+def _examples_cache_path(model_id: str) -> Path:
+    safe = model_id.replace("/", "__").replace("\\", "__")
+    return EXAMPLES_CACHE_DIR / f"{safe}.json"
+
+
+def _read_cached_examples(model_id: str) -> list[dict] | None:
+    p = _examples_cache_path(model_id)
+    if not p.exists():
+        return None
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (time.time() - float(data.get("fetched_at", 0))) > EXAMPLES_CACHE_TTL_SECONDS:
+        return None
+    return data.get("images") or []
+
+
+def _write_examples_cache(model_id: str, images: list[dict]) -> None:
+    p = _examples_cache_path(model_id)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"images": images, "fetched_at": time.time()}))
+    except OSError as e:
+        logger.warning("Failed to write examples cache for %s: %s", model_id, e)
+
+
+@app.get("/api/models/examples", response_model=ExamplesResponse)
+async def get_model_examples(model_id: str, source: str):
+    """Return up to EXAMPLES_LIMIT example image URLs for a model."""
+    cached = _read_cached_examples(model_id)
+    if cached is not None:
+        return ExamplesResponse(images=[ExampleImage(**img) for img in cached])
+
+    images: list[dict] = []
+    if source == "huggingface":
+        try:
+            loop = asyncio.get_running_loop()
+            info = await loop.run_in_executor(None, hf_source.api.model_info, model_id)
+            siblings = list(getattr(info, "siblings", []) or [])
+            image_files = [
+                s.rfilename for s in siblings
+                if getattr(s, "rfilename", "").lower().endswith(_IMAGE_EXTS)
+            ][:EXAMPLES_LIMIT]
+            images = [
+                {
+                    "url": f"https://huggingface.co/{model_id}/resolve/main/{fname}",
+                    "thumbnail_url": None,
+                }
+                for fname in image_files
+            ]
+        except Exception as e:
+            logger.debug("HF examples fetch failed for %s: %s", model_id, e)
+    elif source == "civitai":
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    f"https://civitai.com/api/v1/models/{model_id}"
+                ) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        versions = data.get("modelVersions") or []
+                        primary = versions[0] if versions else {}
+                        for img in (primary.get("images") or [])[:EXAMPLES_LIMIT]:
+                            url = img.get("url")
+                            if url:
+                                images.append({"url": url, "thumbnail_url": None})
+        except Exception as e:
+            logger.debug("Civitai examples fetch failed for %s: %s", model_id, e)
+
+    if images:
+        _write_examples_cache(model_id, images)
+    return ExamplesResponse(images=[ExampleImage(**img) for img in images])
 
 
 # ── Upscale / Face-Restore / Enhance routes ─────────────────────
