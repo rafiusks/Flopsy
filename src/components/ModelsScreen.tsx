@@ -3,14 +3,15 @@
  *   - tab state (library | discover) persisted to localStorage
  *   - selected model id (per tab) for grid <-> ModelCard swap
  *   - `[` / `]` keyboard shortcuts to flip tabs (input-focus guarded)
+ *   - the canonical local-models list, shared with both LibraryGrid and
+ *     DiscoverGrid so neither has to refetch on its own mount.
  *
  * The Model Card is a single shared component used by both tabs.
  */
 
 import { useEffect, useState, useCallback } from "react";
-import {
-  api, ModelInfo, LocalModelInfo, RemoteModelInfo, DownloadTask,
-} from "../lib/api";
+import { api, ModelInfo, LocalModelInfo, RemoteModelInfo } from "../lib/api";
+import { loadJSON, saveJSON } from "../lib/storage";
 import LibraryGrid from "./LibraryGrid";
 import DiscoverGrid from "./DiscoverGrid";
 import ModelCard from "./ModelCard";
@@ -24,19 +25,17 @@ interface Props {
 }
 
 export default function ModelsScreen({ models, onSelectModel }: Props) {
-  const [tab, setTab] = useState<Tab>(() => {
-    return (localStorage.getItem(TAB_STORAGE_KEY) as Tab) ?? "library";
-  });
+  const [tab, setTab] = useState<Tab>(() => loadJSON<Tab>(TAB_STORAGE_KEY) ?? "library");
   const [selectedRemote, setSelectedRemote] = useState<RemoteModelInfo | null>(null);
   const [selectedLocal, setSelectedLocal] = useState<LocalModelInfo | null>(null);
   const [localModels, setLocalModels] = useState<LocalModelInfo[]>([]);
-  const [download] = useState<DownloadTask | null>(null);
 
   useEffect(() => {
-    localStorage.setItem(TAB_STORAGE_KEY, tab);
+    saveJSON(TAB_STORAGE_KEY, tab);
   }, [tab]);
 
-  // Pull local models so DiscoverGrid can mark cards "Local"
+  // Single source of truth for local models — both child grids consume this
+  // via props rather than hitting /api/models/local on their own.
   const refreshLocal = useCallback(() => {
     api.getLocalModels().then(setLocalModels).catch(() => setLocalModels([]));
   }, []);
@@ -98,13 +97,6 @@ export default function ModelsScreen({ models, onSelectModel }: Props) {
     }
   };
 
-  const handleDownloadStarted = () => {
-    // DiscoverGrid's poll picks it up.
-  };
-  const handleDownloadCancelled = () => {
-    // Same.
-  };
-
   const showCard = selectedLocal !== null || selectedRemote !== null;
 
   return (
@@ -130,16 +122,14 @@ export default function ModelsScreen({ models, onSelectModel }: Props) {
         <ModelCard
           remote={selectedRemote}
           local={selectedLocal}
-          download={download}
           backLabel={tab === "library" ? "Back to Library" : "Back to Discover"}
           onBack={closeCard}
           onLoad={handleLoadFromCard}
           onDelete={handleDeleteFromCard}
-          onDownloadStarted={handleDownloadStarted}
-          onDownloadCancelled={handleDownloadCancelled}
         />
       ) : tab === "library" ? (
         <LibraryGrid
+          models={localModels}
           onSelectModel={openLocalCard}
           onBrowseDiscover={() => setTab("discover")}
         />

@@ -14,9 +14,10 @@
  *   (c) pauses on document.hidden, resumes on visibilitychange
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, RemoteModelInfo, DownloadTask, LocalModelInfo } from "../lib/api";
 import { loadJSON, saveJSON } from "../lib/storage";
+import { archLabel } from "../lib/formatting";
 import DiscoverCard from "./DiscoverCard";
 
 interface Props {
@@ -39,13 +40,10 @@ interface PersistedFilters {
 type SortKey = "popular" | "downloads" | "newest" | "size_asc" | "size_desc";
 
 const FILTERS_STORAGE_KEY = "flopsy:discover-filters";
+const POLL_INTERVAL_MS = 2000;
 
+// Filter sidebar arch order — base families first, fine-tunes after.
 const ARCHS = ["sdxl", "pony", "illustrious", "noob", "sd15", "sd21", "sd3", "flux", "z-image"];
-const ARCH_LABELS: Record<string, string> = {
-  sd15: "SD 1.5", sd21: "SD 2.1", sdxl: "SDXL",
-  pony: "Pony", illustrious: "Illustrious", noob: "NoobAI",
-  sd3: "SD 3", flux: "FLUX", "z-image": "Z-Image",
-};
 
 function defaultFilters(): Filters {
   return {
@@ -185,6 +183,20 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
   );
   const anyInFlight = downloads.some((d) => d.status === "downloading" || d.status === "queued");
 
+  // Change-detection guard: each poll returns a fresh array, so without this
+  // every 2-second tick re-renders DiscoverGrid + every DiscoverCard even
+  // when nothing actually moved. Compare by (id, status, progress) tuples
+  // and bail out early if unchanged.
+  const downloadsSnapshotRef = useRef<string>("");
+  const updateDownloadsIfChanged = (list: DownloadTask[]) => {
+    const snapshot = list
+      .map((d) => `${d.model_id}:${d.status}:${d.progress}`)
+      .join("|");
+    if (snapshot === downloadsSnapshotRef.current) return;
+    downloadsSnapshotRef.current = snapshot;
+    setDownloads(list);
+  };
+
   useEffect(() => {
     let timer: number | null = null;
     let cancelled = false;
@@ -192,14 +204,14 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
       if (document.hidden) return;
       try {
         const list = await api.getDownloads();
-        if (!cancelled) setDownloads(list);
+        if (!cancelled) updateDownloadsIfChanged(list);
       } catch {
         // ignore poll errors
       }
     };
     const start = () => {
       tick();
-      timer = window.setInterval(tick, 2000);
+      timer = window.setInterval(tick, POLL_INTERVAL_MS);
     };
     const stop = () => {
       if (timer !== null) { window.clearInterval(timer); timer = null; }
@@ -285,7 +297,7 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
                 checked={filters.archs.has(a)}
                 onChange={() => toggleArch(a)}
               />
-              <span>{ARCH_LABELS[a]}</span>
+              <span>{archLabel(a)}</span>
               <span className="discover-grid__filter-count">({facetCounts.arch[a] ?? 0})</span>
             </label>
           ))}

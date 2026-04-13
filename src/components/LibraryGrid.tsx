@@ -1,6 +1,7 @@
 /**
- * Library tab grid. Fetches /api/models/local on mount, groups by arch,
- * sorts each group by last_used_at DESC, renders LibraryCards.
+ * Library tab grid. Receives the canonical local-models list from the parent
+ * (ModelsScreen), groups by arch, sorts each group by last_used_at DESC, and
+ * renders LibraryCards.
  *
  * Default sort puts the currently-loaded model at the top of its group,
  * eliminating the need for a separate "currently loaded" strip behavior.
@@ -10,46 +11,26 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, LocalModelInfo, DiskUsage } from "../lib/api";
-import { formatMB } from "../lib/formatting";
+import { formatMB, archLabel, ARCH_ORDER } from "../lib/formatting";
 import LibraryCard from "./LibraryCard";
 
 interface Props {
+  models: LocalModelInfo[];
   onSelectModel: (model: LocalModelInfo) => void;
   onBrowseDiscover: () => void;
 }
 
-const ARCH_ORDER = ["flux", "sd3", "z-image", "sdxl", "pony", "illustrious", "noob", "sd21", "sd15", "other"];
-const ARCH_TITLES: Record<string, string> = {
-  sd15: "Stable Diffusion 1.5",
-  sd21: "Stable Diffusion 2.1",
-  sdxl: "SDXL",
-  pony: "Pony",
-  illustrious: "Illustrious",
-  noob: "NoobAI",
-  sd3: "Stable Diffusion 3",
-  flux: "FLUX",
-  "z-image": "Z-Image",
-  other: "Other",
-};
-
-export default function LibraryGrid({ onSelectModel, onBrowseDiscover }: Props) {
-  const [models, setModels] = useState<LocalModelInfo[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export default function LibraryGrid({ models, onSelectModel, onBrowseDiscover }: Props) {
   const [disk, setDisk] = useState<DiskUsage | null>(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
 
-  const refresh = () => {
-    setError(null);
-    api.getLocalModels()
-      .then(setModels)
-      .catch((e) => setError(e.message ?? "Failed to load library"));
+  // Disk usage is independent of the local-models list (it counts free disk
+  // space) so it stays owned by this component.
+  useEffect(() => {
     api.getDiskUsage().then(setDisk).catch(() => {});
-  };
-
-  useEffect(refresh, []);
+  }, []);
 
   const grouped = useMemo(() => {
-    if (!models) return null;
     const byArch: Record<string, LocalModelInfo[]> = {};
     for (const m of models) {
       const k = m.arch || "other";
@@ -69,24 +50,11 @@ export default function LibraryGrid({ onSelectModel, onBrowseDiscover }: Props) 
       .filter((g) => g.items.length > 0);
   }, [models]);
 
-  const totalCount = models?.length ?? 0;
-  const totalMb = useMemo(() => {
-    if (!models) return 0;
-    return models.reduce((acc, m) => acc + m.size_mb, 0);
-  }, [models]);
-
-  if (error) {
-    return (
-      <div className="library-grid__error">
-        <p>{error}</p>
-        <button onClick={refresh}>Retry</button>
-      </div>
-    );
-  }
-
-  if (models === null) {
-    return <div className="library-grid__loading">Loading library…</div>;
-  }
+  const totalCount = models.length;
+  const totalMb = useMemo(
+    () => models.reduce((acc, m) => acc + m.size_mb, 0),
+    [models],
+  );
 
   if (models.length === 0) {
     return (
@@ -115,11 +83,11 @@ export default function LibraryGrid({ onSelectModel, onBrowseDiscover }: Props) 
 
       {showBreakdown && (
         <div className="library-grid__breakdown">
-          {grouped?.map((g) => {
+          {grouped.map((g) => {
             const groupMb = g.items.reduce((acc, m) => acc + m.size_mb, 0);
             return (
               <div key={g.arch} className="library-grid__breakdown-row">
-                <span>{ARCH_TITLES[g.arch] ?? g.arch}</span>
+                <span>{archLabel(g.arch)}</span>
                 <span>{formatMB(groupMb)}</span>
               </div>
             );
@@ -133,9 +101,9 @@ export default function LibraryGrid({ onSelectModel, onBrowseDiscover }: Props) 
         </div>
       )}
 
-      {grouped?.map((g) => (
+      {grouped.map((g) => (
         <section key={g.arch} className="library-grid__group">
-          <h2 className="library-grid__group-title">{ARCH_TITLES[g.arch] ?? g.arch}</h2>
+          <h2 className="library-grid__group-title">{archLabel(g.arch)}</h2>
           <div className="library-grid__items">
             {g.items.map((m) => (
               <LibraryCard key={m.id} model={m} onClick={() => onSelectModel(m)} />

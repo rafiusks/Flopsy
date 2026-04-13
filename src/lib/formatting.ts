@@ -66,3 +66,42 @@ export function acceleratorEmoji(acc: string): string {
   };
   return emojis[acc] || "⚪";
 }
+
+// Architecture taxonomy used across the Models screen. ARCH_ORDER drives
+// grouping order; archLabel() is the canonical short label. SDXL fine-tune
+// arches (pony/illustrious/noob) display as their family name — components
+// that need to disambiguate from base SDXL can append "(SDXL)" themselves.
+export const ARCH_ORDER = [
+  "flux", "sd3", "z-image", "sdxl", "pony", "illustrious", "noob", "sd21", "sd15", "other",
+] as const;
+
+const ARCH_LABELS: Record<string, string> = {
+  sd15: "SD 1.5",
+  sd21: "SD 2.1",
+  sdxl: "SDXL",
+  pony: "Pony",
+  illustrious: "Illustrious",
+  noob: "NoobAI",
+  sd3: "SD 3",
+  flux: "FLUX",
+  "z-image": "Z-Image",
+  other: "Other",
+};
+
+export function archLabel(arch: string): string {
+  return ARCH_LABELS[arch] ?? arch;
+}
+
+// Compact relative-time formatter for "last used" timestamps. Takes a unix
+// epoch in seconds (as the backend serves it). Returns "Never" for null.
+export function relativeUsed(ts: number | null): string {
+  if (ts === null) return "Never";
+  const sec = Date.now() / 1000 - ts;
+  if (sec < 60) return "just now";
+  if (sec < 3600) return `${Math.floor(sec / 60)}m`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h`;
+  if (sec < 604800) return `${Math.floor(sec / 86400)}d`;
+  if (sec < 2629800) return `${Math.floor(sec / 604800)}w`;
+  if (sec < 31557600) return `${Math.floor(sec / 2629800)}mo`;
+  return `${Math.floor(sec / 31557600)}y`;
+}

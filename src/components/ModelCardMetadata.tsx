@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { RemoteModelInfo, LocalModelInfo } from "../lib/api";
+import { archLabel } from "../lib/formatting";
 
 interface Props {
   remote?: RemoteModelInfo | null;
@@ -13,18 +14,15 @@ interface Props {
   onCopyRepoId?: (id: string) => void;
 }
 
-const ARCH_LABELS: Record<string, string> = {
-  sd15: "SD 1.5",
-  sd21: "SD 2.1",
-  sdxl: "SDXL",
-  pony: "Pony (SDXL)",
-  illustrious: "Illustrious (SDXL)",
-  noob: "NoobAI (SDXL)",
-  sd3: "SD 3",
-  flux: "FLUX",
-  "z-image": "Z-Image",
-  other: "Other",
-};
+// SDXL fine-tunes (pony/illustrious/noob) get an "(SDXL)" suffix here so the
+// metadata block disambiguates them from base SDXL — this annotation only
+// makes sense in the detail view.
+const SDXL_FINETUNES = new Set(["pony", "illustrious", "noob"]);
+
+function detailedArchLabel(arch: string): string {
+  const label = archLabel(arch);
+  return SDXL_FINETUNES.has(arch) ? `${label} (SDXL)` : label;
+}
 
 const TYPE_LABELS: Record<string, string> = {
   checkpoint: "Checkpoint",
@@ -48,7 +46,7 @@ export default function ModelCardMetadata({ remote, local, onCopyRepoId }: Props
     <div className="model-card__metadata">
       <dl className="model-card__metadata-grid">
         <dt>Architecture</dt>
-        <dd>{ARCH_LABELS[arch] ?? arch}</dd>
+        <dd>{detailedArchLabel(arch)}</dd>
 
         <dt>Type</dt>
         <dd>{TYPE_LABELS[type] ?? type}</dd>

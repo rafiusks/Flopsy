@@ -71,7 +71,8 @@ def test_examples_cache_hit(temp_cache, monkeypatch) -> None:
         "images": [{"url": "https://example.com/a.png", "thumbnail_url": None}],
         "fetched_at": time.time(),
     }
-    (temp_cache / "user__repo.json").write_text(json.dumps(cached))
+    # New cache key shape: safe_model_name (`user--repo`) + source suffix.
+    (temp_cache / "user--repo__huggingface.json").write_text(json.dumps(cached))
 
     # Stub model_info to verify it is NOT called when cached
     called = {"hit": False}

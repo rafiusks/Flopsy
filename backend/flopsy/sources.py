@@ -781,10 +781,16 @@ class DownloadManager:
             return "z-image"
         return base
 
-    def _infer_model_type(self, entry: Path) -> str:
-        """Classify a local entry into checkpoint / lora / vae / controlnet / other."""
+    def _infer_model_type(
+        self, entry: Path, has_model_index: bool, has_safetensors: bool,
+    ) -> str:
+        """Classify a local entry into checkpoint / lora / vae / controlnet / other.
+
+        Takes pre-computed flags so the caller's single directory walk can be
+        reused instead of re-globbing.
+        """
         if entry.is_dir():
-            if (entry / "model_index.json").exists():
+            if has_model_index:
                 return "checkpoint"
             # Lone VAE / ControlNet folders
             name = entry.name.lower()
@@ -792,7 +798,7 @@ class DownloadManager:
                 return "vae"
             if "controlnet" in name or "control_net" in name:
                 return "controlnet"
-            if any(entry.glob("*.safetensors")):
+            if has_safetensors:
                 return "lora"
             return "other"
         # Single-file at root
@@ -807,18 +813,14 @@ class DownloadManager:
             return "checkpoint"
         return "other"
 
-    def _infer_format(self, entry: Path) -> str | None:
-        """Best-effort hint string from weight filenames present on disk."""
-        if entry.is_dir():
-            files = list(entry.rglob("*.safetensors"))
-            files += list(entry.rglob("*.bin"))
-            files += list(entry.rglob("*.gguf"))
-        else:
-            files = [entry]
-        for f in files:
-            n = f.name.lower()
+    def _infer_format(self, entry: Path, weight_filenames: list[str]) -> str | None:
+        """Best-effort hint string from weight filenames present on disk.
+
+        Takes a pre-collected list of weight filenames so the caller's single
+        walk can be reused.
+        """
+        for n in weight_filenames:
             if ".gguf" in n:
-                # Try to extract quant marker like q4_0
                 m = re.search(r"(q\d+_\d+|q\d+|nf4|fp8|bf16|fp16|fp32)", n)
                 return f"gguf-{m.group(1)}" if m else "gguf"
             if "fp8" in n:
@@ -830,12 +832,16 @@ class DownloadManager:
             if ".fp16." in n:
                 return "fp16"
         # Diffusers folder with no fp16 marker → assume fp32
-        if entry.is_dir() and any(f.suffix == ".safetensors" for f in files):
+        if entry.is_dir() and any(n.endswith(".safetensors") for n in weight_filenames):
             return "fp32"
         return None
 
     def get_local_models(self, current_loaded_id: str | None = None) -> list[dict]:
         """List all downloaded models with rich metadata.
+
+        Walks each entry exactly once: a single rglob collects sizes plus the
+        weight filenames, and the inference helpers reuse that data instead of
+        re-walking for arch/type/format.
 
         Args:
             current_loaded_id: model id currently held by InferenceEngine, used
@@ -851,24 +857,34 @@ class DownloadManager:
         for entry in self.models_dir.iterdir():
             # Diffusers folder
             if entry.is_dir():
-                is_model = (
-                    (entry / "model_index.json").exists()
-                    or (entry / "config.json").exists()
-                    or any(entry.glob("*.safetensors"))
-                )
-                if not is_model:
+                total_size = 0
+                weight_filenames: list[str] = []
+                has_safetensors_top = False
+                for f in entry.rglob("*"):
+                    if not f.is_file():
+                        continue
+                    total_size += f.stat().st_size
+                    name_lower = f.name.lower()
+                    if name_lower.endswith((".safetensors", ".bin", ".gguf")):
+                        weight_filenames.append(name_lower)
+                    if f.parent == entry and name_lower.endswith(".safetensors"):
+                        has_safetensors_top = True
+
+                has_model_index = (entry / "model_index.json").exists()
+                has_config = (entry / "config.json").exists()
+                if not (has_model_index or has_config or has_safetensors_top):
                     continue
-                size = sum(
-                    f.stat().st_size for f in entry.rglob("*") if f.is_file()
-                )
+
                 model_id = entry.name
                 models.append({
                     "id": model_id,
                     "path": str(entry),
-                    "size_mb": int(size / (1024 * 1024)),
+                    "size_mb": int(total_size / (1024 * 1024)),
                     "arch": self._infer_arch_from_model_index(entry),
-                    "model_type": self._infer_model_type(entry),
-                    "format": self._infer_format(entry),
+                    "model_type": self._infer_model_type(
+                        entry, has_model_index, bool(weight_filenames),
+                    ),
+                    "format": self._infer_format(entry, weight_filenames),
                     "is_loaded": model_id == current_loaded_id,
                     "last_used_at": last_used.get(model_id),
                 })
@@ -882,8 +898,8 @@ class DownloadManager:
                     "path": str(entry),
                     "size_mb": int(size / (1024 * 1024)),
                     "arch": "other",
-                    "model_type": self._infer_model_type(entry),
-                    "format": self._infer_format(entry),
+                    "model_type": self._infer_model_type(entry, False, True),
+                    "format": self._infer_format(entry, [entry.name.lower()]),
                     "is_loaded": model_id == current_loaded_id,
                     "last_used_at": last_used.get(model_id),
                 })

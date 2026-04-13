@@ -4,11 +4,11 @@
  * Two-column scrollable layout. Left: hero gallery + metadata + README.
  * Right: sticky action panel.
  *
- * On open: fires four parallel fetches through a single AbortController.
- * Each section renders independently. README and examples failures hide
- * silently. Escape returns to grid. Focus lands on Back on open and
- * is restored to the originating grid card on close (parent handles that
- * via the same selectedId swap pattern Gallery uses).
+ * On open: fires README + examples in parallel. Each section renders
+ * independently and failures hide silently. Escape returns to grid. Focus
+ * lands on Back on open and is restored to the originating grid card on
+ * close (parent handles that via the same selectedId swap pattern Gallery
+ * uses).
  */
 
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -16,7 +16,6 @@ import {
   api,
   RemoteModelInfo,
   LocalModelInfo,
-  DownloadTask,
   ExampleImage,
 } from "../lib/api";
 import ModelCardMetadata from "./ModelCardMetadata";
@@ -28,25 +27,19 @@ const ModelCardReadme = lazy(() => import("./ModelCardReadme"));
 interface Props {
   remote: RemoteModelInfo | null;
   local: LocalModelInfo | null;
-  download: DownloadTask | null;
   backLabel: string;
   onBack: () => void;
   onLoad: () => void;
   onDelete: () => void;
-  onDownloadStarted: () => void;
-  onDownloadCancelled: () => void;
 }
 
 export default function ModelCard({
   remote,
   local,
-  download,
   backLabel,
   onBack,
   onLoad,
   onDelete,
-  onDownloadStarted,
-  onDownloadCancelled,
 }: Props) {
   const [readme, setReadme] = useState<string | null>(null);
   const [examples, setExamples] = useState<ExampleImage[]>([]);
@@ -61,35 +54,35 @@ export default function ModelCard({
     backRef.current?.focus();
   }, []);
 
-  // Single AbortController for all on-open fetches.
+  // README + examples fire in parallel on open. The `cancelled` flag is set
+  // on unmount (or model switch) so a late-arriving response can't write into
+  // a stale state slot. The api client doesn't expose an AbortSignal yet, so
+  // the in-flight HTTP request itself still completes — we only suppress the
+  // setState.
   useEffect(() => {
     if (!modelId) return;
-    const controller = new AbortController();
+    let cancelled = false;
 
-    // README
     api
       .getModelReadme(modelId, source)
       .then((r) => {
-        if (controller.signal.aborted) return;
-        setReadme(r.readme);
+        if (!cancelled) setReadme(r.readme);
       })
       .catch(() => {
         /* hide silently */
       });
 
-    // Examples
     api
       .getModelExamples(modelId, source)
       .then((r) => {
-        if (controller.signal.aborted) return;
-        setExamples(r.images);
+        if (!cancelled) setExamples(r.images);
       })
       .catch(() => {
         /* hide silently */
       });
 
     return () => {
-      controller.abort();
+      cancelled = true;
     };
   }, [modelId, source]);
 
@@ -145,11 +138,8 @@ export default function ModelCard({
           <ModelCardActionPanel
             remote={remote}
             local={local}
-            download={download}
             onLoad={onLoad}
             onDelete={onDelete}
-            onDownloadStarted={onDownloadStarted}
-            onDownloadCancelled={onDownloadCancelled}
           />
         </div>
       </div>

@@ -3,30 +3,12 @@
  */
 
 import { LocalModelInfo } from "../lib/api";
-import { formatMB, modelBaseName } from "../lib/formatting";
+import { formatMB, modelBaseName, archLabel, relativeUsed } from "../lib/formatting";
 
 interface Props {
   model: LocalModelInfo;
   onClick: () => void;
 }
-
-function relativeUsed(ts: number | null): string {
-  if (ts === null) return "Never";
-  const sec = Date.now() / 1000 - ts;
-  if (sec < 60) return "just now";
-  if (sec < 3600) return `${Math.floor(sec / 60)}m`;
-  if (sec < 86400) return `${Math.floor(sec / 3600)}h`;
-  if (sec < 604800) return `${Math.floor(sec / 86400)}d`;
-  if (sec < 2629800) return `${Math.floor(sec / 604800)}w`;
-  if (sec < 31557600) return `${Math.floor(sec / 2629800)}mo`;
-  return `${Math.floor(sec / 31557600)}y`;
-}
-
-const ARCH_LABELS: Record<string, string> = {
-  sd15: "SD 1.5", sd21: "SD 2.1", sdxl: "SDXL",
-  pony: "Pony", illustrious: "Illustrious", noob: "NoobAI",
-  sd3: "SD 3", flux: "FLUX", "z-image": "Z-Image", other: "Other",
-};
 
 export default function LibraryCard({ model, onClick }: Props) {
   return (
@@ -44,7 +26,7 @@ export default function LibraryCard({ model, onClick }: Props) {
       <div className="library-card__body">
         <div className="library-card__name">{modelBaseName(model.id)}</div>
         <div className="library-card__meta">
-          <span className="library-card__arch">{ARCH_LABELS[model.arch] ?? model.arch}</span>
+          <span className="library-card__arch">{archLabel(model.arch)}</span>
           <span className="library-card__sep">·</span>
           <span>{formatMB(model.size_mb)}</span>
           <span className="library-card__sep">·</span>

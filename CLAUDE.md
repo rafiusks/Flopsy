@@ -55,7 +55,6 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `src/hooks/useBackend.ts` — React hooks: useBackendStatus, useHardware, useModels
 - `src/lib/formatting.ts` — Shared formatting utilities (truncate, modelBaseName, formatMB, acceleratorLabel, acceleratorColor, acceleratorEmoji, compatibilityColor)
 - `src/lib/storage.ts` — Typed localStorage helpers (`loadJSON<T>`, `saveJSON`) with swallowed errors
-- `src/components/ModelBrowser.tsx` — Model discovery, download variants, progress tracking
 - `src/components/Gallery.tsx` — Gallery container: selectedId state swap between MasonryGrid and GalleryDetail, scroll position preservation
 - `src/components/MasonryGrid.tsx` — JS-computed masonry layout (shortest-column placement, ResizeObserver, responsive 2/3/4 columns)
 - `src/components/GalleryCard.tsx` — Single masonry card with hover overlay (prompt + params)
@@ -248,7 +247,8 @@ The `api-contract-checker` agent can verify this.
 ### Models Screen
 - Models screen lives in `src/components/ModelsScreen.tsx` — replaces the old `ModelBrowser`. Tab + view state is owned locally; persisted under `flopsy:models-tab` and `flopsy:discover-filters`
 - `/api/sources/discover` caches the merged Featured+HF+Civitai list for 1h. Cache key is `()` because all filters run client-side; if you add a backend filter you MUST include its args in the key
-- `/api/models/readme` and `/api/models/examples` cache responses to `~/.flopsy/cache/{readmes,example_urls}/` for 7 days. Failures return `null`/`[]` silently — frontend hides the section
+- `/api/models/readme` and `/api/models/examples` cache responses to `~/.flopsy/cache/{readmes,example_urls}/` for 7 days. Failures return `null`/`[]` silently — frontend hides the section. Cache filenames include both `safe_model_name(id)` (`org--repo`, same encoding as `~/.flopsy/cache/previews/`) AND a `__{source}` suffix so the same id under HF and Civitai never collides
+- `_fetch_text_capped` in server.py wraps README/Civitai HTTP fetches with timeout, semaphore, and 1MB size cap. Any new external text fetch that hits HF or Civitai should reuse it instead of opening a raw `aiohttp.ClientSession()`
 - Tauri CSP in `src-tauri/tauri.conf.json` explicitly allows `https://huggingface.co`, `https://cdn-lfs.huggingface.co`, `https://civitai.com`, `https://image.civitai.com` under `img-src`. Adding a new image source means updating the CSP
 - `ModelCardReadme` is `React.lazy()`-loaded so `react-markdown` + `rehype-sanitize` ship only when a card opens. The wrapper exists because `React.lazy` requires a default export — sanitization schema is encapsulated there so callers can't bypass it
 - `library_state.json` at `~/.flopsy/library_state.json` tracks per-model `last_used` timestamps. Touched at the route layer in `/api/model/load` (NOT inside `engine.load_model`) so engine logic stays testable without filesystem state
