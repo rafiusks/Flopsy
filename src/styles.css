@@ -4377,3 +4377,38 @@ body {
 .saved-prompt-editor__load:hover {
   opacity: 0.9;
 }
+
+.model-card__metadata { padding: 16px 0; }
+.model-card__metadata-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+.model-card__metadata-grid dt {
+  color: var(--text-muted, #888);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  align-self: center;
+}
+.model-card__metadata-grid dd { margin: 0; font-size: 14px; }
+.model-card__repo-id { display: flex; gap: 8px; align-items: center; }
+.model-card__repo-id code { background: var(--bg-elev1, #1a1a1a); padding: 2px 6px; border-radius: 4px; }
+.model-card__copy-btn { font-size: 11px; padding: 2px 8px; cursor: pointer; }
+
+.model-card__triggers { margin-top: 16px; }
+.model-card__triggers-header {
+  display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px;
+}
+.model-card__triggers-label {
+  color: var(--text-muted, #888); font-size: 12px;
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.model-card__triggers-copy-all { font-size: 11px; cursor: pointer; }
+.model-card__triggers-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.model-card__trigger-chip {
+  background: var(--bg-elev1, #1a1a1a); border: 1px solid var(--border, #333);
+  padding: 4px 10px; border-radius: 12px; font-size: 12px; cursor: pointer;
+}
+.model-card__trigger-chip:hover { background: var(--bg-elev2, #222); }
