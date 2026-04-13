@@ -4554,3 +4554,39 @@ body {
 }
 .library-card__arch { font-weight: 600; color: var(--text, #ccc); }
 .library-card__sep { opacity: 0.5; }
+
+.library-grid { padding: 16px 24px; overflow-y: auto; }
+.library-grid__loading, .library-grid__empty, .library-grid__error {
+  padding: 48px; text-align: center; color: var(--text-muted, #888);
+}
+.library-grid__cta {
+  margin-top: 12px; padding: 10px 20px;
+  background: var(--accent, #5e9cff); color: white; border: none; border-radius: 6px; cursor: pointer;
+}
+.library-grid__header {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 16px;
+}
+.library-grid__breakdown-toggle {
+  background: none; border: 1px solid var(--border, #333);
+  padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px;
+}
+.library-grid__breakdown {
+  background: var(--bg-elev1, #1a1a1a); border: 1px solid var(--border, #333);
+  border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; font-size: 13px;
+}
+.library-grid__breakdown-row {
+  display: flex; justify-content: space-between; padding: 4px 0;
+}
+.library-grid__breakdown-total {
+  border-top: 1px solid var(--border, #333); margin-top: 4px; padding-top: 8px;
+  color: var(--text-muted, #888);
+}
+.library-grid__group { margin-bottom: 24px; }
+.library-grid__group-title {
+  font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--text-muted, #888); margin: 0 0 8px;
+}
+.library-grid__items {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px;
+}
