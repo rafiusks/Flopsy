@@ -483,6 +483,50 @@ class HuggingFaceSource:
             logger.error(f"HuggingFace search failed: {e}")
             return []
 
+    def list_popular(self, limit: int = 30) -> list[RemoteModel]:
+        """List trending text-to-image models on HuggingFace.
+
+        Uses sort='trendingScore' rather than all-time downloads, which would
+        be dominated by fossilized SD 1.5-era repos. Single-file safetensors
+        repos are kept (not filtered) because they are the majority of what
+        Flopsy's SD/SDXL users care about; the download path handles them via
+        single_file=True.
+        """
+        try:
+            models = self.api.list_models(
+                pipeline_tag="text-to-image",
+                sort="trendingScore",
+                limit=limit,
+            )
+            results: list[RemoteModel] = []
+            for m in models:
+                license_val = None
+                cd = getattr(m, "card_data", None)
+                if cd is not None:
+                    raw = getattr(cd, "license", None)
+                    license_val = raw if raw else None
+                results.append(RemoteModel(
+                    id=m.id,
+                    name=m.id.split("/")[-1].replace("-", " ").title(),
+                    description=self._get_short_description(m),
+                    source=ModelSource.HUGGINGFACE,
+                    author=m.id.split("/")[0] if "/" in m.id else "",
+                    likes=getattr(m, "likes", 0) or 0,
+                    downloads=getattr(m, "downloads", 0) or 0,
+                    tags=list(getattr(m, "tags", []) or []),
+                    pipeline_type=PipelineType.TEXT2IMG,
+                    size_mb=self._estimate_size(m),
+                    license=license_val,
+                    trigger_words=[],
+                    model_type="checkpoint",
+                    format=None,
+                    base_model=None,
+                ))
+            return results
+        except Exception as e:
+            logger.error(f"HuggingFace list_popular failed: {e}")
+            return []
+
     def get_model_info(self, model_id: str) -> RemoteModel | None:
         """Get detailed info for a specific HuggingFace model."""
         try:
