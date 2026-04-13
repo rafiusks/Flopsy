@@ -4522,3 +4522,35 @@ body {
     max-height: none;
   }
 }
+
+.library-card {
+  display: flex; flex-direction: column; gap: 8px;
+  background: var(--bg-elev1, #1a1a1a); border: 1px solid var(--border, #333);
+  border-radius: 8px; padding: 0; cursor: pointer; text-align: left; overflow: hidden;
+}
+.library-card:hover { border-color: var(--accent, #5e9cff); }
+.library-card__hero {
+  position: relative; width: 100%; aspect-ratio: 1;
+  background: var(--bg-elev0, #0e0e0e);
+}
+.library-card__hero-placeholder {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%;
+  font-size: 32px; font-weight: 700; color: var(--text-muted, #555);
+}
+.library-card__loaded-badge {
+  position: absolute; top: 6px; left: 6px;
+  background: var(--accent, #5e9cff); color: white;
+  padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600;
+}
+.library-card__body { padding: 8px 10px 12px; }
+.library-card__name {
+  font-weight: 600; font-size: 13px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.library-card__meta {
+  display: flex; gap: 4px; font-size: 11px;
+  color: var(--text-muted, #888); margin-top: 4px;
+}
+.library-card__arch { font-weight: 600; color: var(--text, #ccc); }
+.library-card__sep { opacity: 0.5; }
