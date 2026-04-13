@@ -244,3 +244,7 @@ The `api-contract-checker` agent can verify this.
 - Autocomplete has two modes: `$partial` triggers variable name completion, `$name=partial` triggers pin value completion (shows the variable's values). Both share `PromptAutocomplete` — only the items list and replacement logic differ
 - Rename route: `POST /api/library/variables/{var_id}/rename` calls `library.rename_variable()` with cascade. `get_variable(var_id)` resolves id→name without loading the full list
 - Import/Export: `GET /api/library/export` returns full library JSON; `POST /api/library/import` accepts `{mode: "replace"|"merge", data: LibraryFile}`. Merge deduplicates by variable name (renames collisions with `_2` suffix) and prompt ID (skips duplicates). Frontend uses `@tauri-apps/plugin-dialog` (file picker) + `@tauri-apps/plugin-fs` (read/write) — both registered in `src-tauri/src/lib.rs` and `capabilities/default.json`
+
+## Search scope
+
+Never read files under docs/superpowers/, docs/smoke-tests/, or root-level review-*.md and IDEADUMP.md unless the user explicitly asks about that topic. These are historical artifacts that pollute context.

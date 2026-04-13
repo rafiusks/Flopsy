@@ -331,6 +331,20 @@ class InferenceEngine:
                     f"Model {model_id} is not downloaded. "
                     f"Expected at: {self.models_dir / model_id.replace('/', '--')}"
                 )
+
+            # Reject pre-quantized models that need custom loaders
+            quant_config = Path(model_path) / "quantize_config.json"
+            if quant_config.exists():
+                try:
+                    qc = json.loads(quant_config.read_text())
+                    bits = qc.get("quantization", {}).get("bits", "?")
+                except (json.JSONDecodeError, OSError):
+                    bits = "?"
+                raise ValueError(
+                    f"This model uses {bits}-bit quantized weights that Flopsy can't load. "
+                    f"Try a standard (non-quantized) version of this model instead."
+                )
+
             from flopsy import backend_diffusers
 
             pipeline_type = self._detect_pipeline_type(model_id)

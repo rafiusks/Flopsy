@@ -443,7 +443,6 @@ class HuggingFaceSource:
                 search=query,
                 pipeline_tag="text-to-image",
                 sort="downloads",
-                direction=-1,
                 limit=limit,
             )
             results = []
@@ -704,7 +703,11 @@ class DownloadManager:
 
         Returns: (config_files, weight_files_by_dir)
         """
-        ignore_exts = {".md", ".png", ".jpg", ".jpeg", ".gif", ".ckpt", ".yaml"}
+        ignore_exts = {
+            ".md", ".png", ".jpg", ".jpeg", ".gif", ".ckpt", ".yaml", ".pdf",
+            ".onnx", ".onnx_data",  # ONNX exports — Flopsy uses PyTorch
+            ".msgpack",             # Flax/JAX weights
+        }
         ignore_names = {".gitattributes", "README.md"}
 
         info = self._hf.api.model_info(model_id, files_metadata=True)
@@ -796,8 +799,8 @@ class DownloadManager:
                 if not matching:
                     complete = False
                     break
-                total_size += matching[0]["size"]
-                file_count += 1
+                total_size += sum(f["size"] for f in matching)
+                file_count += len(matching)
 
             if complete:
                 if precision == "fp16":
@@ -820,6 +823,12 @@ class DownloadManager:
         """Get file list for a specific variant (precision_format key)."""
         config_files, weights_by_dir = self._get_repo_file_index(model_id)
 
+        if not weights_by_dir:
+            raise ValueError(
+                f"{model_id} has no loadable pipeline weights — it's a single-file "
+                f"checkpoint (ComfyUI/LoRA) repo that Flopsy can't use as a base model."
+            )
+
         parts = variant.split("_", 1)
         target_precision = parts[0]
         target_format = parts[1] if len(parts) > 1 else "safetensors"
@@ -835,7 +844,7 @@ class DownloadManager:
                 matching = [f for f in files if f["precision"] == target_precision]
             if not matching:
                 matching = files  # last resort: pick anything
-            selected.append({"filename": matching[0]["filename"], "size": matching[0]["size"]})
+            selected.extend({"filename": f["filename"], "size": f["size"]} for f in matching)
 
         return selected
 
