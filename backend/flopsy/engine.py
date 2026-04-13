@@ -41,6 +41,23 @@ except ImportError:
     backend_mlx_available = False
 
 
+# UI arch taxonomy → pipeline-type token. The UI groups SDXL fine-tunes
+# (pony/illustrious/noob) and SD flavors (sd15/sd21) separately for display,
+# but downstream dispatch and resolution clamping only care about the family.
+_UI_ARCH_TO_PIPELINE: dict[str, str] = {
+    "sd15": "sd",
+    "sd21": "sd",
+    "pony": "sdxl",
+    "illustrious": "sdxl",
+    "noob": "sdxl",
+    "z-image": "zimage",
+}
+
+
+def _ui_arch_to_pipeline_type(ui_arch: str) -> str:
+    return _UI_ARCH_TO_PIPELINE.get(ui_arch, ui_arch)
+
+
 PERF_PRESETS = {
     "quality":  {"deepcache_interval": None, "tome_ratio": None},
     "balanced": {"deepcache_interval": 3,    "tome_ratio": 0.4},
@@ -226,11 +243,13 @@ class InferenceEngine:
                 pass  # fall through to heuristic
 
         # 2. Check featured models registry (arch field is authoritative)
+        # The registry uses the UI taxonomy (sd15/sd21/z-image/pony/...), so we
+        # collapse family fine-tunes back down to pipeline tokens here.
         try:
             from flopsy.sources import FEATURED_MODELS
             for fm in FEATURED_MODELS:
                 if fm.id == model_id and hasattr(fm, "arch") and fm.arch:
-                    return fm.arch
+                    return _ui_arch_to_pipeline_type(fm.arch)
         except ImportError:
             pass
 

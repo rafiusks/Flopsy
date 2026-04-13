@@ -94,8 +94,8 @@ export function archLabel(arch: string): string {
 
 // Compact relative-time formatter for "last used" timestamps. Takes a unix
 // epoch in seconds (as the backend serves it). Returns "Never" for null.
-export function relativeUsed(ts: number | null): string {
-  if (ts === null) return "Never";
+export function relativeUsed(ts: number | null | undefined): string {
+  if (ts == null || !Number.isFinite(ts)) return "Never";
   const sec = Date.now() / 1000 - ts;
   if (sec < 60) return "just now";
   if (sec < 3600) return `${Math.floor(sec / 60)}m`;

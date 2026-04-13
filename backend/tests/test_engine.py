@@ -350,7 +350,7 @@ class TestFastGenStepClamp:
         meta = engine._get_featured_model_meta("Tongyi-MAI/Z-Image-Turbo")
         assert meta is not None
         assert meta.fast_gen is True
-        assert meta.arch == "zimage"
+        assert meta.arch == "z-image"
 
     def test_zimage_pipeline_type_resolves(self, mps_profile):
         """_detect_pipeline_type should return 'zimage' for Z Image Turbo."""

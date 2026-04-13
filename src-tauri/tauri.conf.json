@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: https://huggingface.co https://cdn-lfs.huggingface.co https://civitai.com https://image.civitai.com; connect-src 'self' ipc: http://127.0.0.1:18423 ws://127.0.0.1:18423; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:"
+      "csp": null
     },
     "withGlobalTauri": true
   }

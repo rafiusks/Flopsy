@@ -33,7 +33,7 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 export default function ModelCardMetadata({ remote, local, onCopyRepoId }: Props) {
-  const arch = local?.arch ?? "other";
+  const arch = local?.arch ?? remote?.arch ?? "other";
   const type = local?.model_type ?? remote?.model_type ?? "checkpoint";
   const format = local?.format ?? remote?.format ?? null;
   const license = remote?.license ?? null;

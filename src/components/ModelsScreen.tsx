@@ -48,8 +48,11 @@ export default function ModelsScreen({ models, onSelectModel }: Props) {
   };
   const openRemoteCard = (m: RemoteModelInfo) => {
     setSelectedRemote(m);
-    // If this remote model is already local, supply the local row too
-    const local = localModels.find((l) => l.id === m.id) ?? null;
+    // If this remote model is already local, supply the local row too.
+    // Local ids use safe-name form (`org--repo`), remote ids use HF form
+    // (`org/repo`), so we normalize before comparing.
+    const safeRemoteId = m.id.replace(/\//g, "--");
+    const local = localModels.find((l) => l.id === safeRemoteId) ?? null;
     setSelectedLocal(local);
   };
   const closeCard = () => {

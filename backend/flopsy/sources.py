@@ -93,7 +93,7 @@ class RemoteModel:
     # Pre-computed variants for featured models (bypasses repo scanning)
     precomputed_variants: list[dict] | None = None
     # Architecture type — used for backend routing ("sd", "sdxl", "sd3", "flux")
-    arch: str = "sd"
+    arch: str = "sd15"
     # Fast generation metadata
     fast_gen: bool = False
     default_guidance_scale: float = 7.5
@@ -154,7 +154,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=4200,
         is_featured=True, featured_badge="Beginner Friendly",
         preview_url="https://huggingface.co/runwayml/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly-thumbnail.png",
-        arch="sd",
+        arch="sd15",
         precomputed_variants=[
             {
                 "key": "fp16_safetensors",
@@ -187,7 +187,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         size_mb=2100,
         is_featured=True, featured_badge="Versatile",
         preview_url="https://huggingface.co/Lykon/dreamshaper-8/resolve/main/image.png",
-        arch="sd",
+        arch="sd15",
     ),
     RemoteModel(
         id="Linaqruf/anything-v3.0",
@@ -201,7 +201,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=512, default_height=512, default_steps=20,
         size_mb=4100,
         is_featured=True, featured_badge="Best Anime",
-        arch="sd",
+        arch="sd15",
     ),
 
     # --- Mid-range, good quality ---
@@ -400,7 +400,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=1024, default_height=1024, default_steps=9,
         size_mb=31327,
         is_featured=True, featured_badge="New",
-        arch="zimage",
+        arch="z-image",
         fast_gen=True,
         default_guidance_scale=0.0,
         min_steps=4, max_steps=12,
@@ -428,7 +428,7 @@ FEATURED_MODELS: list[RemoteModel] = [
         default_width=1024, default_height=1024, default_steps=9,
         size_mb=3500,
         is_featured=True, featured_badge="8 GB Mac",
-        arch="zimage",
+        arch="z-image",
         fast_gen=True,
         default_guidance_scale=0.0,
         min_steps=4, max_steps=12,

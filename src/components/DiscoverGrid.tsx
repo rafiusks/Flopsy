@@ -72,7 +72,9 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
   const [sort, setSort] = useState<SortKey>("popular");
   const [downloads, setDownloads] = useState<DownloadTask[]>([]);
 
+  // Local ids are safe-names (`org--repo`); remote ids are HF form (`org/repo`).
   const localIds = useMemo(() => new Set(localModels.map((m) => m.id)), [localModels]);
+  const isLocalMatch = (remoteId: string) => localIds.has(remoteId.replace(/\//g, "--"));
 
   // Persist filters
   useEffect(() => {
@@ -358,7 +360,7 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
               <DiscoverCard
                 key={`${m.source}-${m.id}`}
                 model={m}
-                isLocal={localIds.has(m.id)}
+                isLocal={isLocalMatch(m.id)}
                 download={downloads.find((d) => d.model_id === m.id) ?? null}
                 onClick={() => onSelectModel(m)}
               />
