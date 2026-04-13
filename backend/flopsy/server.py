@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uvicorn
 from typing import Literal
 from contextlib import asynccontextmanager
@@ -1290,6 +1291,17 @@ async def delete_local_model(model_id: str):
 
 PREVIEW_CACHE_DIR = Path.home() / ".flopsy" / "cache" / "previews"
 PREVIEW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+README_CACHE_DIR = Path.home() / ".flopsy" / "cache" / "readmes"
+README_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+README_CACHE_TTL_SECONDS = 7 * 86400
+
+
+class ReadmeResponse(BaseModel):
+    readme: str | None
+    source: str
+    cached: bool
+
+
 _featured_by_id = {m.id: m for m in FEATURED_MODELS}
 
 # Preview proxy security
@@ -1363,6 +1375,86 @@ async def get_model_preview(model_id: str):
     except Exception as e:
         logger.warning(f"Preview fetch error for {model_id}: {e}")
         raise HTTPException(502, "Failed to fetch preview")
+
+
+# ── Model README routes ─────────────────────────────────────────
+
+
+def _readme_cache_paths(model_id: str) -> tuple[Path, Path]:
+    safe = model_id.replace("/", "__").replace("\\", "__")
+    return README_CACHE_DIR / f"{safe}.md", README_CACHE_DIR / f"{safe}.meta.json"
+
+
+def _read_cached_readme(model_id: str) -> tuple[str, dict] | None:
+    md_path, meta_path = _readme_cache_paths(model_id)
+    if not md_path.exists() or not meta_path.exists():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (time.time() - float(meta.get("fetched_at", 0))) > README_CACHE_TTL_SECONDS:
+        return None
+    try:
+        return md_path.read_text(), meta
+    except OSError:
+        return None
+
+
+def _write_readme_cache(model_id: str, readme: str, source: str) -> None:
+    md_path, meta_path = _readme_cache_paths(model_id)
+    try:
+        md_path.write_text(readme)
+        meta_path.write_text(json.dumps({"source": source, "fetched_at": time.time()}))
+    except OSError as e:
+        logger.warning("Failed to write readme cache for %s: %s", model_id, e)
+
+
+@app.get("/api/models/readme", response_model=ReadmeResponse)
+async def get_model_readme(model_id: str, source: str):
+    """Fetch and cache the README for a model from HF or Civitai."""
+    cached = _read_cached_readme(model_id)
+    if cached is not None:
+        return ReadmeResponse(readme=cached[0], source=cached[1].get("source", source), cached=True)
+
+    readme: str | None = None
+    if source == "huggingface":
+        # Try card_data first
+        try:
+            loop = asyncio.get_running_loop()
+            info = await loop.run_in_executor(None, hf_source.api.model_info, model_id)
+            cd = getattr(info, "card_data", None)
+            text = getattr(cd, "text", None) if cd else None
+            if text and len(text) > 200:
+                readme = text
+        except Exception as e:
+            logger.debug("HF model_info readme fetch failed for %s: %s", model_id, e)
+        # Fall back to raw README.md
+        if not readme:
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(
+                        f"https://huggingface.co/{model_id}/raw/main/README.md"
+                    ) as resp:
+                        if resp.status == 200:
+                            readme = await resp.text()
+            except Exception as e:
+                logger.debug("HF raw README fetch failed for %s: %s", model_id, e)
+    elif source == "civitai":
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    f"https://civitai.com/api/v1/models/{model_id}"
+                ) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        readme = data.get("description")
+        except Exception as e:
+            logger.debug("Civitai readme fetch failed for %s: %s", model_id, e)
+
+    if readme:
+        _write_readme_cache(model_id, readme, source)
+    return ReadmeResponse(readme=readme, source=source, cached=False)
 
 
 # ── Upscale / Face-Restore / Enhance routes ─────────────────────
