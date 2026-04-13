@@ -101,6 +101,12 @@ class RemoteModel:
     max_steps: int = 150
     scheduler_class: str = ""             # Override scheduler on load
     scheduler_config: dict = field(default_factory=dict)
+    # ── Metadata for Model Card ──
+    license: str | None = None
+    trigger_words: list[str] = field(default_factory=list)
+    model_type: str = "checkpoint"   # checkpoint | lora | vae | controlnet | other
+    format: str | None = None        # "fp16", "fp8", "bf16", "gguf-q4_0", "single-file", ...
+    base_model: str | None = None    # for LoRAs/VAEs — the checkpoint they target
 
 
 @dataclass
@@ -450,6 +456,12 @@ class HuggingFaceSource:
             )
             results = []
             for m in models:
+                license_val = None
+                cd = getattr(m, "card_data", None)
+                if cd is not None:
+                    license_val = getattr(cd, "license", None) or (
+                        cd.get("license") if isinstance(cd, dict) else None
+                    )
                 results.append(RemoteModel(
                     id=m.id,
                     name=m.id.split("/")[-1].replace("-", " ").title(),
@@ -461,6 +473,11 @@ class HuggingFaceSource:
                     tags=list(getattr(m, "tags", []) or []),
                     pipeline_type=PipelineType.TEXT2IMG,
                     size_mb=self._estimate_size(m),
+                    license=license_val,
+                    trigger_words=[],
+                    model_type="checkpoint",
+                    format=None,
+                    base_model=None,
                 ))
             return results
         except Exception as e:
@@ -471,6 +488,12 @@ class HuggingFaceSource:
         """Get detailed info for a specific HuggingFace model."""
         try:
             info = self.api.model_info(model_id)
+            license_val = None
+            cd = getattr(info, "card_data", None)
+            if cd is not None:
+                license_val = getattr(cd, "license", None) or (
+                    cd.get("license") if isinstance(cd, dict) else None
+                )
             return RemoteModel(
                 id=info.id,
                 name=info.id.split("/")[-1].replace("-", " ").title(),
@@ -482,6 +505,11 @@ class HuggingFaceSource:
                 tags=list(getattr(info, "tags", []) or []),
                 pipeline_type=PipelineType.TEXT2IMG,
                 size_mb=self._estimate_size(info),
+                license=license_val,
+                trigger_words=[],
+                model_type="checkpoint",
+                format=None,
+                base_model=None,
             )
         except (RepositoryNotFoundError, Exception) as e:
             logger.error(f"Failed to get model info for {model_id}: {e}")
@@ -539,50 +567,63 @@ class CivitaiSource:
             if "error" in data and "region" in data.get("error", "").lower():
                 raise RegionBlockedError(data["error"])
 
-            results = []
-            for item in data.get("items", []):
-                # Get the latest version
-                versions = item.get("modelVersions", [])
-                if not versions:
-                    continue
-                latest = versions[0]
-                files = latest.get("files", [])
-                primary_file = next(
-                    (f for f in files if f.get("primary")),
-                    files[0] if files else None,
-                )
-
-                # Get preview image
-                images = latest.get("images", [])
-                preview = images[0].get("url", "") if images else ""
-
-                results.append(RemoteModel(
-                    id=f"civitai:{item['id']}",
-                    name=item.get("name", "Unknown"),
-                    description=self._clean_description(
-                        item.get("description", "")
-                    ),
-                    source=ModelSource.CIVITAI,
-                    author=item.get("creator", {}).get("username", ""),
-                    likes=item.get("stats", {}).get("favoriteCount", 0),
-                    downloads=item.get("stats", {}).get("downloadCount", 0),
-                    tags=item.get("tags", []),
-                    pipeline_type=PipelineType.TEXT2IMG,
-                    size_mb=int(
-                        primary_file.get("sizeKB", 0) / 1024
-                    ) if primary_file else 0,
-                    preview_url=preview,
-                    download_url=(
-                        primary_file.get("downloadUrl", "")
-                        if primary_file else ""
-                    ),
-                ))
-            return results
+            return self._parse_response(data)
         except RegionBlockedError:
             raise
         except Exception as e:
             logger.error(f"Civitai search failed: {e}")
             return []
+
+    def _parse_response(self, payload: dict) -> list[RemoteModel]:
+        """Parse a Civitai /models response into RemoteModel rows.
+
+        Extracted so tests can call it directly without spinning up HTTP.
+        """
+        results: list[RemoteModel] = []
+        for item in payload.get("items", []):
+            versions = item.get("modelVersions") or []
+            if not versions:
+                continue
+            primary_version = versions[0]
+            files = primary_version.get("files") or []
+            primary_file = next(
+                (f for f in files if f.get("primary")),
+                files[0] if files else {},
+            )
+            preview = ""
+            images = primary_version.get("images") or []
+            if images:
+                preview = images[0].get("url", "")
+            fp = (primary_file.get("metadata") or {}).get("fp")
+            type_str = (item.get("type") or "Checkpoint").lower()
+            type_map = {
+                "checkpoint": "checkpoint",
+                "lora": "lora",
+                "locon": "lora",
+                "lycoris": "lora",
+                "vae": "vae",
+                "controlnet": "controlnet",
+            }
+            results.append(RemoteModel(
+                id=f"civitai:{item['id']}",
+                name=item.get("name", "Unknown"),
+                description=self._clean_description(item.get("description", "") or ""),
+                source=ModelSource.CIVITAI,
+                author=(item.get("creator") or {}).get("username", ""),
+                likes=(item.get("stats") or {}).get("favoriteCount", 0) or 0,
+                downloads=(item.get("stats") or {}).get("downloadCount", 0) or 0,
+                tags=list(item.get("tags") or []),
+                pipeline_type=PipelineType.TEXT2IMG,
+                size_mb=int((primary_file.get("sizeKB") or 0) / 1024),
+                preview_url=preview,
+                download_url=primary_file.get("downloadUrl", ""),
+                license=item.get("license") if isinstance(item.get("license"), str) else None,
+                trigger_words=list(primary_version.get("trainedWords") or []),
+                model_type=type_map.get(type_str, "other"),
+                format=fp,
+                base_model=primary_version.get("baseModel"),
+            ))
+        return results
 
     def _clean_description(self, html: str) -> str:
         """Strip HTML tags from Civitai descriptions."""

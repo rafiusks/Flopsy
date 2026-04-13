@@ -944,6 +944,12 @@ class RemoteModelResponse(BaseModel):
     default_guidance_scale: float = 7.5
     min_steps: int = 1
     max_steps: int = 150
+    # Metadata for Model Card
+    license: str | None = None
+    trigger_words: list[str] = []
+    model_type: str = "checkpoint"
+    format: str | None = None
+    base_model: str | None = None
 
 
 class FileProgressResponse(BaseModel):
@@ -1042,6 +1048,11 @@ def _model_to_response(m: RemoteModel) -> RemoteModelResponse:
         default_guidance_scale=m.default_guidance_scale,
         min_steps=m.min_steps,
         max_steps=m.max_steps,
+        license=m.license,
+        trigger_words=list(m.trigger_words),
+        model_type=m.model_type,
+        format=m.format,
+        base_model=m.base_model,
     )
 
 
