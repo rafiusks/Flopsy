@@ -54,6 +54,13 @@ civitai_source: CivitaiSource | None = None
 queue_mgr: QueueManager | None = None
 job_store: JobStore | None = None
 
+# In-memory cache for /api/sources/discover. Keyed by `()` because every
+# filter and sort runs client-side. If you ever add backend-side filtering,
+# you MUST include the filter args in the key or the cache will silently
+# return wrong results.
+_discover_cache: dict[tuple, tuple["DiscoverResponse", float]] = {}
+_DISCOVER_TTL_SECONDS = 60 * 60  # 1 hour
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -952,6 +959,11 @@ class RemoteModelResponse(BaseModel):
     base_model: str | None = None
 
 
+class DiscoverResponse(BaseModel):
+    models: list[RemoteModelResponse]
+    sources_status: dict[str, str]
+
+
 class FileProgressResponse(BaseModel):
     filename: str
     size_mb: float
@@ -1079,6 +1091,66 @@ async def search_civitai(q: str, limit: int = 20):
     except RegionBlockedError as e:
         raise HTTPException(451, str(e))
     return [_model_to_response(m) for m in results]
+
+
+@app.get("/api/sources/discover", response_model=DiscoverResponse)
+async def get_discover_models():
+    """Merged Featured + popular HF + popular Civitai, deduped + cached 1h."""
+    import time as _time
+
+    cache_key: tuple = ()
+    cached = _discover_cache.get(cache_key)
+    if cached and (_time.time() - cached[1] < _DISCOVER_TTL_SECONDS):
+        return cached[0]
+
+    sources_status: dict[str, str] = {}
+
+    # HF in executor (sync)
+    loop = asyncio.get_running_loop()
+    hf_models: list = []
+    try:
+        hf_models = await loop.run_in_executor(None, hf_source.list_popular, 30)
+        sources_status["huggingface"] = "ok"
+    except Exception as e:
+        logger.warning("HF list_popular failed: %s", e)
+        sources_status["huggingface"] = f"error: {e}"
+
+    # Civitai (async)
+    civ_models: list = []
+    try:
+        civ_models = await civitai_source.list_popular(limit=30)
+        sources_status["civitai"] = "ok"
+    except Exception as e:
+        logger.warning("Civitai list_popular failed: %s", e)
+        sources_status["civitai"] = f"error: {e}"
+
+    # Deprecation suppression: featured entries can self-hide when a fresher
+    # competitor is trending. The featured registry entry may carry an optional
+    # `deprecated_if_trending: list[str]` attribute.
+    trending_ids = {m.id for m in hf_models} | {m.id for m in civ_models}
+    featured_filtered = []
+    for f in FEATURED_MODELS:
+        deprecated_by = getattr(f, "deprecated_if_trending", None) or []
+        if any(d in trending_ids for d in deprecated_by):
+            continue
+        featured_filtered.append(f)
+
+    # Merge order: Featured first, then Civitai (closer to actual gen-user
+    # demand), then HF. Dedupe by id.
+    merged: list = []
+    seen: set[str] = set()
+    for m in featured_filtered + civ_models + hf_models:
+        if m.id in seen:
+            continue
+        seen.add(m.id)
+        merged.append(m)
+
+    response = DiscoverResponse(
+        models=[_model_to_response(m) for m in merged],
+        sources_status=sources_status,
+    )
+    _discover_cache[cache_key] = (response, _time.time())
+    return response
 
 
 @app.get("/api/sources/variants", response_model=list[VariantResponse])
