@@ -750,6 +750,13 @@ async def load_model(model_id: str):
         await loop.run_in_executor(
             queue_mgr._gpu_executor, engine.load_model, model_id,
         )
+        # Touch happens at the route layer, NOT inside engine.load_model,
+        # so engine logic stays testable without filesystem state.
+        from flopsy import library_state
+        try:
+            library_state.touch(model_id)
+        except Exception as e:
+            logger.warning(f"Failed to touch library_state for {model_id}: {e}")
         return {"status": "loaded", "model_id": model_id}
     except Exception as e:
         logger.error(f"Failed to load model: {e}", exc_info=True)
