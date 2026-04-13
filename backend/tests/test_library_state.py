@@ -1,6 +1,7 @@
 """Tests for library_state module."""
 
 import json
+import logging
 import time
 from pathlib import Path
 
@@ -19,7 +20,8 @@ def test_read_last_used_returns_empty_dict_on_corrupt_file(tmp_path: Path, caplo
     target = tmp_path / "library_state.json"
     target.write_text("{not valid json")
 
-    result = read_last_used(target)
+    with caplog.at_level(logging.WARNING, logger="flopsy.library_state"):
+        result = read_last_used(target)
 
     assert result == {}
     assert any("library_state" in r.message.lower() for r in caplog.records)
@@ -58,4 +60,7 @@ def test_read_last_used_ignores_non_dict_payload(tmp_path: Path, caplog) -> None
     target = tmp_path / "library_state.json"
     target.write_text(json.dumps([1, 2, 3]))
 
-    assert read_last_used(target) == {}
+    with caplog.at_level(logging.WARNING, logger="flopsy.library_state"):
+        result = read_last_used(target)
+
+    assert result == {}
