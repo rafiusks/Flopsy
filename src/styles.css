@@ -4434,3 +4434,29 @@ body {
 }
 .model-card__gallery-thumb img { width: 64px; height: 64px; object-fit: cover; border-radius: 2px; }
 .model-card__gallery-thumb--active { border-color: var(--accent, #5e9cff); }
+
+.model-card__readme {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text, #ddd);
+}
+.model-card__readme h1, .model-card__readme h2, .model-card__readme h3 {
+  margin-top: 1.4em; margin-bottom: 0.4em;
+}
+.model-card__readme h1 { font-size: 22px; }
+.model-card__readme h2 { font-size: 18px; }
+.model-card__readme h3 { font-size: 15px; }
+.model-card__readme p { margin: 0.6em 0; }
+.model-card__readme code {
+  background: var(--bg-elev1, #1a1a1a);
+  padding: 2px 6px; border-radius: 3px; font-size: 12px;
+}
+.model-card__readme pre {
+  background: var(--bg-elev0, #0e0e0e);
+  padding: 12px; border-radius: 4px; overflow-x: auto;
+}
+.model-card__readme pre code { background: none; padding: 0; }
+.model-card__readme img { max-width: 100%; border-radius: 4px; }
+.model-card__readme a { color: var(--accent, #5e9cff); }
+.model-card__readme table { border-collapse: collapse; margin: 0.6em 0; }
+.model-card__readme th, .model-card__readme td { border: 1px solid var(--border, #333); padding: 4px 8px; }
