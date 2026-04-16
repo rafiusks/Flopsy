@@ -371,8 +371,27 @@ export type ChatEvent = ChatTokenEvent | ChatDoneEvent | ChatErrorEvent;
 export interface GGUFFile {
   filename: string;
   size_bytes: number;
-  recommended: boolean;
   ram_estimate_mb: number;
+  status: "recommended" | "fits" | "tight" | "too_large" | "downloaded";
+}
+
+export interface ChatDiscoverModel {
+  id: string;
+  author: string | null;
+  downloads: number | null;
+  likes: number | null;
+  tags: string[];
+  pipeline_tag: string | null;
+  last_modified: string | null;
+}
+
+export interface GGUFFilesResponse {
+  files: GGUFFile[];
+}
+
+export interface SystemRAM {
+  total_ram_mb: number;
+  available_ram_mb: number;
 }
 
 export const api = {
@@ -608,11 +627,23 @@ export const api = {
         method: "POST",
       }),
     getGGUFFiles: (modelId: string) =>
-      request<GGUFFile[]>(`/api/chat/gguf-files?model_id=${encodeURIComponent(modelId)}`),
+      request<GGUFFilesResponse>(`/api/chat/gguf-files?model_id=${encodeURIComponent(modelId)}`),
     download: (repoId: string, filename: string) =>
-      request<{ status: string; filename?: string }>("/api/chat/download", {
+      request<{ download_id: string; status: string; filename: string }>("/api/chat/download", {
         method: "POST",
         body: JSON.stringify({ repo_id: repoId, filename }),
+      }),
+    discover: (query?: string) =>
+      request<ChatDiscoverModel[]>(`/api/chat/discover${query ? `?q=${encodeURIComponent(query)}` : ""}`),
+    getSystemRAM: () =>
+      request<SystemRAM>("/api/chat/system-ram"),
+    deleteModel: (filename: string) =>
+      request<{ status: string }>(`/api/chat/models/${encodeURIComponent(filename)}`, {
+        method: "DELETE",
+      }),
+    cancelDownload: (downloadId: string) =>
+      request<{ status: string }>(`/api/chat/download/${encodeURIComponent(downloadId)}`, {
+        method: "DELETE",
       }),
   },
 };
