@@ -14,7 +14,6 @@ const ModelCardReadme = lazy(() => import("./ModelCardReadme"));
 
 interface Props {
   model: ChatDiscoverModel;
-  onBack: () => void;
   onNavigate?: (section: AppSection, params?: Record<string, unknown>) => void;
 }
 
@@ -46,7 +45,7 @@ function DownloadProgress({ task }: { task?: DownloadTask }) {
   );
 }
 
-export default function ChatModelDetail({ model, onBack, onNavigate }: Props) {
+export default function ChatModelDetail({ model, onNavigate }: Props) {
   const [files, setFiles] = useState<GGUFFile[] | null>(null);
   const [filesError, setFilesError] = useState<string | null>(null);
   const [filesLoading, setFilesLoading] = useState(true);
@@ -106,15 +105,6 @@ export default function ChatModelDetail({ model, onBack, onNavigate }: Props) {
     return () => { cancelled = true; };
   }, [model.id]);
 
-  // Escape key
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onBack();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onBack]);
-
   const handleDownload = useCallback(async (filename: string) => {
     setDownloading((prev) => new Set(prev).add(filename));
     try {
@@ -152,9 +142,6 @@ export default function ChatModelDetail({ model, onBack, onNavigate }: Props) {
   return (
     <div className="chat-models__detail">
       <div className="chat-models__detail-header">
-        <button className="chat-models__back-btn" onClick={onBack}>
-          ← Back to search
-        </button>
         <div>
           <h2 className="chat-models__detail-title">{repoName}</h2>
           {model.author && (

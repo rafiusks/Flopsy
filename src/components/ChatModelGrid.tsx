@@ -1,20 +1,39 @@
 /**
- * Grid of GGUF models from HuggingFace discover endpoint.
+ * Compact list of GGUF models from HuggingFace discover endpoint.
  *
- * Debounced search, client-side size filtering, compatibility dots
- * based on estimated Q4 RAM vs system RAM.
+ * Debounced search, client-side size filtering + sorting,
+ * compatibility dots, capability tags.
  */
 
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { api, ChatDiscoverModel, SystemRAM } from "../lib/api";
 import { formatNumber, modelBaseName } from "../lib/formatting";
+import { SortKey } from "./ChatModelsTab";
 
 interface Props {
   query: string;
   sizeFilter: string;
+  sortKey: SortKey;
   systemRAM: SystemRAM | null;
+  selectedId: string | null;
   onSelect: (model: ChatDiscoverModel) => void;
 }
+
+/** Known HuggingFace tags mapped to display labels. */
+const TAG_MAP: Record<string, string> = {
+  conversational: "Chat",
+  "image-text-to-text": "Vision",
+  "text-generation": "Text Gen",
+  translation: "Translation",
+};
+
+/** CSS class suffix for each capability tag. */
+const TAG_COLORS: Record<string, string> = {
+  conversational: "blue",
+  "image-text-to-text": "purple",
+  "text-generation": "teal",
+  translation: "orange",
+};
 
 /** Extract parameter count in billions from tags like "7b", "13B". */
 function extractParamsB(tags: string[]): number | null {
@@ -46,7 +65,36 @@ function matchesSizeFilter(paramsB: number | null, filter: string): boolean {
   return true;
 }
 
-export default function ChatModelGrid({ query, sizeFilter, systemRAM, onSelect }: Props) {
+/** Extract displayable capability tags from HF tags array. */
+function capabilityTags(tags: string[]): { key: string; label: string; color: string }[] {
+  const result: { key: string; label: string; color: string }[] = [];
+  for (const tag of tags) {
+    const label = TAG_MAP[tag];
+    if (label) {
+      result.push({ key: tag, label, color: TAG_COLORS[tag] ?? "blue" });
+    }
+  }
+  return result;
+}
+
+/** Sort models by the chosen key. */
+function sortModels(models: ChatDiscoverModel[], key: SortKey): ChatDiscoverModel[] {
+  const sorted = [...models];
+  switch (key) {
+    case "downloads":
+      sorted.sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0));
+      break;
+    case "likes":
+      sorted.sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0));
+      break;
+    case "updated":
+      sorted.sort((a, b) => (b.last_modified ?? "").localeCompare(a.last_modified ?? ""));
+      break;
+  }
+  return sorted;
+}
+
+export default function ChatModelGrid({ query, sizeFilter, sortKey, systemRAM, selectedId, onSelect }: Props) {
   const [models, setModels] = useState<ChatDiscoverModel[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,13 +119,14 @@ export default function ChatModelGrid({ query, sizeFilter, systemRAM, onSelect }
     return () => { cancelled = true; clearTimeout(handle); };
   }, [query]);
 
-  const filtered = useMemo(() => {
+  const processed = useMemo(() => {
     if (!models) return [];
-    return models.filter((m) => {
+    const filtered = models.filter((m) => {
       const paramsB = extractParamsB(m.tags);
       return matchesSizeFilter(paramsB, sizeFilter);
     });
-  }, [models, sizeFilter]);
+    return sortModels(filtered, sortKey);
+  }, [models, sizeFilter, sortKey]);
 
   const handleSelect = useCallback(
     (model: ChatDiscoverModel) => onSelect(model),
@@ -93,15 +142,14 @@ export default function ChatModelGrid({ query, sizeFilter, systemRAM, onSelect }
       .finally(() => { if (mountedRef.current) setLoading(false); });
   }, [query]);
 
-  // Loading state: skeleton cards
+  // Loading state: skeleton rows
   if (loading) {
     return (
-      <div className="chat-models__grid">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="chat-models__card chat-models__card--skeleton">
-            <div className="chat-models__card-skeleton-line chat-models__card-skeleton-line--wide" />
-            <div className="chat-models__card-skeleton-line" />
-            <div className="chat-models__card-skeleton-line chat-models__card-skeleton-line--short" />
+      <div className="chat-models__list">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div key={i} className="chat-models__row chat-models__row--skeleton">
+            <div className="chat-models__row-skeleton-line chat-models__row-skeleton-line--wide" />
+            <div className="chat-models__row-skeleton-line" />
           </div>
         ))}
       </div>
@@ -119,7 +167,7 @@ export default function ChatModelGrid({ query, sizeFilter, systemRAM, onSelect }
   }
 
   // Empty results
-  if (filtered.length === 0) {
+  if (processed.length === 0) {
     return (
       <div className="chat-models__empty">
         <p>{query ? `No GGUF models found for '${query}'` : "No GGUF models found"}</p>
@@ -128,30 +176,34 @@ export default function ChatModelGrid({ query, sizeFilter, systemRAM, onSelect }
   }
 
   return (
-    <div className="chat-models__grid">
-      {filtered.map((m) => {
+    <div className="chat-models__list">
+      {processed.map((m) => {
         const paramsB = extractParamsB(m.tags);
         const dot = compatDot(paramsB, systemRAM);
         const repoName = modelBaseName(m.id);
+        const caps = capabilityTags(m.tags);
+        const isActive = m.id === selectedId;
         return (
           <button
             key={m.id}
             type="button"
-            className="chat-models__card"
+            className={`chat-models__row ${isActive ? "chat-models__row--active" : ""}`}
             onClick={() => handleSelect(m)}
           >
-            <div className="chat-models__card-header">
-              <span className="chat-models__card-name" title={repoName}>{repoName}</span>
-              <span className="chat-models__card-dot" style={{ color: dot }}>●</span>
+            <div className="chat-models__row-top">
+              <span className="chat-models__row-name" title={m.id}>{repoName}</span>
+              <span className="chat-models__row-dot" style={{ color: dot }}>●</span>
             </div>
-            {m.author && <div className="chat-models__card-author">{m.author}</div>}
-            <div className="chat-models__card-meta">
+            <div className="chat-models__row-bottom">
+              {m.author && <span className="chat-models__row-author">{m.author}</span>}
               {paramsB !== null && <span className="chat-models__card-tag">{paramsB}B</span>}
+              {caps.map((c) => (
+                <span key={c.key} className={`chat-models__cap-tag chat-models__cap-tag--${c.color}`}>
+                  {c.label}
+                </span>
+              ))}
               {m.downloads != null && m.downloads > 0 && (
-                <span>{formatNumber(m.downloads)} downloads</span>
-              )}
-              {m.likes != null && m.likes > 0 && (
-                <span>{formatNumber(m.likes)} likes</span>
+                <span className="chat-models__row-stat">↓ {formatNumber(m.downloads)}</span>
               )}
             </div>
           </button>
