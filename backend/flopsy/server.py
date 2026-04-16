@@ -2209,6 +2209,58 @@ async def chat_models(request: Request):
     return result
 
 
+@app.get("/api/chat/gguf-files")
+async def chat_gguf_files(model_id: str):
+    """List GGUF files in a HuggingFace repo with sizes and recommendations."""
+    from huggingface_hub import list_repo_tree
+
+    try:
+        files = []
+        for item in list_repo_tree(model_id):
+            if hasattr(item, "rfilename") and item.rfilename.endswith(".gguf"):
+                size = getattr(item, "size", 0) or 0
+                files.append({
+                    "filename": item.rfilename,
+                    "size_bytes": size,
+                    "recommended": "Q4_K_M" in item.rfilename,
+                    "ram_estimate_mb": int(size * 1.2 / 1024 / 1024) if size else 0,
+                })
+        files.sort(key=lambda f: f["size_bytes"])
+        return files
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Could not list files: {e}")
+
+
+@app.post("/api/chat/download")
+async def chat_download_gguf(body: dict):
+    """Download a single GGUF file from HuggingFace."""
+    repo_id = body.get("repo_id", "")
+    filename = body.get("filename", "")
+    if not repo_id or not filename:
+        raise HTTPException(status_code=400, detail="repo_id and filename required")
+
+    gguf_dir = Path.home() / ".flopsy" / "models" / "gguf"
+    gguf_dir.mkdir(parents=True, exist_ok=True)
+    target = gguf_dir / filename
+
+    if target.exists():
+        return {"status": "exists", "filename": filename}
+
+    from huggingface_hub import hf_hub_download
+
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(
+        None,
+        lambda: hf_hub_download(
+            repo_id,
+            filename,
+            local_dir=str(gguf_dir),
+            local_dir_use_symlinks=False,
+        ),
+    )
+    return {"status": "downloaded", "filename": filename}
+
+
 def main():
     """Entry point when run as sidecar or standalone."""
     uvicorn.run(app, host="127.0.0.1", port=18423, log_level="info")
