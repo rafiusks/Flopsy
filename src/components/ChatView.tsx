@@ -1,3 +1,324 @@
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+import { api, ChatModelEntry, ChatMessage } from "../lib/api";
+import { useChat } from "../hooks/useChat";
+import Icon from "./Icon";
+
+const ChatMarkdown = lazy(() => import("./ChatMarkdown"));
+
+interface LocalMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  timestamp: number;
+}
+
 export default function ChatView() {
-  return <div>Chat coming soon</div>;
+  const [messages, setMessages] = useState<LocalMessage[]>([]);
+  const [inputText, setInputText] = useState("");
+  const [selectedModel, setSelectedModel] = useState<string | null>(null);
+  const [availableModels, setAvailableModels] = useState<ChatModelEntry[]>([]);
+  const [chatAvailable, setChatAvailable] = useState(true);
+  const [loadedModel, setLoadedModel] = useState<string | null>(null);
+  const [isModelLoading, setIsModelLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const prevGeneratingRef = useRef(false);
+
+  const {
+    isConnected: _isConnected,
+    isGenerating,
+    streamingContent,
+    tokensPerSecond,
+    sendMessage,
+    cancelGeneration,
+  } = useChat();
+
+  // Fetch status + models on mount
+  useEffect(() => {
+    const fetchStatus = async () => {
+      try {
+        const status = await api.chat.getStatus();
+        setChatAvailable(status.available);
+        setLoadedModel(status.loaded_model);
+      } catch {
+        /* backend not running */
+      }
+      try {
+        const models = await api.chat.getModels();
+        setAvailableModels(Array.isArray(models) ? models : []);
+      } catch {
+        /* ignore */
+      }
+    };
+    fetchStatus();
+  }, []);
+
+  // Auto-scroll to bottom
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, streamingContent]);
+
+  // When generation finishes, capture the assistant message
+  useEffect(() => {
+    if (prevGeneratingRef.current && !isGenerating && streamingContent) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `msg-${Date.now()}`,
+          role: "assistant",
+          content: streamingContent,
+          timestamp: Date.now(),
+        },
+      ]);
+    }
+    prevGeneratingRef.current = isGenerating;
+  }, [isGenerating, streamingContent]);
+
+  // Load model handler
+  const handleLoadModel = useCallback(async (filename: string) => {
+    setIsModelLoading(true);
+    setError(null);
+    try {
+      await api.chat.loadModel(filename);
+      // Poll until loaded
+      for (let i = 0; i < 60; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const status = await api.chat.getStatus();
+        if (status.health === "ok" && status.loaded_model) {
+          setLoadedModel(status.loaded_model);
+          setIsModelLoading(false);
+          textareaRef.current?.focus();
+          return;
+        }
+        if (status.health === "error") {
+          throw new Error("Model failed to load");
+        }
+      }
+      throw new Error("Model loading timed out");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load model");
+      setIsModelLoading(false);
+    }
+  }, []);
+
+  // Unload model handler
+  const handleUnloadModel = useCallback(async () => {
+    try {
+      await api.chat.unloadModel();
+      setLoadedModel(null);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  // Send message handler
+  const handleSend = useCallback(() => {
+    const text = inputText.trim();
+    if (!text || isGenerating || !loadedModel) return;
+
+    const userMsg: LocalMessage = {
+      id: `msg-${Date.now()}`,
+      role: "user",
+      content: text,
+      timestamp: Date.now(),
+    };
+    setMessages((prev) => [...prev, userMsg]);
+    setInputText("");
+
+    // Build ChatMessage array for the API
+    const chatMessages: ChatMessage[] = [...messages, userMsg].map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+    sendMessage(chatMessages);
+  }, [inputText, isGenerating, loadedModel, messages, sendMessage]);
+
+  // Keyboard handler for textarea
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+  // Format file size
+  const formatSize = (bytes: number) => {
+    const gb = bytes / (1024 * 1024 * 1024);
+    return gb >= 1
+      ? `${gb.toFixed(1)} GB`
+      : `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
+  };
+
+  // ── Empty state: no binary ────────────────────────────────
+  if (!chatAvailable) {
+    return (
+      <div className="chat-view chat-view--empty">
+        <div className="chat-view__empty-icon">
+          <Icon name="chat" size={48} />
+        </div>
+        <h2>Chat requires llama.cpp</h2>
+        <p>
+          Install via <code>brew install llama.cpp</code>
+        </p>
+        <p className="chat-view__hint">
+          Or set the <code>FLOPSY_LLAMA_SERVER</code> environment variable
+        </p>
+      </div>
+    );
+  }
+
+  // ── Main layout ───────────────────────────────────────────
+  return (
+    <div className="chat-view">
+      {/* Top bar */}
+      <div className="chat-view__topbar">
+        <select
+          className="chat-view__model-select"
+          value={selectedModel ?? ""}
+          onChange={(e) => {
+            const fn = e.target.value;
+            setSelectedModel(fn);
+            if (fn) handleLoadModel(fn);
+          }}
+          disabled={isModelLoading || isGenerating}
+        >
+          <option value="">Select a model...</option>
+          {availableModels.map((m) => (
+            <option key={m.filename} value={m.filename}>
+              {m.filename} ({formatSize(m.size_bytes)})
+            </option>
+          ))}
+        </select>
+
+        {loadedModel && (
+          <button
+            className="chat-view__unload-btn"
+            onClick={handleUnloadModel}
+            disabled={isGenerating}
+            title="Unload model"
+          >
+            Unload
+          </button>
+        )}
+
+        <span className="chat-view__status">
+          {isModelLoading
+            ? "Loading model..."
+            : loadedModel
+              ? `${loadedModel}`
+              : "No model loaded"}
+        </span>
+      </div>
+
+      {error && <div className="chat-view__error">{error}</div>}
+
+      {/* Messages */}
+      <div className="chat-view__messages">
+        {messages.length === 0 && !isGenerating && loadedModel && (
+          <div className="chat-view__welcome">
+            <p>Model loaded. Start chatting!</p>
+          </div>
+        )}
+
+        {messages.length === 0 && !loadedModel && availableModels.length === 0 && (
+          <div className="chat-view__welcome">
+            <h3>Download a chat model to get started</h3>
+            <p>
+              Browse GGUF models in the Models tab, or place .gguf files in
+              ~/.flopsy/models/gguf/
+            </p>
+          </div>
+        )}
+
+        {messages.length === 0 && !loadedModel && availableModels.length > 0 && (
+          <div className="chat-view__welcome">
+            <h3>Select a model to start chatting</h3>
+            <p>Pick a model from the dropdown above</p>
+          </div>
+        )}
+
+        {messages.map((msg) => (
+          <div
+            key={msg.id}
+            className={`chat-view__bubble chat-view__bubble--${msg.role}`}
+          >
+            {msg.role === "assistant" ? (
+              <Suspense fallback={<span>{msg.content}</span>}>
+                <ChatMarkdown content={msg.content} />
+              </Suspense>
+            ) : (
+              <span>{msg.content}</span>
+            )}
+          </div>
+        ))}
+
+        {/* Live streaming bubble */}
+        {isGenerating && streamingContent && (
+          <div className="chat-view__bubble chat-view__bubble--assistant">
+            <Suspense fallback={<span>{streamingContent}</span>}>
+              <ChatMarkdown content={streamingContent} />
+            </Suspense>
+          </div>
+        )}
+
+        {/* Generating indicator when no content yet */}
+        {isGenerating && !streamingContent && (
+          <div className="chat-view__bubble chat-view__bubble--assistant chat-view__bubble--thinking">
+            <span className="chat-view__dots">...</span>
+          </div>
+        )}
+
+        {/* tok/s display */}
+        {tokensPerSecond !== null && !isGenerating && messages.length > 0 && (
+          <div className="chat-view__tps">
+            {tokensPerSecond.toFixed(1)} tok/s
+          </div>
+        )}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Input bar */}
+      <div className="chat-view__inputbar">
+        <textarea
+          ref={textareaRef}
+          className="chat-view__textarea"
+          value={inputText}
+          onChange={(e) => setInputText(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={loadedModel ? "Type a message..." : "Load a model first"}
+          disabled={!loadedModel || isModelLoading}
+          rows={1}
+        />
+        {isGenerating ? (
+          <button
+            className="chat-view__stop-btn"
+            onClick={cancelGeneration}
+            title="Stop generating"
+          >
+            <Icon name="layers" size={16} />
+          </button>
+        ) : (
+          <button
+            className="chat-view__send-btn"
+            onClick={handleSend}
+            disabled={!inputText.trim() || !loadedModel}
+            title="Send message"
+          >
+            &#9650;
+          </button>
+        )}
+      </div>
+
+      {/* Loading overlay */}
+      {isModelLoading && (
+        <div className="chat-view__loading-overlay">
+          <div className="chat-view__loading-spinner" />
+          <span>Loading {selectedModel}...</span>
+        </div>
+      )}
+    </div>
+  );
 }
