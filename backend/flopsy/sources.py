@@ -134,6 +134,7 @@ class DownloadTask:
     files: list[FileProgress] = field(default_factory=list)
     current_file: str = ""
     _cancel: bool = False
+    _pause: bool = False
 
 
 # ── Featured models registry ─────────────────────────────────────

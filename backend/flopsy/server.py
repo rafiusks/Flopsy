@@ -2335,8 +2335,8 @@ class _GGUFProgressTqdm:
     def update(self, n: int = 1) -> None:
         self.downloaded += n
         if self.task is not None:
-            if self.task._cancel:
-                raise DownloadCancelled("Download cancelled by user")
+            if self.task._cancel or self.task._pause:
+                raise DownloadCancelled("paused" if self.task._pause else "cancelled")
             self.task.downloaded_mb = round(self.downloaded / (1024 * 1024), 1)
             if self.total and self.total > 0:
                 self.task.total_mb = round(self.total / (1024 * 1024), 1)
@@ -2399,20 +2399,25 @@ async def _do_gguf_download(
             logger.info("GGUF download complete: %s", filename)
 
     except DownloadCancelled:
-        # Clean up: hf_hub_download stores partial files in .huggingface/download/
-        import shutil
-        hf_download_dir = gguf_dir / ".huggingface" / "download"
-        if hf_download_dir.exists():
-            shutil.rmtree(hf_download_dir, ignore_errors=True)
-        # Also remove the final target if somehow already moved
-        if target.exists():
-            try:
-                target.unlink()
-            except OSError:
-                pass
-        task.status = DownloadStatus.CANCELLED
-        task.completed_at = time.time()
-        logger.info("GGUF download cancelled: %s", filename)
+        if task._pause:
+            # Pause: keep partial files so resume works
+            task.status = DownloadStatus.CANCELLED
+            task.completed_at = time.time()
+            logger.info("GGUF download paused: %s", filename)
+        else:
+            # Cancel: clean up partial files
+            import shutil
+            hf_download_dir = gguf_dir / ".huggingface" / "download"
+            if hf_download_dir.exists():
+                shutil.rmtree(hf_download_dir, ignore_errors=True)
+            if target.exists():
+                try:
+                    target.unlink()
+                except OSError:
+                    pass
+            task.status = DownloadStatus.CANCELLED
+            task.completed_at = time.time()
+            logger.info("GGUF download cancelled: %s", filename)
 
     except Exception as e:
         task.status = DownloadStatus.FAILED
@@ -2459,12 +2464,15 @@ async def chat_download_gguf(body: ChatDownloadRequest):
 
 
 @app.delete("/api/chat/download/{download_id}")
-async def cancel_gguf_download(download_id: str):
-    """Cancel an in-progress GGUF download by download_id."""
+async def cancel_gguf_download(download_id: str, pause: bool = False):
+    """Cancel or pause an in-progress GGUF download by download_id."""
     for key, task in download_mgr.active_downloads.items():
         if task.model_id == download_id and key.startswith("gguf:"):
-            task._cancel = True
-            return {"status": "cancelling", "download_id": download_id}
+            if pause:
+                task._pause = True
+            else:
+                task._cancel = True
+            return {"status": "pausing" if pause else "cancelling", "download_id": download_id}
     raise HTTPException(status_code=404, detail="No active GGUF download with this ID")
 
 

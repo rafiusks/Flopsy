@@ -73,6 +73,7 @@ export default function App() {
     () => localStorage.getItem("flopsy:sidebar-expanded") === "true"
   );
   const [queueOpen, setQueueOpen] = useState(false);
+  const [ggufDownloadCount, setGgufDownloadCount] = useState(0);
   const [toasts, setToasts] = useState<ToastData[]>([]);
   const [remixEntry, setRemixEntry] = useState<GalleryEntry | null>(null);
 
@@ -100,6 +101,24 @@ export default function App() {
       return () => clearTimeout(timer);
     }
   }, [sectionParams]);
+
+  // Poll active GGUF download count for queue badge
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const all = await api.getDownloads();
+        if (!cancelled) {
+          setGgufDownloadCount(
+            all.filter((d) => d.model_id.length === 36 && (d.status === "downloading" || d.status === "queued")).length
+          );
+        }
+      } catch { /* ignore */ }
+    };
+    poll();
+    const interval = setInterval(poll, 3000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, []);
 
   // Detect macOS for traffic light padding
   useEffect(() => {
@@ -423,7 +442,7 @@ export default function App() {
           active={activeSection}
           onChange={(section) => { setActiveSection(section); setSectionParams({}); }}
           expanded={sidebarExpanded}
-          queueCount={activeJobs.length}
+          queueCount={activeJobs.length + ggufDownloadCount}
           queueOpen={queueOpen}
           onToggleQueue={() => setQueueOpen((o) => !o)}
         />

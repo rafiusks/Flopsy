@@ -645,5 +645,9 @@ export const api = {
       request<{ status: string }>(`/api/chat/download/${encodeURIComponent(downloadId)}`, {
         method: "DELETE",
       }),
+    pauseDownload: (downloadId: string) =>
+      request<{ status: string }>(`/api/chat/download/${encodeURIComponent(downloadId)}?pause=true`, {
+        method: "DELETE",
+      }),
   },
 };

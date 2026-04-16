@@ -94,7 +94,7 @@ export default function ChatModelsTab({ onNavigate }: Props) {
           <div className="chat-models__local-list">
             {localModels.map((entry) => {
               const name = entry.filename.replace(/\.gguf$/i, "");
-              const sizeMB = entry.size_bytes / (1024 * 1024);
+              const sizeMB = Math.round(entry.size_bytes / (1024 * 1024));
               return (
                 <div key={entry.filename} className="chat-models__local-item">
                   <div className="chat-models__local-info">

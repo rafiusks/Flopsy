@@ -6,7 +6,7 @@
  */
 
 import { lazy, Suspense, useEffect, useRef, useState, useCallback } from "react";
-import { api, ChatDiscoverModel, GGUFFile } from "../lib/api";
+import { api, ChatDiscoverModel, GGUFFile, DownloadTask } from "../lib/api";
 import { formatMB, modelBaseName } from "../lib/formatting";
 import { AppSection } from "./IconRail";
 
@@ -34,14 +34,57 @@ const STATUS_LABELS: Record<string, string> = {
   downloaded: "Downloaded",
 };
 
+function DownloadProgress({ task }: { task?: DownloadTask }) {
+  const pct = task ? Math.round(task.progress * 100) : 0;
+  const label = task?.status === "downloading"
+    ? `${pct}% (${task.speed_mbps.toFixed(1)} MB/s)`
+    : "Starting...";
+  return (
+    <button className="chat-models__download-btn chat-models__download-btn--active" disabled>
+      {label}
+    </button>
+  );
+}
+
 export default function ChatModelDetail({ model, onBack, onNavigate }: Props) {
   const [files, setFiles] = useState<GGUFFile[] | null>(null);
   const [filesError, setFilesError] = useState<string | null>(null);
   const [filesLoading, setFilesLoading] = useState(true);
   const [readme, setReadme] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<Set<string>>(new Set());
+  const [dlProgress, setDlProgress] = useState<Map<string, DownloadTask>>(new Map());
   const mountedRef = useRef(true);
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
+
+  // Poll download progress while any file is queued/downloading
+  useEffect(() => {
+    if (downloading.size === 0) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const tasks = await api.getDownloads();
+        if (cancelled) return;
+        const map = new Map<string, DownloadTask>();
+        for (const t of tasks) {
+          if (downloading.has(t.model_name)) map.set(t.model_name, t);
+        }
+        setDlProgress(map);
+        // If all completed, refresh file list and clear downloading set
+        const allDone = [...downloading].every((fn) => {
+          const task = map.get(fn);
+          return task && (task.status === "completed" || task.status === "failed" || task.status === "cancelled");
+        });
+        if (allDone) {
+          setDownloading(new Set());
+          const updated = await api.chat.getGGUFFiles(model.id);
+          if (!cancelled) setFiles(updated.files);
+        }
+      } catch { /* ignore poll errors */ }
+    };
+    poll();
+    const interval = setInterval(poll, 2000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [downloading, model.id]);
 
   // Fetch files + README in parallel
   useEffect(() => {
@@ -76,12 +119,8 @@ export default function ChatModelDetail({ model, onBack, onNavigate }: Props) {
     setDownloading((prev) => new Set(prev).add(filename));
     try {
       await api.chat.download(model.id, filename);
-      // POST succeeded — remove from downloading set and re-fetch file list
-      // so the status column reflects the queued download.
-      if (!mountedRef.current) return;
-      setDownloading((prev) => { const next = new Set(prev); next.delete(filename); return next; });
-      const updated = await api.chat.getGGUFFiles(model.id);
-      if (mountedRef.current) setFiles(updated.files);
+      // POST succeeded — keep in downloading set so button stays "Queued".
+      // The download runs in the background; QueuePanel shows progress.
     } catch {
       // Download submission failed — remove from downloading set
       if (!mountedRef.current) return;
@@ -130,16 +169,7 @@ export default function ChatModelDetail({ model, onBack, onNavigate }: Props) {
       </div>
 
       <div className="chat-models__detail-body">
-        {/* README section */}
-        {readme && (
-          <section className="chat-models__detail-readme">
-            <Suspense fallback={<div className="chat-models__readme-loading">Loading...</div>}>
-              <ModelCardReadme markdown={readme} />
-            </Suspense>
-          </section>
-        )}
-
-        {/* GGUF file picker table */}
+        {/* GGUF file picker table — above README like LM Studio */}
         <section className="chat-models__detail-files">
           <h3 className="chat-models__detail-section-title">GGUF Files</h3>
 
@@ -177,7 +207,7 @@ export default function ChatModelDetail({ model, onBack, onNavigate }: Props) {
                 </thead>
                 <tbody>
                   {files.map((f) => {
-                    const sizeMB = f.size_bytes / (1024 * 1024);
+                    const sizeMB = Math.round(f.size_bytes / (1024 * 1024));
                     const ramMB = f.ram_estimate_mb;
                     const statusColor = STATUS_COLORS[f.status] ?? "var(--text-muted)";
                     const statusLabel = STATUS_LABELS[f.status] ?? f.status;
@@ -208,9 +238,7 @@ export default function ChatModelDetail({ model, onBack, onNavigate }: Props) {
                               Open in Chat →
                             </button>
                           ) : isDownloading ? (
-                            <button className="chat-models__download-btn" disabled>
-                              Downloading...
-                            </button>
+                            <DownloadProgress task={dlProgress.get(f.filename)} />
                           ) : (
                             <button
                               className="chat-models__download-btn"
@@ -228,6 +256,16 @@ export default function ChatModelDetail({ model, onBack, onNavigate }: Props) {
             </div>
           )}
         </section>
+
+        {/* README section */}
+        {readme && (
+          <section className="chat-models__detail-readme">
+            <h3 className="chat-models__detail-section-title">README</h3>
+            <Suspense fallback={<div className="chat-models__readme-loading">Loading...</div>}>
+              <ModelCardReadme markdown={readme} />
+            </Suspense>
+          </section>
+        )}
       </div>
     </div>
   );

@@ -106,13 +106,16 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
     }
   }, []);
 
+  // Capture loadModel on mount so it survives sectionParams clearing
+  const pendingLoadModel = useRef(loadModel);
   const loadModelTriggered = useRef(false);
   useEffect(() => {
-    if (loadModel && !loadModelTriggered.current && availableModels.length > 0) {
+    const target = pendingLoadModel.current;
+    if (target && !loadModelTriggered.current && availableModels.length > 0) {
       loadModelTriggered.current = true;
-      handleLoadModel(loadModel);
+      handleLoadModel(target);
     }
-  }, [loadModel, availableModels, handleLoadModel]);
+  }, [availableModels, handleLoadModel]);
 
   const handleUnloadModel = useCallback(async () => {
     try {
