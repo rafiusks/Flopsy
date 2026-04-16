@@ -12,6 +12,7 @@ import logging
 import re
 import time
 import uvicorn
+import psutil
 from typing import Literal
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -62,6 +63,10 @@ job_store: JobStore | None = None
 # return wrong results.
 _discover_cache: dict[tuple, tuple["DiscoverResponse", float]] = {}
 _DISCOVER_TTL_SECONDS = 60 * 60  # 1 hour
+
+# Module-level cache for /api/chat/discover trending results (empty query).
+_trending_cache: dict[str, object] = {"data": None, "expires": 0}
+_TRENDING_TTL_SECONDS = 60 * 10  # 10 minutes
 
 
 @asynccontextmanager
@@ -186,6 +191,19 @@ class ChatModelEntry(BaseModel):
     filename: str
     size_bytes: int
     status: str
+
+class ChatDiscoverModel(BaseModel):
+    id: str
+    author: str | None
+    downloads: int | None
+    likes: int | None
+    tags: list[str]
+    pipeline_tag: str | None
+    last_modified: str | None
+
+class SystemRAMResponse(BaseModel):
+    total_ram_mb: int
+    available_ram_mb: int
 
 
 # ── Routes ────────────────────────────────────────────────────────
@@ -2224,22 +2242,65 @@ async def chat_models(request: Request):
 
 @app.get("/api/chat/gguf-files")
 async def chat_gguf_files(model_id: str):
-    """List GGUF files in a HuggingFace repo with sizes and recommendations."""
+    """List GGUF files in a HuggingFace repo with sizes, RAM estimates, and status."""
     from huggingface_hub import list_repo_tree
 
+    gguf_dir = Path.home() / ".flopsy" / "models" / "gguf"
+
     def _list():
-        files = []
+        available_mb = psutil.virtual_memory().available // (1024 * 1024)
+
+        raw_files = []
         for item in list_repo_tree(model_id):
             if hasattr(item, "rfilename") and item.rfilename.endswith(".gguf"):
                 size = getattr(item, "size", 0) or 0
-                files.append({
+                raw_files.append({
                     "filename": item.rfilename,
                     "size_bytes": size,
-                    "recommended": "Q4_K_M" in item.rfilename,
-                    "ram_estimate_mb": int(size * 1.2 / 1024 / 1024) if size else 0,
+                    "ram_estimate_mb": round(size * 1.2 / 1024 / 1024) if size else 0,
                 })
-        files.sort(key=lambda f: f["size_bytes"])
-        return files
+        raw_files.sort(key=lambda f: f["size_bytes"])
+
+        # Find recommended file: Q4_K_M preferred, then Q4 or Q5 fallback
+        recommended_filename = None
+        q4km = [f for f in raw_files if "Q4_K_M" in f["filename"]]
+        if q4km:
+            recommended_filename = q4km[0]["filename"]
+        else:
+            fallback = [f for f in raw_files if "Q4" in f["filename"] or "Q5" in f["filename"]]
+            if fallback:
+                recommended_filename = fallback[0]["filename"]
+
+        # Check if recommended fits with 4GB headroom
+        recommended_file = next((f for f in raw_files if f["filename"] == recommended_filename), None)
+        recommended_fits = (
+            recommended_file is not None
+            and recommended_file["ram_estimate_mb"] + 4096 <= available_mb
+        )
+
+        files = []
+        for f in raw_files:
+            fname = f["filename"]
+            est_mb = f["ram_estimate_mb"]
+            local_path = gguf_dir / Path(fname).name
+            if local_path.exists():
+                status = "downloaded"
+            elif fname == recommended_filename and recommended_fits:
+                status = "recommended"
+            elif est_mb + 4096 <= available_mb:
+                status = "fits"
+            elif est_mb <= available_mb:
+                status = "tight"
+            else:
+                status = "too_large"
+            files.append({
+                "filename": fname,
+                "size_bytes": f["size_bytes"],
+                "ram_estimate_mb": est_mb,
+                "status": status,
+            })
+
+        return {"files": files}
 
     try:
         loop = asyncio.get_running_loop()
@@ -2276,6 +2337,76 @@ async def chat_download_gguf(body: ChatDownloadRequest):
         ),
     )
     return {"status": "downloaded", "filename": body.filename}
+
+
+@app.get("/api/chat/discover", response_model=list[ChatDiscoverModel])
+async def chat_discover(q: str | None = None):
+    """Discover GGUF models on HuggingFace. Empty q returns trending (cached 10 min)."""
+    from huggingface_hub import HfApi
+
+    is_trending = not q
+
+    if is_trending and time.time() < _trending_cache["expires"]:
+        return _trending_cache["data"]
+
+    def _search():
+        api = HfApi()
+        kwargs: dict = {"filter": "gguf", "sort": "downloads", "limit": 20}
+        if q:
+            kwargs["search"] = q
+        models = []
+        for m in api.list_models(**kwargs):
+            models.append(ChatDiscoverModel(
+                id=m.id,
+                author=m.author,
+                downloads=m.downloads,
+                likes=getattr(m, "likes", None),
+                tags=list(m.tags) if m.tags else [],
+                pipeline_tag=getattr(m, "pipeline_tag", None),
+                last_modified=m.lastModified.isoformat() if getattr(m, "lastModified", None) else None,
+            ))
+        return models
+
+    try:
+        loop = asyncio.get_running_loop()
+        result = await loop.run_in_executor(None, _search)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"HuggingFace API error: {e}")
+
+    if is_trending:
+        _trending_cache["data"] = result
+        _trending_cache["expires"] = time.time() + _TRENDING_TTL_SECONDS
+
+    return result
+
+
+@app.get("/api/chat/system-ram", response_model=SystemRAMResponse)
+async def chat_system_ram():
+    """Return total and available system RAM in MB."""
+    vm = psutil.virtual_memory()
+    return SystemRAMResponse(
+        total_ram_mb=vm.total // (1024 * 1024),
+        available_ram_mb=vm.available // (1024 * 1024),
+    )
+
+
+@app.delete("/api/chat/models/{filename}")
+async def chat_delete_model(filename: str, request: Request):
+    """Delete a downloaded GGUF model file."""
+    if not re.match(r"^[a-zA-Z0-9._-]+$", filename):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
+    gguf_dir = Path.home() / ".flopsy" / "models" / "gguf"
+    target = gguf_dir / filename
+    if not target.exists():
+        raise HTTPException(status_code=404, detail="Model not found")
+
+    llm: LLMServer | None = getattr(request.app.state, "llm_server", None)
+    if llm and llm.is_running and llm.loaded_model == filename:
+        await llm.unload_model()
+
+    target.unlink()
+    return {"status": "deleted"}
 
 
 def main():
