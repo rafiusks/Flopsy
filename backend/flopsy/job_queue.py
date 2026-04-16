@@ -183,6 +183,32 @@ class QueueManager:
             max_workers=1, thread_name_prefix="gpu",
         )
 
+        self._llm_server = None
+
+    def set_llm_server(self, llm_server) -> None:
+        """Register the LLM server for GPU sharing coordination."""
+        self._llm_server = llm_server
+
+    async def _ensure_chat_model_unloaded(self) -> None:
+        """Unload any active chat model before GPU work to free VRAM."""
+        if self._llm_server is None:
+            return
+        if not self._llm_server.is_running or not self._llm_server.loaded_model:
+            return
+
+        model_name = self._llm_server.loaded_model
+        logger.info("Unloading chat model %s before GPU job", model_name)
+        await self._llm_server.unload_model()
+
+        # Poll until model is actually unloaded (up to 10s)
+        for _ in range(20):
+            if not self._llm_server.loaded_model:
+                logger.info("Chat model unloaded successfully")
+                return
+            await asyncio.sleep(0.5)
+
+        logger.warning("Chat model may not have fully unloaded after 10s")
+
     # ── Lifecycle ──────────────────────────────────────────────────
 
     async def start(self) -> None:
@@ -320,6 +346,7 @@ class QueueManager:
             await self._broadcast(job, event="started")
 
             try:
+                await self._ensure_chat_model_unloaded()
                 if job.type == JobType.GENERATE:
                     await self._run_generate(job, loop)
                 elif job.type == JobType.UPSCALE:

@@ -100,6 +100,9 @@ async def lifespan(app: FastAPI):
         app.state.llm_server = None
         logger.info("llama-server not found — chat disabled")
 
+    if app.state.llm_server:
+        queue_mgr.set_llm_server(app.state.llm_server)
+
     logger.info(f"Platform: {hw_profile.os}/{hw_profile.arch}")
     logger.info(f"RAM: {hw_profile.ram_mb} MB")
     if hw_profile.has_gpu:
