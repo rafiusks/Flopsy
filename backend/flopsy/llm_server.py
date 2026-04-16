@@ -12,6 +12,7 @@ import logging
 import os
 import secrets
 import shutil
+import time
 from pathlib import Path
 
 import aiohttp
@@ -247,7 +248,6 @@ class LLMServer:
         self, timeout: float = 30.0, poll_interval: float = 0.5
     ) -> None:
         """Poll /health until the server responds 200, or raise on timeout."""
-        import time
 
         deadline = time.monotonic() + timeout
         last_err: Exception | None = None
@@ -288,6 +288,7 @@ class LLMServer:
         if self._process is None:
             return
         code = await self._process.wait()
+        self._loaded_model = None
         if code != 0:
             logger.error("llama-server exited with code %d", code)
         else:
