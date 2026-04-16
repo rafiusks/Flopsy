@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react"
 import { api, ChatModelEntry, ChatMessage } from "../lib/api";
 import { useChat } from "../hooks/useChat";
 import Icon from "./Icon";
+import { AppSection } from "./IconRail";
 
 const ChatMarkdown = lazy(() => import("./ChatMarkdown"));
 
@@ -12,7 +13,12 @@ interface LocalMessage {
   timestamp: number;
 }
 
-export default function ChatView() {
+interface Props {
+  onNavigate?: (section: AppSection, params?: Record<string, unknown>) => void;
+  loadModel?: string;
+}
+
+export default function ChatView({ onNavigate: _onNavigate, loadModel: _loadModel }: Props) {
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [inputText, setInputText] = useState("");
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
