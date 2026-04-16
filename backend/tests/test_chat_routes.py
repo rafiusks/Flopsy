@@ -222,33 +222,23 @@ def test_chat_models_empty_when_no_dir(client_with_llm, tmp_path):
     assert resp.json() == []
 
 
-def test_chat_models_from_server_when_running(client_with_llm):
-    """GET /api/chat/models returns server response when server is running."""
+def test_chat_models_shows_loaded_status(client_with_llm, tmp_path):
+    """GET /api/chat/models marks loaded model when server is running."""
     client, mock_llm = client_with_llm
     mock_llm.is_running = True
-    server_models = {"data": [{"id": "mistral.gguf", "object": "model"}]}
-    mock_llm.get_models = AsyncMock(return_value=server_models)
-
-    resp = client.get("/api/chat/models")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data == server_models
-
-
-def test_chat_models_filesystem_fallback_on_server_error(client_with_llm, tmp_path):
-    """GET /api/chat/models falls back to filesystem when server.get_models raises."""
-    client, mock_llm = client_with_llm
-    mock_llm.is_running = True
-    mock_llm.get_models = AsyncMock(side_effect=ConnectionError("server down"))
+    mock_llm.loaded_model = "model-a.gguf"
 
     fake_gguf = tmp_path / ".flopsy" / "models" / "gguf"
     fake_gguf.mkdir(parents=True)
-    (fake_gguf / "fallback.gguf").write_bytes(b"z" * 500)
+    (fake_gguf / "model-a.gguf").write_bytes(b"x" * 1000)
+    (fake_gguf / "model-b.gguf").write_bytes(b"y" * 2000)
 
     with patch("flopsy.server.Path.home", return_value=tmp_path):
         resp = client.get("/api/chat/models")
 
     assert resp.status_code == 200
     data = resp.json()
-    assert len(data) == 1
-    assert data[0]["filename"] == "fallback.gguf"
+    assert len(data) == 2
+    by_name = {m["filename"]: m for m in data}
+    assert by_name["model-a.gguf"]["status"] == "loaded"
+    assert by_name["model-b.gguf"]["status"] == "unloaded"

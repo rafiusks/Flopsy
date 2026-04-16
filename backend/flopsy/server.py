@@ -2182,10 +2182,12 @@ async def chat_load_model(body: ChatLoadRequest, request: Request):
     llm: LLMServer | None = getattr(request.app.state, "llm_server", None)
     if not llm:
         raise HTTPException(status_code=503, detail="Chat not available — llama-server not found")
-    # Start server if not running
-    if not llm.is_running:
-        await llm.start()
-    await llm.load_model(body.filename)
+    try:
+        if not llm.is_running:
+            await llm.start()
+        await llm.load_model(body.filename)
+    except LLMServerError as e:
+        raise HTTPException(status_code=500, detail=str(e))
     return ChatLoadResponse(status="loading", model=body.filename)
 
 
@@ -2201,30 +2203,21 @@ async def chat_unload_model(request: Request):
 
 @app.get("/api/chat/models")
 async def chat_models(request: Request):
-    """List available GGUF models. Falls back to filesystem scan if server not running."""
-    llm: LLMServer | None = getattr(request.app.state, "llm_server", None)
-
-    # Try server API first
-    if llm and llm.is_running:
-        try:
-            models = await llm.get_models()
-            return models
-        except Exception:
-            pass
-
-    # Filesystem fallback
+    """List available GGUF models from filesystem, enriched with load status."""
     gguf_dir = Path.home() / ".flopsy" / "models" / "gguf"
     if not gguf_dir.exists():
         return []
 
+    llm: LLMServer | None = getattr(request.app.state, "llm_server", None)
+    loaded = llm.loaded_model if llm and llm.is_running else None
+
     result = []
     for f in sorted(gguf_dir.glob("*.gguf")):
-        # Sanitize filename
         safe_name = f.name.replace("<", "").replace(">", "").replace("&", "")
         result.append(ChatModelEntry(
             filename=safe_name,
             size_bytes=f.stat().st_size,
-            status="unloaded",
+            status="loaded" if safe_name == loaded else "unloaded",
         ))
     return result
 

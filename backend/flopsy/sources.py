@@ -862,7 +862,7 @@ class DownloadManager:
         last_used = library_state.read_last_used()
         # Sibling directories inside ~/.flopsy/models/ that are tool caches,
         # not actual models — skip them so they don't show up as LoRAs.
-        SKIP_DIRS = {"coreml", "face_restore", "upscalers"}
+        SKIP_DIRS = {"coreml", "face_restore", "upscalers", "gguf"}
         models: list[dict] = []
         if not self.models_dir.exists():
             return models

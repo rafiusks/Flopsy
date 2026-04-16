@@ -131,6 +131,7 @@ class LLMServer:
             )
 
         self.models_dir.mkdir(parents=True, exist_ok=True)
+        await self._kill_stale_process()
 
         cmd = [
             str(binary),
@@ -257,6 +258,25 @@ class LLMServer:
             return await resp.json()
 
     # -- Internal ------------------------------------------------------------
+
+    async def _kill_stale_process(self) -> None:
+        """Kill any orphaned process listening on our port."""
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "lsof", "-ti", f":{self.port}",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            stdout, _ = await proc.communicate()
+            pids = stdout.decode().strip().split()
+            for pid in pids:
+                if pid.isdigit():
+                    logger.warning("Killing stale process on port %d (pid %s)", self.port, pid)
+                    os.kill(int(pid), 9)
+            if pids:
+                await asyncio.sleep(0.5)
+        except Exception:
+            pass
 
     async def _wait_for_healthy(
         self, timeout: float = 30.0, poll_interval: float = 0.5
