@@ -211,12 +211,17 @@ class LLMServer:
                 return data.get("status", "error")
 
     async def load_model(self, filename: str) -> dict:
-        """POST /models/load — load a GGUF model by filename."""
+        """POST /models/load — load a GGUF model by filename.
+
+        llama-server router mode identifies models by ID (filename sans
+        extension), not by filepath.
+        """
+        model_id = filename.removesuffix(".gguf")
         async with aiohttp.ClientSession() as session:
             async with session.post(
                 f"{self.base_url}/models/load",
                 headers=self._auth_headers(),
-                json={"filepath": filename},
+                json={"model": model_id},
             ) as resp:
                 resp.raise_for_status()
                 self._loaded_model = filename
@@ -224,10 +229,12 @@ class LLMServer:
 
     async def unload_model(self) -> dict:
         """POST /models/unload — unload the current model."""
+        model_id = (self._loaded_model or "").removesuffix(".gguf")
         async with aiohttp.ClientSession() as session:
             async with session.post(
                 f"{self.base_url}/models/unload",
                 headers=self._auth_headers(),
+                json={"model": model_id} if model_id else None,
             ) as resp:
                 resp.raise_for_status()
                 self._loaded_model = None

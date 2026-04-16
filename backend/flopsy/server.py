@@ -743,7 +743,7 @@ async def chat_ws(websocket: WebSocket):
             if "max_tokens" in data:
                 payload["max_tokens"] = data["max_tokens"]
             if llm.loaded_model:
-                payload["model"] = llm.loaded_model
+                payload["model"] = llm.loaded_model.removesuffix(".gguf")
 
             try:
                 async with aiohttp.ClientSession() as session:
@@ -2148,10 +2148,23 @@ async def chat_status(request: Request):
         health = await llm.check_health()
     except Exception:
         health = "error"
+    # Check actual loaded model from llama-server (not client-side tracking)
+    loaded_model = None
+    try:
+        models_resp = await llm.get_models()
+        for m in models_resp.get("data", []):
+            status_val = m.get("status", {})
+            if isinstance(status_val, dict):
+                status_val = status_val.get("value", "")
+            if status_val == "loaded":
+                loaded_model = m.get("id", "") + ".gguf"
+                break
+    except Exception:
+        loaded_model = llm.loaded_model
     return ChatStatusResponse(
         available=True,
         server_running=True,
-        loaded_model=llm.loaded_model,
+        loaded_model=loaded_model,
         health=health,
     )
 
