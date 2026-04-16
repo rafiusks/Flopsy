@@ -34,6 +34,7 @@ from flopsy.utils import safe_model_name
 from flopsy.job_store import JobStore
 from flopsy.library import LibraryManager, LibraryFile, NotFoundError, NameCollisionError, SavedPromptSettings, atomic_write_json
 from flopsy.log_stream import install_log_handler, register_client, unregister_client, get_backfill
+from flopsy.llm_server import LLMServer, find_llama_server_binary, LLMServerError
 
 logger = logging.getLogger("flopsy")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
@@ -88,6 +89,17 @@ async def lifespan(app: FastAPI):
     queue_mgr = QueueManager(engine, job_store)
     await queue_mgr.start()
 
+    # Initialize LLM chat subsystem
+    llama_bin = find_llama_server_binary()
+    app.state.llm_available = llama_bin is not None
+    if llama_bin:
+        gguf_dir = Path.home() / ".flopsy" / "models" / "gguf"
+        app.state.llm_server = LLMServer(models_dir=gguf_dir, binary_path=llama_bin)
+        logger.info("llama-server binary found: %s", llama_bin)
+    else:
+        app.state.llm_server = None
+        logger.info("llama-server not found — chat disabled")
+
     logger.info(f"Platform: {hw_profile.os}/{hw_profile.arch}")
     logger.info(f"RAM: {hw_profile.ram_mb} MB")
     if hw_profile.has_gpu:
@@ -103,6 +115,8 @@ async def lifespan(app: FastAPI):
         job_store.close()
     if engine:
         engine.unload()
+    if getattr(app.state, "llm_server", None) and app.state.llm_server.is_running:
+        await app.state.llm_server.stop()
     logger.info("Flopsy backend shut down.")
 
 
@@ -150,6 +164,25 @@ class GenerateResponse(BaseModel):
     iterations_per_second: float = 0.0
     peak_memory_mb: int = 0
     backend_name: str = ""
+
+
+class ChatLoadRequest(BaseModel):
+    filename: str
+
+class ChatLoadResponse(BaseModel):
+    status: str
+    model: str
+
+class ChatStatusResponse(BaseModel):
+    available: bool
+    server_running: bool
+    loaded_model: str | None
+    health: str
+
+class ChatModelEntry(BaseModel):
+    filename: str
+    size_bytes: int
+    status: str
 
 
 # ── Routes ────────────────────────────────────────────────────────
@@ -1972,6 +2005,81 @@ async def delete_gallery_entry(gallery_id: str):
     if meta_path.exists():
         meta_path.unlink()
     return {"status": "deleted", "id": gallery_id}
+
+
+# ── Chat routes ─────────────────────────────────────────────────
+
+@app.get("/api/chat/status", response_model=ChatStatusResponse)
+async def chat_status(request: Request):
+    """Chat subsystem status."""
+    llm: LLMServer | None = getattr(request.app.state, "llm_server", None)
+    if not llm or not getattr(request.app.state, "llm_available", False):
+        return ChatStatusResponse(available=False, server_running=False, loaded_model=None, health="error")
+    if not llm.is_running:
+        return ChatStatusResponse(available=True, server_running=False, loaded_model=None, health="error")
+    try:
+        health = await llm.check_health()
+    except Exception:
+        health = "error"
+    return ChatStatusResponse(
+        available=True,
+        server_running=True,
+        loaded_model=llm.loaded_model,
+        health=health,
+    )
+
+
+@app.post("/api/chat/models/load", response_model=ChatLoadResponse)
+async def chat_load_model(body: ChatLoadRequest, request: Request):
+    """Load a GGUF model into llama-server."""
+    llm: LLMServer | None = getattr(request.app.state, "llm_server", None)
+    if not llm:
+        raise HTTPException(status_code=503, detail="Chat not available — llama-server not found")
+    # Start server if not running
+    if not llm.is_running:
+        await llm.start()
+    await llm.load_model(body.filename)
+    return ChatLoadResponse(status="loading", model=body.filename)
+
+
+@app.post("/api/chat/models/unload")
+async def chat_unload_model(request: Request):
+    """Unload current chat model."""
+    llm: LLMServer | None = getattr(request.app.state, "llm_server", None)
+    if not llm or not llm.is_running:
+        return {"status": "ok"}
+    await llm.unload_model()
+    return {"status": "ok"}
+
+
+@app.get("/api/chat/models")
+async def chat_models(request: Request):
+    """List available GGUF models. Falls back to filesystem scan if server not running."""
+    llm: LLMServer | None = getattr(request.app.state, "llm_server", None)
+
+    # Try server API first
+    if llm and llm.is_running:
+        try:
+            models = await llm.get_models()
+            return models
+        except Exception:
+            pass
+
+    # Filesystem fallback
+    gguf_dir = Path.home() / ".flopsy" / "models" / "gguf"
+    if not gguf_dir.exists():
+        return []
+
+    result = []
+    for f in sorted(gguf_dir.glob("*.gguf")):
+        # Sanitize filename
+        safe_name = f.name.replace("<", "").replace(">", "").replace("&", "")
+        result.append(ChatModelEntry(
+            filename=safe_name,
+            size_bytes=f.stat().st_size,
+            status="unloaded",
+        ))
+    return result
 
 
 def main():
