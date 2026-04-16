@@ -42,6 +42,7 @@ export default function ChatView() {
         const status = await api.chat.getStatus();
         setChatAvailable(status.available);
         setLoadedModel(status.loaded_model);
+        if (status.loaded_model) setSelectedModel(status.loaded_model);
       } catch {
         /* backend not running */
       }
