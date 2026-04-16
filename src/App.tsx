@@ -28,6 +28,7 @@ import ModelsScreen from "./components/ModelsScreen";
 import Gallery from "./components/Gallery";
 import BackendConsole from "./components/BackendConsole";
 import Library from "./components/Library";
+import ChatView from "./components/ChatView";
 import ToastContainer, { ToastData } from "./components/Toast";
 import QueuePanel from "./components/QueuePanel";
 import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
@@ -180,6 +181,9 @@ export default function App() {
         } else if (e.key === "4") {
           e.preventDefault();
           setActiveSection("library");
+        } else if (e.key === "5") {
+          e.preventDefault();
+          setActiveSection("chat");
         }
       }
     };
@@ -464,6 +468,12 @@ export default function App() {
           {activeSection === "library" && (
             <div className="app__section">
               <Library onLoadPreset={handleLoadPreset} />
+            </div>
+          )}
+
+          {activeSection === "chat" && (
+            <div className="app__section">
+              <ChatView />
             </div>
           )}
 

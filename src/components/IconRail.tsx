@@ -8,7 +8,7 @@
 import { useRef, useEffect, useState } from "react";
 import Icon from "./Icon";
 
-export type AppSection = "generate" | "models" | "gallery" | "console" | "library" | "settings";
+export type AppSection = "generate" | "models" | "gallery" | "console" | "library" | "chat" | "settings";
 
 interface Props {
   active: AppSection;
@@ -33,6 +33,7 @@ const TOP_ITEMS: NavItem[] = [
   { id: "gallery", icon: "grid", label: "Gallery", shortcut: "⌘2" },
   { id: "console", icon: "terminal", label: "Console", shortcut: "⌘3" },
   { id: "library", icon: "book", label: "Library", shortcut: "⌘4" },
+  { id: "chat", icon: "chat", label: "Chat", shortcut: "⌘5" },
 ];
 
 export default function IconRail({
