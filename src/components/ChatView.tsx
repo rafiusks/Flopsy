@@ -18,7 +18,7 @@ interface Props {
   loadModel?: string;
 }
 
-export default function ChatView({ onNavigate: _onNavigate, loadModel: _loadModel }: Props) {
+export default function ChatView({ onNavigate, loadModel }: Props) {
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [inputText, setInputText] = useState("");
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
@@ -106,6 +106,14 @@ export default function ChatView({ onNavigate: _onNavigate, loadModel: _loadMode
     }
   }, []);
 
+  const loadModelTriggered = useRef(false);
+  useEffect(() => {
+    if (loadModel && !loadModelTriggered.current && availableModels.length > 0) {
+      loadModelTriggered.current = true;
+      handleLoadModel(loadModel);
+    }
+  }, [loadModel, availableModels, handleLoadModel]);
+
   const handleUnloadModel = useCallback(async () => {
     try {
       await api.chat.unloadModel();
@@ -177,6 +185,10 @@ export default function ChatView({ onNavigate: _onNavigate, loadModel: _loadMode
           value={selectedModel ?? ""}
           onChange={(e) => {
             const fn = e.target.value;
+            if (fn === "__browse__") {
+              onNavigate?.("models", { tab: "chat-models" });
+              return;
+            }
             setSelectedModel(fn);
             if (fn) handleLoadModel(fn);
           }}
@@ -185,9 +197,10 @@ export default function ChatView({ onNavigate: _onNavigate, loadModel: _loadMode
           <option value="">Select a model...</option>
           {availableModels.map((m) => (
             <option key={m.filename} value={m.filename}>
-              {m.filename} ({formatSize(m.size_bytes)})
+              {m.filename.replace('.gguf', '')} ({formatSize(m.size_bytes)})
             </option>
           ))}
+          <option value="__browse__">Browse models →</option>
         </select>
 
         {loadedModel && (
@@ -222,10 +235,14 @@ export default function ChatView({ onNavigate: _onNavigate, loadModel: _loadMode
         {messages.length === 0 && !loadedModel && availableModels.length === 0 && (
           <div className="chat-view__welcome">
             <h3>Download a chat model to get started</h3>
-            <p>
-              Browse GGUF models in the Models tab, or place .gguf files in
-              ~/.flopsy/models/gguf/
-            </p>
+            <p>Browse GGUF models in the Models tab, or place .gguf files in ~/.flopsy/models/gguf/</p>
+            <button
+              className="chat-view__browse-btn"
+              onClick={() => onNavigate?.("models", { tab: "chat-models" })}
+              type="button"
+            >
+              Browse models
+            </button>
           </div>
         )}
 
