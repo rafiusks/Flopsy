@@ -68,6 +68,7 @@ export default function App() {
     () => !localStorage.getItem("flopsy:onboarding-done")
   );
   const [activeSection, setActiveSection] = useState<AppSection>("generate");
+  const [sectionParams, setSectionParams] = useState<Record<string, unknown>>({});
   const [sidebarExpanded, setSidebarExpanded] = useState(
     () => localStorage.getItem("flopsy:sidebar-expanded") === "true"
   );
@@ -86,6 +87,19 @@ export default function App() {
     orientation: "square",
     sizeMultiplier: 1,
   });
+
+  const handleNavigate = useCallback((section: AppSection, params?: Record<string, unknown>) => {
+    setActiveSection(section);
+    setSectionParams(params ?? {});
+  }, []);
+
+  useEffect(() => {
+    if (Object.keys(sectionParams).length > 0) {
+      // Clear params after one render cycle so remount doesn't re-trigger
+      const timer = setTimeout(() => setSectionParams({}), 0);
+      return () => clearTimeout(timer);
+    }
+  }, [sectionParams]);
 
   // Detect macOS for traffic light padding
   useEffect(() => {
@@ -407,7 +421,7 @@ export default function App() {
       <div className="app__body">
         <IconRail
           active={activeSection}
-          onChange={setActiveSection}
+          onChange={(section) => { setActiveSection(section); setSectionParams({}); }}
           expanded={sidebarExpanded}
           queueCount={activeJobs.length}
           queueOpen={queueOpen}
@@ -448,6 +462,8 @@ export default function App() {
               <ModelsScreen
                 models={models}
                 onSelectModel={handleModelSelectFromBrowser}
+                initialTab={sectionParams.tab as string | undefined}
+                onNavigate={handleNavigate}
               />
             </div>
           )}
@@ -473,7 +489,10 @@ export default function App() {
 
           {activeSection === "chat" && (
             <div className="app__section">
-              <ChatView />
+              <ChatView
+                onNavigate={handleNavigate}
+                loadModel={sectionParams.loadModel as string | undefined}
+              />
             </div>
           )}
 
