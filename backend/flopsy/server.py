@@ -14,6 +14,7 @@ import time
 import uvicorn
 import psutil
 from typing import Literal
+from uuid import uuid4
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request, Depends
@@ -28,7 +29,7 @@ from flopsy.hardware import detect_hardware, SystemProfile, detect_available_bac
 from flopsy.engine import InferenceEngine
 from flopsy.sources import (
     HuggingFaceSource, CivitaiSource, DownloadManager,
-    FEATURED_MODELS, RemoteModel, DownloadStatus,
+    FEATURED_MODELS, RemoteModel, DownloadStatus, DownloadTask, ModelSource,
 )
 from flopsy.job_queue import QueueManager, JobType, JobStatus
 from flopsy.utils import safe_model_name
@@ -67,6 +68,14 @@ _DISCOVER_TTL_SECONDS = 60 * 60  # 1 hour
 # Module-level cache for /api/chat/discover trending results (empty query).
 _trending_cache: dict[str, object] = {"data": None, "expires": 0}
 _TRENDING_TTL_SECONDS = 60 * 10  # 10 minutes
+
+# GGUF download concurrency limit + cancel exception
+_gguf_semaphore = asyncio.Semaphore(3)
+
+
+class DownloadCancelled(Exception):
+    """Raised inside _GGUFProgressTqdm.update() when the download is cancelled."""
+    pass
 
 
 @asynccontextmanager
@@ -2314,29 +2323,149 @@ class ChatDownloadRequest(BaseModel):
     filename: str
 
 
+class _GGUFProgressTqdm:
+    """Minimal tqdm-compatible class for tracking GGUF download progress."""
+
+    def __init__(self, **kwargs):
+        self.total: int | None = kwargs.get("total")
+        self.downloaded: int = 0
+        self.task: DownloadTask | None = None
+        self._start_time: float = time.time()
+
+    def update(self, n: int = 1) -> None:
+        self.downloaded += n
+        if self.task is not None:
+            if self.task._cancel:
+                raise DownloadCancelled("Download cancelled by user")
+            self.task.downloaded_mb = round(self.downloaded / (1024 * 1024), 1)
+            if self.total and self.total > 0:
+                self.task.total_mb = round(self.total / (1024 * 1024), 1)
+                self.task.progress = min(self.downloaded / self.total, 1.0)
+            elapsed = time.time() - self._start_time
+            if elapsed > 0:
+                self.task.speed_mbps = round(
+                    self.downloaded / (1024 * 1024) / elapsed, 2
+                )
+
+    def close(self) -> None:
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+
+async def _do_gguf_download(
+    repo_id: str, filename: str, download_id: str, task: DownloadTask
+) -> None:
+    """Background task: acquire semaphore, run hf_hub_download, update task."""
+    gguf_dir = Path.home() / ".flopsy" / "models" / "gguf"
+    gguf_dir.mkdir(parents=True, exist_ok=True)
+    target = gguf_dir / filename
+
+    try:
+        async with _gguf_semaphore:
+            task.status = DownloadStatus.DOWNLOADING
+            task.started_at = time.time()
+
+            start_time = time.time()
+
+            def _make_bound_tqdm(task_ref, t0):
+                class _BoundTqdm(_GGUFProgressTqdm):
+                    def __init__(self, **kw):
+                        super().__init__(**kw)
+                        self.task = task_ref
+                        self._start_time = t0
+                return _BoundTqdm
+
+            from huggingface_hub import hf_hub_download
+
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(
+                None,
+                lambda: hf_hub_download(
+                    repo_id,
+                    filename,
+                    local_dir=str(gguf_dir),
+                    tqdm_class=_make_bound_tqdm(task, start_time),
+                ),
+            )
+
+            task.status = DownloadStatus.COMPLETED
+            task.progress = 1.0
+            task.completed_at = time.time()
+            logger.info("GGUF download complete: %s", filename)
+
+    except DownloadCancelled:
+        # Clean up: hf_hub_download stores partial files in .huggingface/download/
+        import shutil
+        hf_download_dir = gguf_dir / ".huggingface" / "download"
+        if hf_download_dir.exists():
+            shutil.rmtree(hf_download_dir, ignore_errors=True)
+        # Also remove the final target if somehow already moved
+        if target.exists():
+            try:
+                target.unlink()
+            except OSError:
+                pass
+        task.status = DownloadStatus.CANCELLED
+        task.completed_at = time.time()
+        logger.info("GGUF download cancelled: %s", filename)
+
+    except Exception as e:
+        task.status = DownloadStatus.FAILED
+        task.error = str(e)
+        task.completed_at = time.time()
+        logger.error("GGUF download failed: %s — %s", filename, e)
+
+
 @app.post("/api/chat/download")
 async def chat_download_gguf(body: ChatDownloadRequest):
-    """Download a single GGUF file from HuggingFace."""
+    """Download a single GGUF file from HuggingFace with progress tracking."""
+    download_id = str(uuid4())
     gguf_dir = Path.home() / ".flopsy" / "models" / "gguf"
     gguf_dir.mkdir(parents=True, exist_ok=True)
     target = gguf_dir / body.filename
 
     if target.exists():
-        return {"status": "exists", "filename": body.filename}
+        return {"download_id": download_id, "status": "exists", "filename": body.filename}
 
-    from huggingface_hub import hf_hub_download
+    key = f"gguf:{body.filename}"
 
-    loop = asyncio.get_running_loop()
-    await loop.run_in_executor(
-        None,
-        lambda: hf_hub_download(
-            body.repo_id,
-            body.filename,
-            local_dir=str(gguf_dir),
-            local_dir_use_symlinks=False,
-        ),
+    # If already downloading, return the existing task info
+    if key in download_mgr.active_downloads:
+        existing = download_mgr.active_downloads[key]
+        if existing.status in (DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING):
+            return {
+                "download_id": existing.model_id,
+                "status": existing.status.value,
+                "filename": body.filename,
+            }
+
+    task = DownloadTask(
+        model_id=download_id,
+        model_name=body.filename,
+        source=ModelSource.HUGGINGFACE,
+        status=DownloadStatus.QUEUED,
+        current_file=body.filename,
     )
-    return {"status": "downloaded", "filename": body.filename}
+    download_mgr.active_downloads[key] = task
+
+    asyncio.create_task(_do_gguf_download(body.repo_id, body.filename, download_id, task))
+
+    return {"download_id": download_id, "status": "queued", "filename": body.filename}
+
+
+@app.delete("/api/chat/download/{download_id}")
+async def cancel_gguf_download(download_id: str):
+    """Cancel an in-progress GGUF download by download_id."""
+    for key, task in download_mgr.active_downloads.items():
+        if task.model_id == download_id and key.startswith("gguf:"):
+            task._cancel = True
+            return {"status": "cancelling", "download_id": download_id}
+    raise HTTPException(status_code=404, detail="No active GGUF download with this ID")
 
 
 @app.get("/api/chat/discover", response_model=list[ChatDiscoverModel])

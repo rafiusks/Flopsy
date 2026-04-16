@@ -1,5 +1,5 @@
 """Tests for /api/chat/discover, /api/chat/system-ram, DELETE /api/chat/models/{filename},
-and enhanced GET /api/chat/gguf-files endpoints."""
+enhanced GET /api/chat/gguf-files, and POST /api/chat/download endpoints."""
 
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -410,3 +410,184 @@ def test_gguf_files_ram_estimate_mb_correct(client, tmp_path):
     assert resp.status_code == 200
     entry = resp.json()["files"][0]
     assert entry["ram_estimate_mb"] == expected_mb
+
+
+# ---------------------------------------------------------------------------
+# POST /api/chat/download — progress tracking + cancel + concurrency
+# ---------------------------------------------------------------------------
+
+def test_download_exists_returns_early(client, tmp_path):
+    """POST /api/chat/download returns status=exists when file already on disk."""
+    gguf_dir = tmp_path / ".flopsy" / "models" / "gguf"
+    gguf_dir.mkdir(parents=True)
+    (gguf_dir / "model.Q4_K_M.gguf").write_text("fake")
+
+    with patch("pathlib.Path.home", return_value=tmp_path):
+        resp = client.post("/api/chat/download", json={
+            "repo_id": "org/model",
+            "filename": "model.Q4_K_M.gguf",
+        })
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "exists"
+    assert data["filename"] == "model.Q4_K_M.gguf"
+    assert "download_id" in data
+
+
+def test_download_creates_task_in_active_downloads(client, tmp_path):
+    """POST /api/chat/download registers a DownloadTask in download_mgr.active_downloads."""
+    import flopsy.server as server_module
+
+    gguf_dir = tmp_path / ".flopsy" / "models" / "gguf"
+    gguf_dir.mkdir(parents=True)
+
+    # _do_gguf_download runs as a background task — mock it to avoid real download
+    with patch("pathlib.Path.home", return_value=tmp_path):
+        with patch("flopsy.server._do_gguf_download", new_callable=AsyncMock):
+            resp = client.post("/api/chat/download", json={
+                "repo_id": "org/model",
+                "filename": "model.Q4_K_M.gguf",
+            })
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "queued"
+    assert "download_id" in data
+
+    key = "gguf:model.Q4_K_M.gguf"
+    assert key in server_module.download_mgr.active_downloads
+    task = server_module.download_mgr.active_downloads[key]
+    assert task.model_id == data["download_id"]
+    assert task.model_name == "model.Q4_K_M.gguf"
+    assert task.current_file == "model.Q4_K_M.gguf"
+
+    # Cleanup
+    server_module.download_mgr.active_downloads.pop(key, None)
+
+
+def test_download_cancel_sets_flag(client, tmp_path):
+    """DELETE /api/chat/download/{id} sets _cancel on the matching task."""
+    import flopsy.server as server_module
+    from flopsy.sources import DownloadTask, DownloadStatus, ModelSource
+
+    download_id = "test-cancel-id"
+    task = DownloadTask(
+        model_id=download_id,
+        model_name="model.Q4_K_M.gguf",
+        source=ModelSource.HUGGINGFACE,
+        status=DownloadStatus.DOWNLOADING,
+        current_file="model.Q4_K_M.gguf",
+    )
+    key = "gguf:model.Q4_K_M.gguf"
+    server_module.download_mgr.active_downloads[key] = task
+
+    resp = client.delete(f"/api/chat/download/{download_id}")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "cancelling"
+    assert task._cancel is True
+
+    # Cleanup
+    server_module.download_mgr.active_downloads.pop(key, None)
+
+
+def test_download_cancel_not_found(client):
+    """DELETE /api/chat/download/{id} returns 404 for unknown id."""
+    resp = client.delete("/api/chat/download/nonexistent-id")
+    assert resp.status_code == 404
+
+
+def test_progress_tqdm_updates_task_fields():
+    """_GGUFProgressTqdm.update() writes progress/downloaded_mb/total_mb to the task."""
+    from flopsy.server import _GGUFProgressTqdm
+    from flopsy.sources import DownloadTask, ModelSource
+
+    task = DownloadTask(
+        model_id="test",
+        model_name="model.gguf",
+        source=ModelSource.HUGGINGFACE,
+    )
+
+    tqdm = _GGUFProgressTqdm(total=100 * 1024 * 1024)  # 100 MB total
+    tqdm.task = task
+
+    tqdm.update(50 * 1024 * 1024)  # 50 MB chunk
+    assert task.downloaded_mb == pytest.approx(50.0, abs=0.2)
+    assert task.total_mb == pytest.approx(100.0, abs=0.2)
+    assert task.progress == pytest.approx(0.5, abs=0.01)
+
+    tqdm.update(50 * 1024 * 1024)  # another 50 MB
+    assert task.progress == pytest.approx(1.0, abs=0.01)
+
+
+def test_progress_tqdm_raises_on_cancel():
+    """_GGUFProgressTqdm.update() raises DownloadCancelled when task._cancel is set."""
+    from flopsy.server import _GGUFProgressTqdm, DownloadCancelled
+    from flopsy.sources import DownloadTask, ModelSource
+
+    task = DownloadTask(
+        model_id="test",
+        model_name="model.gguf",
+        source=ModelSource.HUGGINGFACE,
+    )
+    task._cancel = True
+
+    tqdm = _GGUFProgressTqdm(total=1024)
+    tqdm.task = task
+
+    with pytest.raises(DownloadCancelled):
+        tqdm.update(512)
+
+
+def test_progress_tqdm_no_total():
+    """_GGUFProgressTqdm handles None total gracefully (unknown file size)."""
+    from flopsy.server import _GGUFProgressTqdm
+    from flopsy.sources import DownloadTask, ModelSource
+
+    task = DownloadTask(
+        model_id="test",
+        model_name="model.gguf",
+        source=ModelSource.HUGGINGFACE,
+    )
+
+    tqdm = _GGUFProgressTqdm()  # no total kwarg
+    tqdm.task = task
+
+    tqdm.update(1024 * 1024)  # 1 MB
+    assert task.downloaded_mb == pytest.approx(1.0, abs=0.1)
+    assert task.progress == 0.0  # no total, so progress stays 0
+    assert task.total_mb == 0.0
+
+
+def test_download_duplicate_returns_existing(client, tmp_path):
+    """POST /api/chat/download for an already-downloading file returns existing task info."""
+    import flopsy.server as server_module
+    from flopsy.sources import DownloadTask, DownloadStatus, ModelSource
+
+    gguf_dir = tmp_path / ".flopsy" / "models" / "gguf"
+    gguf_dir.mkdir(parents=True)
+
+    existing_id = "existing-download-id"
+    task = DownloadTask(
+        model_id=existing_id,
+        model_name="model.Q4_K_M.gguf",
+        source=ModelSource.HUGGINGFACE,
+        status=DownloadStatus.DOWNLOADING,
+        current_file="model.Q4_K_M.gguf",
+    )
+    key = "gguf:model.Q4_K_M.gguf"
+    server_module.download_mgr.active_downloads[key] = task
+
+    with patch("pathlib.Path.home", return_value=tmp_path):
+        resp = client.post("/api/chat/download", json={
+            "repo_id": "org/model",
+            "filename": "model.Q4_K_M.gguf",
+        })
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["download_id"] == existing_id
+    assert data["status"] == "downloading"
+
+    # Cleanup
+    server_module.download_mgr.active_downloads.pop(key, None)
