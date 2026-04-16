@@ -48,6 +48,8 @@ Backend API base: `http://127.0.0.1:18423`
 WebSocket job queue: `ws://127.0.0.1:18423/ws/queue`
 WebSocket log stream: `ws://127.0.0.1:18423/ws/logs` (read-only, backfill on connect)
 Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internally)
+WebSocket chat stream: `ws://127.0.0.1:18423/ws/chat` (SSE proxy to llama-server)
+llama-server sidecar: `http://127.0.0.1:18424` (router mode, managed by Python backend, lazy-started on first chat use)
 
 ## Key Files
 
@@ -93,6 +95,10 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 - `src/lib/caret-position.ts` — Vendored mirrored-div caret-to-pixel algorithm (historical `textarea-caret-position` npm package is unmaintained)
 - `src/hooks/useLibrary.ts` — Library client hook with React 19 `useOptimistic` + `useTransition` (no auto-rollback; error path toasts + refetch)
 - `src/lib/parsePins.ts` — Extracts inline `$name=value` pin syntax from prompt templates, returns cleaned prompt + pins map for backend
+- `backend/flopsy/llm_server.py` — LLMServer class: llama-server subprocess lifecycle, health polling, model load/unload proxy, shared aiohttp session
+- `src/components/ChatView.tsx` — Chat tab: model picker, message list, streaming display, three empty states (no binary, no models, no model loaded)
+- `src/components/ChatMarkdown.tsx` — Lazy-loaded react-markdown + rehype-sanitize for LLM output (separate from ModelCardReadme — no img/link allowlist)
+- `src/hooks/useChat.ts` — Chat WebSocket hook (token streaming, cancel, tok/s)
 
 ## Backend Management
 
@@ -243,6 +249,16 @@ The `api-contract-checker` agent can verify this.
 - Autocomplete has two modes: `$partial` triggers variable name completion, `$name=partial` triggers pin value completion (shows the variable's values). Both share `PromptAutocomplete` — only the items list and replacement logic differ
 - Rename route: `POST /api/library/variables/{var_id}/rename` calls `library.rename_variable()` with cascade. `get_variable(var_id)` resolves id→name without loading the full list
 - Import/Export: `GET /api/library/export` returns full library JSON; `POST /api/library/import` accepts `{mode: "replace"|"merge", data: LibraryFile}`. Merge deduplicates by variable name (renames collisions with `_2` suffix) and prompt ID (skips duplicates). Frontend uses `@tauri-apps/plugin-dialog` (file picker) + `@tauri-apps/plugin-fs` (read/write) — both registered in `src-tauri/src/lib.rs` and `capabilities/default.json`
+
+### LLM Chat (llama-server)
+- llama-server runs in router mode (started once, models load/unload via API). Port 18424, one above Python backend
+- Model IDs in llama-server API = GGUF filename minus `.gguf` extension. `load_model("foo.Q4_K_M.gguf")` sends `{"model": "foo.Q4_K_M"}`
+- GGUF files stored at `~/.flopsy/models/gguf/`, auto-discovered by llama-server's `--models-dir`
+- GPU sharing: QueueManager calls `llm_server.unload_model()` before every image gen job. Chat model does NOT auto-reload after — user re-triggers
+- LLMServer uses a shared `aiohttp.ClientSession` (created in `start()`, closed in `stop()`). Don't create per-request sessions
+- `api_key` generated via `secrets.token_urlsafe(32)` in memory only. Access via `llm.auth_headers()` (public method)
+- Status endpoint queries llama-server `/models` for actual loaded state, not client-side `_loaded_model` tracking
+- `list_repo_tree` (HF API for GGUF listing) is blocking — must run in `run_in_executor`
 
 ### Models Screen
 - Models screen lives in `src/components/ModelsScreen.tsx` — replaces the old `ModelBrowser`. Tab + view state is owned locally; persisted under `flopsy:models-tab` and `flopsy:discover-filters`
