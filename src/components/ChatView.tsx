@@ -31,15 +31,22 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const prevGeneratingRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const {
-    isConnected: _isConnected,
     isGenerating,
     streamingContent,
     tokensPerSecond,
     sendMessage,
     cancelGeneration,
   } = useChat();
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const fetchStatus = async () => {
@@ -62,8 +69,13 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
   }, []);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, streamingContent]);
+    // Use instant scroll during streaming (per-token churn) and smooth scroll
+    // on user-message append + completion. Avoids hundreds of stacked smooth
+    // animations during long responses.
+    messagesEndRef.current?.scrollIntoView({
+      behavior: isGenerating ? "auto" : "smooth",
+    });
+  }, [messages, streamingContent, isGenerating]);
 
   useEffect(() => {
     if (prevGeneratingRef.current && !isGenerating && streamingContent) {
@@ -85,10 +97,11 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
     setError(null);
     try {
       await api.chat.loadModel(filename);
-      // Poll until loaded
       for (let i = 0; i < 60; i++) {
         await new Promise((r) => setTimeout(r, 1000));
+        if (!mountedRef.current) return;
         const status = await api.chat.getStatus();
+        if (!mountedRef.current) return;
         if (status.health === "ok" && status.loaded_model) {
           setLoadedModel(status.loaded_model);
           setIsModelLoading(false);
@@ -101,6 +114,7 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
       }
       throw new Error("Model loading timed out");
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : "Failed to load model");
       setIsModelLoading(false);
     }

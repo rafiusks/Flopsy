@@ -12,7 +12,6 @@ __all__ = [
     "download_model", "load_upscaler", "upscale", "unload",
 ]
 
-import gc
 import logging
 import time
 from dataclasses import dataclass
@@ -23,7 +22,7 @@ import numpy as np
 from typing import Callable
 
 from PIL import Image
-from flopsy.utils import get_torch_device as _get_device, download_file as _download_file, patch_torchvision_compat
+from flopsy.utils import get_torch_device as _get_device, download_file as _download_file, patch_torchvision_compat, release_device_memory
 
 # Must run before any basicsr import (basicsr.__init__ triggers the import chain)
 patch_torchvision_compat()
@@ -425,18 +424,7 @@ def unload(state: UpscalerState | None) -> None:
     if state is None:
         return
 
-    import torch
-
-    # Ensure all pending MPS operations complete before freeing memory
-    if state.device == "mps" and torch.backends.mps.is_available():
-        torch.mps.synchronize()
-
     del state.upsampler
-    gc.collect()
-
-    if torch.backends.mps.is_available():
-        torch.mps.empty_cache()
-    elif torch.cuda.is_available():
-        torch.cuda.empty_cache()
+    release_device_memory(state.device, sync=True)
 
     logger.info("Upscaler unloaded")

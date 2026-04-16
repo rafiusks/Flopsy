@@ -10,7 +10,6 @@ Functions are module-level: load_model(), generate(), unload().
 
 from __future__ import annotations
 
-import gc
 import logging
 import time
 from dataclasses import dataclass
@@ -22,6 +21,7 @@ if TYPE_CHECKING:
     from PIL import Image
 
 from flopsy.engine import BackendMetrics
+from flopsy.utils import release_device_memory
 
 logger = logging.getLogger(__name__)
 
@@ -675,12 +675,7 @@ def generate(
 
     # Aggressive memory cleanup after generation
     del result, generator, pipe_kwargs
-    import gc
-    gc.collect()
-    if state.device == "mps":
-        torch.mps.empty_cache()
-    elif state.device == "cuda":
-        torch.cuda.empty_cache()
+    release_device_memory(state.device)
 
     backend_name = f"diffusers-{state.device}"
 
@@ -718,12 +713,6 @@ def unload(state: DiffusersState | None) -> None:
     _taesd_pipeline_type = None
 
     # Break reference cycles before clearing device caches
-    gc.collect()
-
-    import torch
-    if state.device == "cuda":
-        torch.cuda.empty_cache()
-    elif state.device == "mps":
-        torch.mps.empty_cache()
+    release_device_memory(state.device)
 
     logger.info("Diffusers pipeline unloaded, memory freed")

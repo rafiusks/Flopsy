@@ -249,9 +249,9 @@ class InferenceEngine:
         # (`org--repo`), so we compare against both.
         try:
             from flopsy.sources import FEATURED_MODELS
-            mid_safe = model_id.replace("/", "--")
+            mid_safe = safe_model_name(model_id)
             for fm in FEATURED_MODELS:
-                if (fm.id == model_id or fm.id.replace("/", "--") == mid_safe) \
+                if (fm.id == model_id or safe_model_name(fm.id) == mid_safe) \
                         and hasattr(fm, "arch") and fm.arch:
                     return _ui_arch_to_pipeline_type(fm.arch)
         except ImportError:
@@ -276,9 +276,9 @@ class InferenceEngine:
         """
         try:
             from flopsy.sources import FEATURED_MODELS
-            mid_safe = model_id.replace("/", "--")
+            mid_safe = safe_model_name(model_id)
             for fm in FEATURED_MODELS:
-                if fm.id == model_id or fm.id.replace("/", "--") == mid_safe:
+                if fm.id == model_id or safe_model_name(fm.id) == mid_safe:
                     return fm
         except ImportError:
             pass
@@ -356,7 +356,7 @@ class InferenceEngine:
             if not Path(model_path).exists():
                 raise ValueError(
                     f"Model {model_id} is not downloaded. "
-                    f"Expected at: {self.models_dir / model_id.replace('/', '--')}"
+                    f"Expected at: {self.models_dir / safe_model_name(model_id)}"
                 )
 
             # Reject pre-quantized models that need custom loaders

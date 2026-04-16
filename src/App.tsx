@@ -138,9 +138,12 @@ export default function App() {
     });
   }, []);
 
-  // Toast helpers
+  // Toast helpers — use a counter ref so rapid-fire calls (Promise.all, etc.)
+  // don't collide on a same-millisecond Date.now() id.
+  const toastIdCounter = useRef(0);
   const addToast = useCallback((toast: Omit<ToastData, "id">) => {
-    const id = Date.now().toString();
+    toastIdCounter.current += 1;
+    const id = `t${toastIdCounter.current}`;
     setToasts((prev) => [...prev, { ...toast, id }]);
     return id;
   }, []);

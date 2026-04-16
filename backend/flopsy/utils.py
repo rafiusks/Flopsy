@@ -91,6 +91,27 @@ def get_torch_device() -> str:
     return "cpu"
 
 
+def release_device_memory(device: str, *, sync: bool = False) -> None:
+    """gc.collect + empty_cache for the given torch device.
+
+    `sync=True` adds `torch.mps.synchronize()` first — required when freeing
+    memory immediately after pending MPS ops (upscaler/face_restore).
+    """
+    import gc
+
+    import torch
+
+    if sync and device == "mps" and torch.backends.mps.is_available():
+        torch.mps.synchronize()
+
+    gc.collect()
+
+    if device == "mps" and torch.backends.mps.is_available():
+        torch.mps.empty_cache()
+    elif device == "cuda" and torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
 def download_file(
     url: str, dest: Path, label: str, size_mb: int,
     progress_callback: Callable[[int, int], None] | None = None,

@@ -1,7 +1,9 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { BASE_URL, WS_BASE_URL } from "../lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, WS_BASE_URL } from "../lib/api";
+import { useReconnectingWebSocket } from "./useReconnectingWebSocket";
 
 const WS_URL = `${WS_BASE_URL}/ws/queue`;
+const TERMINAL_DISPLAY_MS = 5000;
 
 export interface QueueJob {
   id: string;
@@ -28,75 +30,51 @@ interface QueueEvent {
 
 export function useJobQueue() {
   const [jobs, setJobs] = useState<QueueJob[]>([]);
-  const [connected, setConnected] = useState(false);
   const [lastCompletedJob, setLastCompletedJob] = useState<QueueJob | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
-  const reconnectRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const mountedRef = useRef(true);
+  const removalTimeouts = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  const onMessage = useCallback((msg: QueueEvent) => {
+    if (msg.event === "queue_snapshot" && msg.jobs) {
+      setJobs(msg.jobs);
+      return;
+    }
+    if (!msg.job) return;
+    const updatedJob = msg.job;
+
+    setJobs((prev) => {
+      const idx = prev.findIndex((j) => j.id === updatedJob.id);
+
+      if (msg.event === "queued") {
+        return idx >= 0 ? prev : [...prev, updatedJob];
+      }
+      if (idx < 0) return prev;
+
+      const next = [...prev];
+      next[idx] = updatedJob;
+
+      if (updatedJob.status === "completed") {
+        setLastCompletedJob(updatedJob);
+      }
+
+      // Track timeouts so unmount can clear them (setState-after-unmount).
+      if (["completed", "failed", "cancelled"].includes(updatedJob.status)) {
+        const timeout = setTimeout(() => {
+          removalTimeouts.current.delete(timeout);
+          setJobs((curr) => curr.filter((j) => j.id !== updatedJob.id));
+        }, TERMINAL_DISPLAY_MS);
+        removalTimeouts.current.add(timeout);
+      }
+
+      return next;
+    });
+  }, []);
+
+  const { wsRef, connected } = useReconnectingWebSocket<QueueEvent>(WS_URL, onMessage);
 
   useEffect(() => {
-    mountedRef.current = true;
-
-    const connect = () => {
-      if (!mountedRef.current) return;
-      const ws = new WebSocket(WS_URL);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        if (mountedRef.current) setConnected(true);
-      };
-      ws.onclose = () => {
-        if (!mountedRef.current) return;
-        setConnected(false);
-        reconnectRef.current = setTimeout(connect, 2000);
-      };
-
-      ws.onmessage = (event) => {
-        let msg: QueueEvent;
-        try { msg = JSON.parse(event.data); } catch { return; }
-
-        if (msg.event === "queue_snapshot" && msg.jobs) {
-          setJobs(msg.jobs);
-          return;
-        }
-
-        if (!msg.job) return;
-        const updatedJob = msg.job;
-
-        setJobs((prev) => {
-          const idx = prev.findIndex((j) => j.id === updatedJob.id);
-
-          if (msg.event === "queued") {
-            return idx >= 0 ? prev : [...prev, updatedJob];
-          }
-
-          if (idx < 0) return prev;
-
-          const next = [...prev];
-          next[idx] = updatedJob;
-
-          // Persist completed generate jobs for canvas display
-          if (updatedJob.status === "completed") {
-            setLastCompletedJob(updatedJob);
-          }
-
-          // Remove terminal jobs after display period
-          if (["completed", "failed", "cancelled"].includes(updatedJob.status)) {
-            setTimeout(() => {
-              setJobs((curr) => curr.filter((j) => j.id !== updatedJob.id));
-            }, 5000);
-          }
-
-          return next;
-        });
-      };
-    };
-
-    connect();
     return () => {
-      mountedRef.current = false;
-      clearTimeout(reconnectRef.current);
-      wsRef.current?.close();
+      removalTimeouts.current.forEach(clearTimeout);
+      removalTimeouts.current.clear();
     };
   }, []);
 
@@ -106,25 +84,19 @@ export function useJobQueue() {
       params: Record<string, unknown>,
       priority: number = 10,
     ): Promise<{ job_id: string; position: number }> => {
-      const res = await fetch(`${BASE_URL}/api/queue/submit`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, params, priority }),
-      });
-      if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.detail ?? `Submit failed: ${res.status}`);
-      }
-      return res.json();
+      return api.submitJob(type, params, priority);
     },
     [],
   );
 
-  const cancelJob = useCallback((jobId: string) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "cancel", job_id: jobId }));
-    }
-  }, []);
+  const cancelJob = useCallback(
+    (jobId: string) => {
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: "cancel", job_id: jobId }));
+      }
+    },
+    [wsRef],
+  );
 
   const activeJobs = useMemo(
     () => jobs.filter((j) => j.status === "queued" || j.status === "running"),

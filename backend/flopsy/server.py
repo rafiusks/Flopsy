@@ -42,6 +42,30 @@ logger = logging.getLogger("flopsy")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
 
 
+# Strong refs for fire-and-forget asyncio tasks. Without this, tasks may be
+# garbage collected mid-flight and exceptions surface only as
+# "Task exception was never retrieved" at GC time. Pattern matches
+# QueueManager._background_tasks.
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _spawn_background(coro, *, name: str) -> asyncio.Task:
+    """Track a background task and log any exception when it completes."""
+    task = asyncio.create_task(coro, name=name)
+    _background_tasks.add(task)
+
+    def _on_done(t: asyncio.Task) -> None:
+        _background_tasks.discard(t)
+        if t.cancelled():
+            return
+        exc = t.exception()
+        if exc is not None:
+            logger.exception("Background task %s failed", name, exc_info=exc)
+
+    task.add_done_callback(_on_done)
+    return task
+
+
 def get_library(request: Request) -> LibraryManager:
     """FastAPI dependency that returns the LibraryManager from app.state."""
     return request.app.state.library
@@ -773,54 +797,54 @@ async def chat_ws(websocket: WebSocket):
                 payload["model"] = llm.loaded_model.removesuffix(".gguf")
 
             try:
-                async with aiohttp.ClientSession() as session:
-                    async with session.post(
-                        f"{llm.base_url}/v1/chat/completions",
-                        json=payload,
-                        headers=llm.auth_headers(),
-                    ) as resp:
-                        if resp.status == 503:
-                            await websocket.send_json({"event": "error", "message": "Model not loaded"})
-                            continue
-                        if resp.status != 200:
-                            await websocket.send_json({"event": "error", "message": f"llama-server error: {resp.status}"})
-                            continue
+                session = llm.get_session()
+                async with session.post(
+                    f"{llm.base_url}/v1/chat/completions",
+                    json=payload,
+                    headers=llm.auth_headers(),
+                ) as resp:
+                    if resp.status == 503:
+                        await websocket.send_json({"event": "error", "message": "Model not loaded"})
+                        continue
+                    if resp.status != 200:
+                        await websocket.send_json({"event": "error", "message": f"llama-server error: {resp.status}"})
+                        continue
 
-                        async for line_bytes in resp.content:
-                            if cancel_event.is_set():
-                                break
-                            line = line_bytes.decode("utf-8", errors="replace").strip()
-                            if not line.startswith("data: "):
-                                continue
-                            data_str = line[6:]
-                            if data_str == "[DONE]":
-                                break
-                            try:
-                                chunk = json.loads(data_str)
-                            except json.JSONDecodeError:
-                                continue
-                            choices = chunk.get("choices", [])
-                            if not choices:
-                                continue
-                            choice = choices[0]
-                            delta = choice.get("delta", {})
-                            content = delta.get("content")
-                            finish_reason = choice.get("finish_reason")
-                            if content:
-                                await websocket.send_json({"event": "token", "content": content})
-                            if finish_reason:
-                                usage = chunk.get("usage", {})
-                                timings = chunk.get("timings", {})
-                                tps = timings.get("predicted_per_second", 0)
-                                await websocket.send_json({
-                                    "event": "done",
-                                    "usage": {
-                                        "prompt_tokens": usage.get("prompt_tokens", 0),
-                                        "completion_tokens": usage.get("completion_tokens", 0),
-                                    },
-                                    "timings": {"tokens_per_second": round(tps, 1)},
-                                })
-                                break
+                    async for line_bytes in resp.content:
+                        if cancel_event.is_set():
+                            break
+                        line = line_bytes.decode("utf-8", errors="replace").strip()
+                        if not line.startswith("data: "):
+                            continue
+                        data_str = line[6:]
+                        if data_str == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data_str)
+                        except json.JSONDecodeError:
+                            continue
+                        choices = chunk.get("choices", [])
+                        if not choices:
+                            continue
+                        choice = choices[0]
+                        delta = choice.get("delta", {})
+                        content = delta.get("content")
+                        finish_reason = choice.get("finish_reason")
+                        if content:
+                            await websocket.send_json({"event": "token", "content": content})
+                        if finish_reason:
+                            usage = chunk.get("usage", {})
+                            timings = chunk.get("timings", {})
+                            tps = timings.get("predicted_per_second", 0)
+                            await websocket.send_json({
+                                "event": "done",
+                                "usage": {
+                                    "prompt_tokens": usage.get("prompt_tokens", 0),
+                                    "completion_tokens": usage.get("completion_tokens", 0),
+                                },
+                                "timings": {"tokens_per_second": round(tps, 1)},
+                            })
+                            break
 
             except aiohttp.ClientError as e:
                 await websocket.send_json({"event": "error", "message": f"Connection error: {e}"})
@@ -1039,7 +1063,7 @@ async def optimize_for_coreml(model_id: str):
     except ImportError:
         raise HTTPException(501, "Core ML not available (coremltools not installed)")
 
-    asyncio.create_task(_run_coreml_optimization(model_id))
+    _spawn_background(_run_coreml_optimization(model_id), name=f"coreml-optimize:{model_id}")
     return {"status": "started", "model_id": model_id}
 
 
@@ -1395,12 +1419,14 @@ async def start_download(
             raise HTTPException(400, "Download already in progress")
 
     if source == "civitai" and download_url:
-        asyncio.create_task(
-            download_mgr.download_civitai_model(model_id, download_url, model_name)
+        _spawn_background(
+            download_mgr.download_civitai_model(model_id, download_url, model_name),
+            name=f"download-civitai:{model_id}",
         )
     else:
-        asyncio.create_task(
-            download_mgr.download_hf_model(model_id, model_name, variant)
+        _spawn_background(
+            download_mgr.download_hf_model(model_id, model_name, variant),
+            name=f"download-hf:{model_id}",
         )
 
     return {"status": "started", "model_id": model_id}
@@ -1455,9 +1481,9 @@ async def list_local_models():
     current = engine.current_model_id if engine else None
     if current:
         # engine stores the original HF id ("Lykon/dreamshaper-8") but
-        # DownloadManager rows use _safe_name ("Lykon--dreamshaper-8"). Normalize
+        # DownloadManager rows use safe_model_name ("Lykon--dreamshaper-8"). Normalize
         # so the is_loaded flag actually matches.
-        current = download_mgr._safe_name(current)
+        current = safe_model_name(current)
     return download_mgr.get_local_models(current_loaded_id=current)
 
 
@@ -1534,11 +1560,13 @@ def _is_allowed_preview_url(url: str) -> bool:
 async def get_model_preview(model_id: str):
     """Return preview image for a model. Caches locally after first fetch."""
 
-    # Check disk cache first
+    # Check disk cache first — stat the two known extensions instead of
+    # globbing the whole cache dir on every request (discover grid fan-out).
     safe = safe_model_name(model_id)
-    cached = list(PREVIEW_CACHE_DIR.glob(f"{safe}.*"))
-    if cached:
-        return FileResponse(cached[0], media_type="image/jpeg")
+    for ext in ("jpg", "png"):
+        cached = PREVIEW_CACHE_DIR / f"{safe}.{ext}"
+        if cached.exists():
+            return FileResponse(cached, media_type="image/jpeg")
 
     # Find preview_url from featured models (dict lookup)
     fm = _featured_by_id.get(model_id)
@@ -1646,7 +1674,8 @@ async def _fetch_text_capped(url: str) -> str | None:
 @app.get("/api/models/readme", response_model=ReadmeResponse)
 async def get_model_readme(model_id: str, source: str):
     """Fetch and cache the README for a model from HF or Civitai."""
-    cached = _read_cached_readme(model_id, source)
+    loop = asyncio.get_running_loop()
+    cached = await loop.run_in_executor(None, _read_cached_readme, model_id, source)
     if cached is not None:
         return ReadmeResponse(readme=cached[0], source=cached[1].get("source", source), cached=True)
 
@@ -1672,7 +1701,7 @@ async def get_model_readme(model_id: str, source: str):
             logger.debug("Civitai readme fetch failed for %s: %s", model_id, e)
 
     if readme:
-        _write_readme_cache(model_id, readme, source)
+        await loop.run_in_executor(None, _write_readme_cache, model_id, readme, source)
     return ReadmeResponse(readme=readme, source=source, cached=False)
 
 
@@ -2116,12 +2145,11 @@ def _validate_gallery_id(gallery_id: str) -> None:
         raise HTTPException(400, "Invalid gallery ID")
 
 
-@app.get("/api/gallery")
-async def list_gallery():
-    """List all gallery entries, newest first."""
+def _list_gallery_sync() -> list[dict]:
+    """Synchronous gallery scan — runs in executor to avoid blocking the loop."""
     if not GALLERY_DIR.exists():
         return []
-    entries = []
+    entries: list[dict] = []
     for meta_file in sorted(GALLERY_DIR.glob("*.json"), reverse=True):
         try:
             meta = json.loads(meta_file.read_text())
@@ -2130,6 +2158,12 @@ async def list_gallery():
         except Exception:
             continue
     return entries
+
+
+@app.get("/api/gallery")
+async def list_gallery():
+    """List all gallery entries, newest first."""
+    return await asyncio.get_running_loop().run_in_executor(None, _list_gallery_sync)
 
 
 @app.get("/api/gallery/{gallery_id}/image")

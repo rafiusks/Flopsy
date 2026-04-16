@@ -13,7 +13,6 @@ __all__ = [
     "restore_faces", "unload_face_restorer",
 ]
 
-import gc
 import logging
 import os
 import time
@@ -21,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from enum import Enum
 from typing import Callable
-from flopsy.utils import get_torch_device as _get_device, download_file as _download_file, patch_torchvision_compat
+from flopsy.utils import get_torch_device as _get_device, download_file as _download_file, patch_torchvision_compat, release_device_memory
 
 import numpy as np
 from PIL import Image
@@ -251,17 +250,7 @@ def unload_face_restorer(state: FaceRestoreState | None) -> None:
     if state is None:
         return
 
-    import torch
-
-    if state.device == "mps" and torch.backends.mps.is_available():
-        torch.mps.synchronize()
-
     del state.restorer
-    gc.collect()
-
-    if torch.backends.mps.is_available():
-        torch.mps.empty_cache()
-    elif torch.cuda.is_available():
-        torch.cuda.empty_cache()
+    release_device_memory(state.device, sync=True)
 
     logger.info("Face restorer unloaded")

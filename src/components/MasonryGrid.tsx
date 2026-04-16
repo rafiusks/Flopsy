@@ -120,12 +120,9 @@ export default function MasonryGrid({ entries, onSelect }: Props) {
         <GalleryCard
           key={entries[i].id}
           entry={entries[i]}
-          style={{
-            position: "absolute",
-            top: pos.top,
-            left: pos.left,
-            width: pos.width,
-          }}
+          top={pos.top}
+          left={pos.left}
+          width={pos.width}
           onSelect={onSelect}
         />
       ))}

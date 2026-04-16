@@ -3,7 +3,10 @@
     "swift-lsp@claude-plugins-official": false,
     "gopls-lsp@claude-plugins-official": false,
     "ruby-lsp@claude-plugins-official": false,
-    "serena@claude-plugins-official": false
+    "serena@claude-plugins-official": false,
+    "typescript-lsp@claude-plugins-official": true,
+    "rust-analyzer-lsp@claude-plugins-official": true,
+    "playwright@claude-plugins-official": false
   },
   "hooks": {
     "PostToolUse": [
@@ -23,6 +26,11 @@
             "type": "command",
             "command": "file=\"$CLAUDE_FILE_PATH\"; if [[ \"$file\" == */flopsy/*.py ]]; then /Users/rafael/Code/Flopsy/backend/.venv/bin/python -c 'from flopsy.server import app' 2>&1; fi",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/run-related-tests.sh\"",
+            "timeout": 60
           },
           {
             "type": "command",

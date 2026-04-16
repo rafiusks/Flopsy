@@ -11,17 +11,23 @@ import { truncate, modelBaseName } from "../lib/formatting";
 
 interface Props {
   entry: GalleryEntry;
-  style: React.CSSProperties;
+  top: number;
+  left: number;
+  width: number;
   onSelect: (entry: GalleryEntry) => void;
 }
 
-export default memo(function GalleryCard({ entry, style, onSelect }: Props) {
+export default memo(function GalleryCard({ entry, top, left, width, onSelect }: Props) {
   const aspectHeight = entry.width > 0 && entry.height > 0
     ? `${(entry.height / entry.width) * 100}%`
-    : "100%"; // 1:1 fallback for missing dimensions
+    : "100%";
 
   return (
-    <div role="listitem" style={style} className="masonry__item">
+    <div
+      role="listitem"
+      style={{ position: "absolute", top, left, width }}
+      className="masonry__item"
+    >
       <button
         className="masonry__card"
         onClick={() => onSelect(entry)}

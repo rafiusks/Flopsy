@@ -27,6 +27,8 @@ from huggingface_hub import (
 )
 from huggingface_hub.utils import RepositoryNotFoundError
 
+from .utils import safe_model_name
+
 logger = logging.getLogger("flopsy.sources")
 
 
@@ -732,11 +734,6 @@ class DownloadManager:
         self._civitai = CivitaiSource()
         self._progress_callbacks: list[Callable] = []
 
-    @staticmethod
-    def _safe_name(model_id: str) -> str:
-        """Convert model ID to a safe directory name."""
-        return model_id.replace("/", "--").replace(":", "--")
-
     def on_progress(self, callback: Callable[[DownloadTask], None]):
         """Register a progress callback."""
         self._progress_callbacks.append(callback)
@@ -933,7 +930,7 @@ class DownloadManager:
 
     def is_downloaded(self, model_id: str) -> bool:
         """Check if a model is fully downloaded locally (has actual model files)."""
-        model_path = self.models_dir / self._safe_name(model_id)
+        model_path = self.models_dir / safe_model_name(model_id)
         if not model_path.exists():
             return False
         # Must have actual model files, not just cache/metadata
@@ -944,7 +941,7 @@ class DownloadManager:
 
     def get_model_path(self, model_id: str) -> Path | None:
         """Get the local path for a downloaded model."""
-        model_path = self.models_dir / self._safe_name(model_id)
+        model_path = self.models_dir / safe_model_name(model_id)
         if model_path.exists():
             return model_path
         return None
@@ -1144,7 +1141,7 @@ class DownloadManager:
         self.active_downloads[model_id] = task
         self._notify(task)
 
-        dest = self.models_dir / self._safe_name(model_id)
+        dest = self.models_dir / safe_model_name(model_id)
         loop = asyncio.get_running_loop()
 
         try:
@@ -1228,7 +1225,7 @@ class DownloadManager:
         self.active_downloads[model_id] = task
         self._notify(task)
 
-        dest = self.models_dir / self._safe_name(model_id)
+        dest = self.models_dir / safe_model_name(model_id)
         dest.mkdir(parents=True, exist_ok=True)
 
         try:
@@ -1288,7 +1285,7 @@ class DownloadManager:
 
     def model_disk_usage(self, model_id: str) -> dict:
         """Get disk usage for a specific model (flopsy dir + HF cache)."""
-        safe_name = self._safe_name(model_id)
+        safe_name = safe_model_name(model_id)
         flopsy_path = self.models_dir / safe_name
         hf_cache_path = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{safe_name}"
 
@@ -1311,14 +1308,14 @@ class DownloadManager:
     def delete_model(self, model_id: str) -> bool:
         """Delete a downloaded model from disk (flopsy dir + HF cache)."""
         deleted = False
-        model_path = self.models_dir / self._safe_name(model_id)
+        model_path = self.models_dir / safe_model_name(model_id)
         if model_path.exists():
             shutil.rmtree(model_path)
             logger.info(f"Deleted model from flopsy: {model_id}")
             deleted = True
 
         # Also clean HF cache
-        safe_name = self._safe_name(model_id)
+        safe_name = safe_model_name(model_id)
         hf_cache_path = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{safe_name}"
         if hf_cache_path.exists():
             shutil.rmtree(hf_cache_path)

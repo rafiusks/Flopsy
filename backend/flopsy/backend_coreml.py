@@ -164,7 +164,7 @@ def load_model(model_id: str, compute_unit: str = "CPU_AND_GPU", on_progress=Non
         )
     except Exception:
         # If HF download fails, try loading from local flopsy models dir
-        local_path = Path.home() / ".flopsy" / "models" / model_id.replace("/", "--")
+        local_path = Path.home() / ".flopsy" / "models" / safe_model_name(model_id)
         pytorch_pipe = pipe_cls.from_pretrained(
             str(local_path),
             torch_dtype="auto",

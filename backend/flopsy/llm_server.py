@@ -215,6 +215,11 @@ class LLMServer:
             self._session = aiohttp.ClientSession()
         return self._session
 
+    def get_session(self) -> aiohttp.ClientSession:
+        """Shared aiohttp session for external callers (e.g. /ws/chat) so
+        llama-server sees a single connection pool."""
+        return self._get_session()
+
     async def check_health(self) -> str:
         """GET /health — returns status string ("ok", "loading", "error")."""
         async with self._get_session().get(f"{self.base_url}/health") as resp:

@@ -51,55 +51,6 @@ Legacy WebSocket: `ws://127.0.0.1:18423/ws/generate` (bridges to queue internall
 WebSocket chat stream: `ws://127.0.0.1:18423/ws/chat` (SSE proxy to llama-server)
 llama-server sidecar: `http://127.0.0.1:18424` (router mode, managed by Python backend, lazy-started on first chat use)
 
-## Key Files
-
-- `src/lib/api.ts` — Frontend API client (all backend communication)
-- `src/hooks/useBackend.ts` — React hooks: useBackendStatus, useHardware, useModels
-- `src/lib/formatting.ts` — Shared formatting utilities (truncate, modelBaseName, formatMB, acceleratorLabel, acceleratorColor, acceleratorEmoji, compatibilityColor)
-- `src/lib/storage.ts` — Typed localStorage helpers (`loadJSON<T>`, `saveJSON`) with swallowed errors
-- `src/components/Gallery.tsx` — Gallery container: selectedId state swap between MasonryGrid and GalleryDetail, scroll position preservation
-- `src/components/MasonryGrid.tsx` — JS-computed masonry layout (shortest-column placement, ResizeObserver, responsive 2/3/4 columns)
-- `src/components/GalleryCard.tsx` — Single masonry card with hover overlay (prompt + params)
-- `src/components/GalleryDetail.tsx` — Page takeover detail view: full-size image, metadata panel, post-processing (upscale/faces/enhance), keyboard nav
-- `backend/flopsy/hardware.py` — GPU/VRAM detection logic
-- `backend/flopsy/engine.py` — Dispatch orchestrator: picks backend, resolution clamping, gallery saving
-- `backend/flopsy/backend_mlx.py` — MLX/mflux backend for FLUX and Z-Image models on Apple Silicon
-- `backend/flopsy/backend_diffusers.py` — Diffusers backend with MPS/CUDA optimizations
-- `backend/flopsy/job_queue.py` — Job queue: QueueManager, worker loop, WebSocket broadcasting
-- `backend/flopsy/job_store.py` — SQLite persistence for job history and crash recovery
-- `backend/flopsy/server.py` — FastAPI routes + WebSocket handler, entry point (`flopsy-backend` CLI)
-- `backend/flopsy/sources.py` — Model sources (HF/Civitai), download manager, featured models registry
-- `backend/flopsy/backend_coreml.py` — Core ML backend for SD/SDXL on Apple Silicon (~25% faster than MPS)
-- `backend/flopsy/coreml_convert.py` — Diffusers → Core ML conversion utility
-- `backend/flopsy/benchmark.py` — Inference benchmark harness (CLI + API)
-- `backend/flopsy/upscaler.py` — Real-ESRGAN + SwinIR super-resolution upscaling with tile mode
-- `backend/flopsy/face_restore.py` — GFPGAN face restoration with MPS fallback
-- `backend/flopsy/utils.py` — Shared utilities (get_torch_device, download_file, expand_prompt_variables for `$name` → `{val|val}` rewriting, expand_prompt_wildcards for A1111-style `{a|b|c}` syntax)
-- `backend/flopsy/log_stream.py` — WebSocket log stream: captures Python log records, ring buffer (200 lines), broadcasts to /ws/logs clients
-- `src/hooks/useJobQueue.ts` — Job queue WebSocket hook (submit, cancel, progress)
-- `src/hooks/useBackendLogs.ts` — Log stream WebSocket hook (backfill + live, 500 line cap)
-- `src/components/BackendConsole.tsx` — Console tab: real-time backend log viewer with module/level filter pills, auto-scroll
-- `src/components/QueuePanel.tsx` — Floating queue status panel with progress and cancel
-- `src/components/Icon.tsx` — Inline SVG icon component with path data lookup
-- `src/components/IconRail.tsx` — Expandable vertical nav sidebar (collapsed icons / expanded labels)
-- `src/components/TopBar.tsx` — Window chrome: drag region, sidebar toggle, centered title
-- `src/components/ModelDropdown.tsx` — Custom ARIA combobox for model selection (keyboard nav, click-outside)
-- `src/components/GenerateView.tsx` — Prompt form, canvas with live generation progress/preview, example prompts
-- `src/components/SettingsPanel.tsx` — Model selector (dropdown + eject), aspect ratio, size multiplier, steps/CFG/seed
-- `src-tauri/tauri.conf.json` — Tauri config, overlay title bar, traffic light positioning
-- `backend/flopsy/library.py` — LibraryManager (JSON-backed variables + saved prompts), `atomic_write_json` helper with parent-dir fsync, variable CRUD, saved prompt CRUD, `rename_variable` with cascade (rewrites `$refs` in saved prompts), `import_library` with replace/merge modes
-- `src/components/Library.tsx` — Library tab shell with Variables / Saved Prompts sub-tabs, Export/Import buttons (Tauri dialog + fs), empty states
-- `src/components/VariableEditor.tsx` — Two-column variable list + editor with inline validation and focus-on-Cancel delete confirmation
-- `src/components/SavedPromptEditor.tsx` — Two-column saved prompt list + detail view with copy-to-clipboard, load-into-generate, settings pills, delete confirmation
-- `src/components/PromptAutocomplete.tsx` — Generic WAI-ARIA combobox dropdown (reused across stages), caret-anchored positioning
-- `src/lib/caret-position.ts` — Vendored mirrored-div caret-to-pixel algorithm (historical `textarea-caret-position` npm package is unmaintained)
-- `src/hooks/useLibrary.ts` — Library client hook with React 19 `useOptimistic` + `useTransition` (no auto-rollback; error path toasts + refetch)
-- `src/lib/parsePins.ts` — Extracts inline `$name=value` pin syntax from prompt templates, returns cleaned prompt + pins map for backend
-- `backend/flopsy/llm_server.py` — LLMServer class: llama-server subprocess lifecycle, health polling, model load/unload proxy, shared aiohttp session
-- `src/components/ChatView.tsx` — Chat tab: model picker, message list, streaming display, three empty states (no binary, no models, no model loaded)
-- `src/components/ChatMarkdown.tsx` — Lazy-loaded react-markdown + rehype-sanitize for LLM output (separate from ModelCardReadme — no img/link allowlist)
-- `src/hooks/useChat.ts` — Chat WebSocket hook (token streaming, cancel, tok/s)
-
 ## Backend Management
 
 The Tauri shell auto-spawns the Python backend on startup (`src-tauri/src/lib.rs`) and kills it on exit. The backend path is baked in via `CARGO_MANIFEST_DIR` in debug builds; release builds must set `FLOPSY_BACKEND` explicitly.
@@ -148,6 +99,7 @@ The `api-contract-checker` agent can verify this.
 - Tauri uses overlay title bar (`titleBarStyle: "Overlay"`) — sidebar toggle in TopBar clears traffic lights via `trafficLightPosition` in tauri.conf.json
 - `@tauri-apps/plugin-os` required for macOS detection (platform check adds `app--macos` body class)
 - Plain `cargo build` in `src-tauri/` produces a binary that still expects Vite at `:1420` — Tauri only picks `frontendDist` when built via `tauri build`. For a self-contained debug binary use `./build-and-run.sh` (wraps `tauri build --debug --no-bundle`).
+- Fire-and-forget asyncio tasks in `server.py` go through `_spawn_background(coro, name=...)` — keeps a strong ref so tasks aren't GC'd mid-flight, and logs exceptions instead of swallowing them. Don't call `asyncio.create_task()` directly for background work
 
 ### Inference
 - All GPU work runs through a single-thread `ThreadPoolExecutor` owned by `QueueManager` — never call blocking PyTorch code directly in async routes
@@ -203,8 +155,7 @@ The `api-contract-checker` agent can verify this.
 - `basicsr`/`realesrgan`/`gfpgan` import `torchvision.transforms.functional_tensor` (removed in torchvision 0.18+). Monkey-patched via `sys.modules` at top of `upscaler.py` and `face_restore.py` -- must run before any basicsr import
 
 ### Memory Management
-- `torch.mps.empty_cache()` called after every generation in `backend_diffusers.py` — without this, Metal retains intermediate tensors and subsequent generations slow dramatically
-- `gc.collect()` runs after generation in both `backend_diffusers.py` and `engine.py` to free PIL images and base64 buffers
+- `release_device_memory(device, *, sync=False)` in utils.py is the single entry point for `gc.collect` + device cache clear. Skipping it after generation lets Metal retain intermediate tensors and the next gen runs slower. Pass `sync=True` to add `torch.mps.synchronize()` first (required by upscaler/face_restore unload paths)
 - `preview_b64` cleared from job objects after completion in `job_queue.py` to prevent accumulation
 
 ### Aspect Ratio System (Frontend)
@@ -255,7 +206,7 @@ The `api-contract-checker` agent can verify this.
 - Model IDs in llama-server API = GGUF filename minus `.gguf` extension. `load_model("foo.Q4_K_M.gguf")` sends `{"model": "foo.Q4_K_M"}`
 - GGUF files stored at `~/.flopsy/models/gguf/`, auto-discovered by llama-server's `--models-dir`
 - GPU sharing: QueueManager calls `llm_server.unload_model()` before every image gen job. Chat model does NOT auto-reload after — user re-triggers
-- LLMServer uses a shared `aiohttp.ClientSession` (created in `start()`, closed in `stop()`). Don't create per-request sessions
+- LLMServer uses a shared `aiohttp.ClientSession` (created in `start()`, closed in `stop()`). External callers (e.g. /ws/chat) reuse it via `llm.get_session()` — don't open per-request sessions
 - `api_key` generated via `secrets.token_urlsafe(32)` in memory only. Access via `llm.auth_headers()` (public method)
 - Status endpoint queries llama-server `/models` for actual loaded state, not client-side `_loaded_model` tracking
 - `list_repo_tree` (HF API for GGUF listing) is blocking — must run in `run_in_executor`
@@ -268,7 +219,7 @@ The `api-contract-checker` agent can verify this.
 - Tauri CSP in `src-tauri/tauri.conf.json` explicitly allows `https://huggingface.co`, `https://cdn-lfs.huggingface.co`, `https://civitai.com`, `https://image.civitai.com` under `img-src`. Adding a new image source means updating the CSP
 - `ModelCardReadme` is `React.lazy()`-loaded so `react-markdown` + `rehype-sanitize` ship only when a card opens. The wrapper exists because `React.lazy` requires a default export — sanitization schema is encapsulated there so callers can't bypass it
 - `library_state.json` at `~/.flopsy/library_state.json` tracks per-model `last_used` timestamps. Touched at the route layer in `/api/model/load` (NOT inside `engine.load_model`) so engine logic stays testable without filesystem state
-- `LocalModelInfo.is_loaded` comparison normalizes `engine.current_model_id` via `download_mgr._safe_name()` because the engine stores HF repo ids (`org/repo`) but local dirs use safe names (`org--repo`)
+- `LocalModelInfo.is_loaded` comparison normalizes `engine.current_model_id` via `safe_model_name()` from utils because the engine stores HF repo ids (`org/repo`) but local dirs use safe names (`org--repo`)
 
 ## Search scope
 
