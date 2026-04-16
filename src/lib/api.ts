@@ -330,6 +330,51 @@ export interface EnhanceResult {
   upscaler_model_used: string | null;
 }
 
+// ── Chat ──────────────────────────────────────────────────────
+
+export interface ChatStatus {
+  available: boolean;
+  server_running: boolean;
+  loaded_model: string | null;
+  health: "ok" | "loading" | "error";
+}
+
+export interface ChatModelEntry {
+  filename: string;
+  size_bytes: number;
+  status: string;
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant" | "system";
+  content: string;
+}
+
+export interface ChatTokenEvent {
+  event: "token";
+  content: string;
+}
+
+export interface ChatDoneEvent {
+  event: "done";
+  usage: { prompt_tokens: number; completion_tokens: number };
+  timings: { tokens_per_second: number };
+}
+
+export interface ChatErrorEvent {
+  event: "error";
+  message: string;
+}
+
+export type ChatEvent = ChatTokenEvent | ChatDoneEvent | ChatErrorEvent;
+
+export interface GGUFFile {
+  filename: string;
+  size_bytes: number;
+  recommended: boolean;
+  ram_estimate_mb: number;
+}
+
 export const api = {
   health: () => request<{ status: string; version: string }>("/api/health"),
   getHardware: () => request<HardwareProfile>("/api/hardware"),
@@ -544,6 +589,30 @@ export const api = {
       request("/api/library/import", {
         method: "POST",
         body: JSON.stringify({ mode, data }),
+      }),
+  },
+
+  // ── Chat ──────────────────────────────────────────────────────
+  chat: {
+    getStatus: () =>
+      request<ChatStatus>("/api/chat/status"),
+    getModels: () =>
+      request<ChatModelEntry[]>("/api/chat/models"),
+    loadModel: (filename: string) =>
+      request<{ status: string; model: string }>("/api/chat/models/load", {
+        method: "POST",
+        body: JSON.stringify({ filename }),
+      }),
+    unloadModel: () =>
+      request<{ status: string }>("/api/chat/models/unload", {
+        method: "POST",
+      }),
+    getGGUFFiles: (modelId: string) =>
+      request<GGUFFile[]>(`/api/chat/gguf-files?model_id=${encodeURIComponent(modelId)}`),
+    download: (repoId: string, filename: string) =>
+      request<{ status: string; filename?: string }>("/api/chat/download", {
+        method: "POST",
+        body: JSON.stringify({ repo_id: repoId, filename }),
       }),
   },
 };
