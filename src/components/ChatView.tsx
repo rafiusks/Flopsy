@@ -35,7 +35,6 @@ export default function ChatView() {
     cancelGeneration,
   } = useChat();
 
-  // Fetch status + models on mount
   useEffect(() => {
     const fetchStatus = async () => {
       try {
@@ -56,12 +55,10 @@ export default function ChatView() {
     fetchStatus();
   }, []);
 
-  // Auto-scroll to bottom
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, streamingContent]);
 
-  // When generation finishes, capture the assistant message
   useEffect(() => {
     if (prevGeneratingRef.current && !isGenerating && streamingContent) {
       setMessages((prev) => [
@@ -77,7 +74,6 @@ export default function ChatView() {
     prevGeneratingRef.current = isGenerating;
   }, [isGenerating, streamingContent]);
 
-  // Load model handler
   const handleLoadModel = useCallback(async (filename: string) => {
     setIsModelLoading(true);
     setError(null);
@@ -104,7 +100,6 @@ export default function ChatView() {
     }
   }, []);
 
-  // Unload model handler
   const handleUnloadModel = useCallback(async () => {
     try {
       await api.chat.unloadModel();
@@ -114,7 +109,6 @@ export default function ChatView() {
     }
   }, []);
 
-  // Send message handler
   const handleSend = useCallback(() => {
     const text = inputText.trim();
     if (!text || isGenerating || !loadedModel) return;
@@ -136,7 +130,6 @@ export default function ChatView() {
     sendMessage(chatMessages);
   }, [inputText, isGenerating, loadedModel, messages, sendMessage]);
 
-  // Keyboard handler for textarea
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -144,7 +137,6 @@ export default function ChatView() {
     }
   };
 
-  // Format file size
   const formatSize = (bytes: number) => {
     const gb = bytes / (1024 * 1024 * 1024);
     return gb >= 1
@@ -173,7 +165,6 @@ export default function ChatView() {
   // ── Main layout ───────────────────────────────────────────
   return (
     <div className="chat-view">
-      {/* Top bar */}
       <div className="chat-view__topbar">
         <select
           className="chat-view__model-select"
@@ -215,7 +206,6 @@ export default function ChatView() {
 
       {error && <div className="chat-view__error">{error}</div>}
 
-      {/* Messages */}
       <div className="chat-view__messages">
         {messages.length === 0 && !isGenerating && loadedModel && (
           <div className="chat-view__welcome">
@@ -255,7 +245,6 @@ export default function ChatView() {
           </div>
         ))}
 
-        {/* Live streaming bubble */}
         {isGenerating && streamingContent && (
           <div className="chat-view__bubble chat-view__bubble--assistant">
             <Suspense fallback={<span>{streamingContent}</span>}>
@@ -264,14 +253,12 @@ export default function ChatView() {
           </div>
         )}
 
-        {/* Generating indicator when no content yet */}
         {isGenerating && !streamingContent && (
           <div className="chat-view__bubble chat-view__bubble--assistant chat-view__bubble--thinking">
             <span className="chat-view__dots">...</span>
           </div>
         )}
 
-        {/* tok/s display */}
         {tokensPerSecond !== null && !isGenerating && messages.length > 0 && (
           <div className="chat-view__tps">
             {tokensPerSecond.toFixed(1)} tok/s
@@ -281,7 +268,6 @@ export default function ChatView() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input bar */}
       <div className="chat-view__inputbar">
         <textarea
           ref={textareaRef}
@@ -313,7 +299,6 @@ export default function ChatView() {
         )}
       </div>
 
-      {/* Loading overlay */}
       {isModelLoading && (
         <div className="chat-view__loading-overlay">
           <div className="chat-view__loading-spinner" />

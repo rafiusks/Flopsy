@@ -199,15 +199,7 @@ class QueueManager:
         model_name = self._llm_server.loaded_model
         logger.info("Unloading chat model %s before GPU job", model_name)
         await self._llm_server.unload_model()
-
-        # Poll until model is actually unloaded (up to 10s)
-        for _ in range(20):
-            if not self._llm_server.loaded_model:
-                logger.info("Chat model unloaded successfully")
-                return
-            await asyncio.sleep(0.5)
-
-        logger.warning("Chat model may not have fully unloaded after 10s")
+        logger.info("Chat model unloaded")
 
     # ── Lifecycle ──────────────────────────────────────────────────
 

@@ -98,6 +98,7 @@ class LLMServer:
 
         self._process: asyncio.subprocess.Process | None = None
         self._loaded_model: str | None = None
+        self._session: aiohttp.ClientSession | None = None
         self._stdout_task: asyncio.Task | None = None
         self._stderr_task: asyncio.Task | None = None
         self._exit_task: asyncio.Task | None = None
@@ -159,6 +160,7 @@ class LLMServer:
             self._stream_output(self._process.stderr, "stderr")
         )
         self._exit_task = asyncio.create_task(self._monitor_exit())
+        self._session = aiohttp.ClientSession()
 
         await self._wait_for_healthy()
 
@@ -193,8 +195,11 @@ class LLMServer:
                 except (asyncio.CancelledError, Exception):
                     pass
 
+        if self._session:
+            await self._session.close()
         self._process = None
         self._loaded_model = None
+        self._session = None
         self._stdout_task = None
         self._stderr_task = None
         self._exit_task = None
@@ -203,12 +208,17 @@ class LLMServer:
 
     # -- HTTP API methods ----------------------------------------------------
 
+    def _get_session(self) -> aiohttp.ClientSession:
+        """Return shared HTTP session, creating one if needed (pre-start calls)."""
+        if self._session is None:
+            self._session = aiohttp.ClientSession()
+        return self._session
+
     async def check_health(self) -> str:
         """GET /health — returns status string ("ok", "loading", "error")."""
-        async with aiohttp.ClientSession() as session:
-            async with session.get(f"{self.base_url}/health") as resp:
-                data = await resp.json()
-                return data.get("status", "error")
+        async with self._get_session().get(f"{self.base_url}/health") as resp:
+            data = await resp.json()
+            return data.get("status", "error")
 
     async def load_model(self, filename: str) -> dict:
         """POST /models/load — load a GGUF model by filename.
@@ -217,37 +227,34 @@ class LLMServer:
         extension), not by filepath.
         """
         model_id = filename.removesuffix(".gguf")
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                f"{self.base_url}/models/load",
-                headers=self._auth_headers(),
-                json={"model": model_id},
-            ) as resp:
-                resp.raise_for_status()
-                self._loaded_model = filename
-                return await resp.json()
+        async with self._get_session().post(
+            f"{self.base_url}/models/load",
+            headers=self.auth_headers(),
+            json={"model": model_id},
+        ) as resp:
+            resp.raise_for_status()
+            self._loaded_model = filename
+            return await resp.json()
 
     async def unload_model(self) -> dict:
         """POST /models/unload — unload the current model."""
         model_id = (self._loaded_model or "").removesuffix(".gguf")
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                f"{self.base_url}/models/unload",
-                headers=self._auth_headers(),
-                json={"model": model_id} if model_id else None,
-            ) as resp:
-                resp.raise_for_status()
-                self._loaded_model = None
-                return await resp.json()
+        async with self._get_session().post(
+            f"{self.base_url}/models/unload",
+            headers=self.auth_headers(),
+            json={"model": model_id} if model_id else None,
+        ) as resp:
+            resp.raise_for_status()
+            self._loaded_model = None
+            return await resp.json()
 
     async def get_models(self) -> dict:
         """GET /models — list available models."""
-        async with aiohttp.ClientSession() as session:
-            async with session.get(
-                f"{self.base_url}/models",
-                headers=self._auth_headers(),
-            ) as resp:
-                return await resp.json()
+        async with self._get_session().get(
+            f"{self.base_url}/models",
+            headers=self.auth_headers(),
+        ) as resp:
+            return await resp.json()
 
     # -- Internal ------------------------------------------------------------
 
@@ -301,6 +308,6 @@ class LLMServer:
         else:
             logger.info("llama-server exited normally")
 
-    def _auth_headers(self) -> dict[str, str]:
+    def auth_headers(self) -> dict[str, str]:
         """Return Bearer auth headers for llama-server API calls."""
         return {"Authorization": f"Bearer {self.api_key}"}

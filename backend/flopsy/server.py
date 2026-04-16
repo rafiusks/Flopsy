@@ -750,7 +750,7 @@ async def chat_ws(websocket: WebSocket):
                     async with session.post(
                         f"{llm.base_url}/v1/chat/completions",
                         json=payload,
-                        headers={"Authorization": f"Bearer {llm.api_key}"},
+                        headers=llm.auth_headers(),
                     ) as resp:
                         if resp.status == 503:
                             await websocket.send_json({"event": "error", "message": "Model not loaded"})
@@ -2144,21 +2144,28 @@ async def chat_status(request: Request):
         return ChatStatusResponse(available=False, server_running=False, loaded_model=None, health="error")
     if not llm.is_running:
         return ChatStatusResponse(available=True, server_running=False, loaded_model=None, health="error")
-    try:
-        health = await llm.check_health()
-    except Exception:
-        health = "error"
-    # Check actual loaded model from llama-server (not client-side tracking)
+    # Parallel health + models check
+    health = "error"
     loaded_model = None
     try:
-        models_resp = await llm.get_models()
-        for m in models_resp.get("data", []):
-            status_val = m.get("status", {})
-            if isinstance(status_val, dict):
-                status_val = status_val.get("value", "")
-            if status_val == "loaded":
-                loaded_model = m.get("id", "") + ".gguf"
-                break
+        health_coro = llm.check_health()
+        models_coro = llm.get_models()
+        health_result, models_resp = await asyncio.gather(
+            health_coro, models_coro, return_exceptions=True,
+        )
+        if isinstance(health_result, str):
+            health = health_result
+        if isinstance(models_resp, dict):
+            for m in models_resp.get("data", []):
+                # llama-server returns status as either a string or {value: str}
+                status_val = m.get("status", {})
+                if isinstance(status_val, dict):
+                    status_val = status_val.get("value", "")
+                if status_val == "loaded":
+                    loaded_model = m.get("id", "") + ".gguf"
+                    break
+        if loaded_model is None:
+            loaded_model = llm.loaded_model
     except Exception:
         loaded_model = llm.loaded_model
     return ChatStatusResponse(
@@ -2227,7 +2234,7 @@ async def chat_gguf_files(model_id: str):
     """List GGUF files in a HuggingFace repo with sizes and recommendations."""
     from huggingface_hub import list_repo_tree
 
-    try:
+    def _list():
         files = []
         for item in list_repo_tree(model_id):
             if hasattr(item, "rfilename") and item.rfilename.endswith(".gguf"):
@@ -2240,24 +2247,28 @@ async def chat_gguf_files(model_id: str):
                 })
         files.sort(key=lambda f: f["size_bytes"])
         return files
+
+    try:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, _list)
     except Exception as e:
         raise HTTPException(status_code=404, detail=f"Could not list files: {e}")
 
 
-@app.post("/api/chat/download")
-async def chat_download_gguf(body: dict):
-    """Download a single GGUF file from HuggingFace."""
-    repo_id = body.get("repo_id", "")
-    filename = body.get("filename", "")
-    if not repo_id or not filename:
-        raise HTTPException(status_code=400, detail="repo_id and filename required")
+class ChatDownloadRequest(BaseModel):
+    repo_id: str
+    filename: str
 
+
+@app.post("/api/chat/download")
+async def chat_download_gguf(body: ChatDownloadRequest):
+    """Download a single GGUF file from HuggingFace."""
     gguf_dir = Path.home() / ".flopsy" / "models" / "gguf"
     gguf_dir.mkdir(parents=True, exist_ok=True)
-    target = gguf_dir / filename
+    target = gguf_dir / body.filename
 
     if target.exists():
-        return {"status": "exists", "filename": filename}
+        return {"status": "exists", "filename": body.filename}
 
     from huggingface_hub import hf_hub_download
 
@@ -2265,13 +2276,13 @@ async def chat_download_gguf(body: dict):
     await loop.run_in_executor(
         None,
         lambda: hf_hub_download(
-            repo_id,
-            filename,
+            body.repo_id,
+            body.filename,
             local_dir=str(gguf_dir),
             local_dir_use_symlinks=False,
         ),
     )
-    return {"status": "downloaded", "filename": filename}
+    return {"status": "downloaded", "filename": body.filename}
 
 
 def main():
