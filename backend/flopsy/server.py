@@ -689,6 +689,130 @@ async def logs_ws(websocket: WebSocket):
         unregister_client(client_queue)
 
 
+# ── Chat WebSocket (SSE→WS proxy) ──────────────────────────────────
+
+@app.websocket("/ws/chat")
+async def chat_ws(websocket: WebSocket):
+    """Streaming chat via WebSocket. Proxies to llama-server SSE."""
+    await websocket.accept()
+
+    llm: LLMServer | None = getattr(app.state, "llm_server", None)
+    if not llm or not llm.is_running:
+        await websocket.send_json({"event": "error", "message": "Chat server not running"})
+        await websocket.close()
+        return
+
+    try:
+        while True:
+            # Wait for a chat request
+            try:
+                data = await websocket.receive_json()
+            except Exception:
+                break
+
+            if data.get("event") == "cancel":
+                continue
+
+            messages = data.get("messages", [])
+            if not messages:
+                await websocket.send_json({"event": "error", "message": "No messages provided"})
+                continue
+
+            # Set up cancellation for this generation
+            cancel_event = asyncio.Event()
+
+            async def watch_cancel():
+                try:
+                    while True:
+                        msg = await websocket.receive_json()
+                        if msg.get("event") == "cancel":
+                            cancel_event.set()
+                            return
+                except Exception:
+                    cancel_event.set()
+
+            cancel_task = asyncio.create_task(watch_cancel())
+
+            # Build llama-server request
+            payload = {
+                "messages": messages,
+                "stream": True,
+            }
+            if "temperature" in data:
+                payload["temperature"] = data["temperature"]
+            if "max_tokens" in data:
+                payload["max_tokens"] = data["max_tokens"]
+            if llm.loaded_model:
+                payload["model"] = llm.loaded_model
+
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.post(
+                        f"{llm.base_url}/v1/chat/completions",
+                        json=payload,
+                        headers={"Authorization": f"Bearer {llm.api_key}"},
+                    ) as resp:
+                        if resp.status == 503:
+                            await websocket.send_json({"event": "error", "message": "Model not loaded"})
+                            continue
+                        if resp.status != 200:
+                            await websocket.send_json({"event": "error", "message": f"llama-server error: {resp.status}"})
+                            continue
+
+                        async for line_bytes in resp.content:
+                            if cancel_event.is_set():
+                                break
+                            line = line_bytes.decode("utf-8", errors="replace").strip()
+                            if not line.startswith("data: "):
+                                continue
+                            data_str = line[6:]
+                            if data_str == "[DONE]":
+                                break
+                            try:
+                                chunk = json.loads(data_str)
+                            except json.JSONDecodeError:
+                                continue
+                            choices = chunk.get("choices", [])
+                            if not choices:
+                                continue
+                            choice = choices[0]
+                            delta = choice.get("delta", {})
+                            content = delta.get("content")
+                            finish_reason = choice.get("finish_reason")
+                            if content:
+                                await websocket.send_json({"event": "token", "content": content})
+                            if finish_reason:
+                                usage = chunk.get("usage", {})
+                                timings = chunk.get("timings", {})
+                                tps = timings.get("predicted_per_second", 0)
+                                await websocket.send_json({
+                                    "event": "done",
+                                    "usage": {
+                                        "prompt_tokens": usage.get("prompt_tokens", 0),
+                                        "completion_tokens": usage.get("completion_tokens", 0),
+                                    },
+                                    "timings": {"tokens_per_second": round(tps, 1)},
+                                })
+                                break
+
+            except aiohttp.ClientError as e:
+                await websocket.send_json({"event": "error", "message": f"Connection error: {e}"})
+
+            finally:
+                cancel_task.cancel()
+
+            if cancel_event.is_set():
+                await websocket.send_json({"event": "done", "usage": {}, "timings": {"tokens_per_second": 0}})
+
+    except Exception:
+        pass
+    finally:
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+
+
 # ── Queue REST endpoints ──────────────────────────────────────────
 
 class SubmitJobRequest(BaseModel):
