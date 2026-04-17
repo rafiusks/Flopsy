@@ -235,7 +235,7 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
           {isModelLoading
             ? "Loading model..."
             : loadedModel
-              ? `${loadedModel}`
+              ? "Ready"
               : "No model loaded"}
         </span>
       </div>
@@ -243,6 +243,7 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
       {error && <div className="chat-view__error">{error}</div>}
 
       <div className="chat-view__messages">
+        <div className="chat-view__stream">
         {messages.length === 0 && !isGenerating && loadedModel && (
           <div className="chat-view__welcome">
             <p>Model loaded. Start chatting!</p>
@@ -306,6 +307,7 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
         )}
 
         <div ref={messagesEndRef} />
+        </div>
       </div>
 
       <div className="chat-view__inputbar">

@@ -1,28 +1,36 @@
 /**
  * Markdown renderer for chat messages.
  *
- * Lazy-loaded via React.lazy() from ChatView so the ~60 KB min+gzip of
- * react-markdown + rehype-sanitize only ships when the user opens the
- * Chat tab. Follows the same pattern as ModelCardReadme.tsx.
- *
- * The sanitize schema is intentionally strict — chat messages may
- * eventually include pasted content or model output that could contain
- * unsafe HTML. The schema whitelists tables and code blocks.
+ * Lazy-loaded via React.lazy() from ChatView so react-markdown +
+ * rehype-sanitize + KaTeX (~250 KB total) only ship when the user opens
+ * the Chat tab. Same pattern as ModelCardReadme.tsx.
  */
 
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import "katex/dist/katex.min.css";
 
+// KaTeX emits <span class="katex">…</span> trees with className/style.
+// Allow span+className everywhere and the math-related tags KaTeX uses.
 const SCHEMA = {
   ...defaultSchema,
   tagNames: [
     ...(defaultSchema.tagNames ?? []),
     "table", "thead", "tbody", "tr", "th", "td",
     "code", "pre",
+    "span", "math", "semantics", "mrow", "mi", "mn", "mo", "msup", "msub",
+    "annotation", "mfrac", "msqrt", "mtext",
   ],
   attributes: {
     ...defaultSchema.attributes,
     code: [["className"]],
+    span: [["className"], ["style"]],
+    div: [["className"], ["style"]],
+    th: [...(defaultSchema.attributes?.th ?? []), ["align"]],
+    td: [...(defaultSchema.attributes?.td ?? []), ["align"]],
   },
   protocols: {
     ...defaultSchema.protocols,
@@ -36,7 +44,10 @@ interface Props {
 
 export default function ChatMarkdown({ content }: Props) {
   return (
-    <ReactMarkdown rehypePlugins={[[rehypeSanitize, SCHEMA]]}>
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[rehypeKatex, [rehypeSanitize, SCHEMA]]}
+    >
       {content}
     </ReactMarkdown>
   );
