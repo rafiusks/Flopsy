@@ -5,8 +5,9 @@
  * with position indicators, and auto-hides when the queue is empty.
  */
 
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { QueueJob } from "@/hooks/useJobQueue";
+import { useDownloads, isActiveGgufDownload } from "@/hooks/useDownloads";
 import { api, DownloadTask } from "@/lib/api";
 import { truncate } from "@/lib/formatting";
 
@@ -26,29 +27,11 @@ export default function QueuePanel({
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const [downloads, setDownloads] = useState<DownloadTask[]>([]);
+  const { tasks } = useDownloads();
+  const downloads = useMemo(() => tasks.filter(isActiveGgufDownload), [tasks]);
 
   useEffect(() => {
     panelRef.current?.focus();
-  }, []);
-
-  // Poll /api/downloads for active GGUF downloads
-  useEffect(() => {
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const all = await api.getDownloads();
-        if (!cancelled) {
-          setDownloads(all.filter((d) =>
-            d.model_id.length === 36 && // UUID — GGUF downloads use UUID as model_id
-            (d.status === "downloading" || d.status === "queued")
-          ));
-        }
-      } catch { /* ignore */ }
-    };
-    poll();
-    const interval = setInterval(poll, 2000);
-    return () => { cancelled = true; clearInterval(interval); };
   }, []);
 
   useEffect(() => {

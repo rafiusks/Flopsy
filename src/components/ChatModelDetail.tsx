@@ -5,9 +5,10 @@
  * compatibility badges, download actions.
  */
 
-import { lazy, Suspense, useEffect, useRef, useState, useCallback } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { api, ChatDiscoverModel, GGUFFile, DownloadTask } from "../lib/api";
 import { formatMB, modelBaseName } from "../lib/formatting";
+import { useDownloads } from "../hooks/useDownloads";
 import { AppSection } from "./IconRail";
 
 const ModelCardReadme = lazy(() => import("./ModelCardReadme"));
@@ -51,39 +52,33 @@ export default function ChatModelDetail({ model, onNavigate }: Props) {
   const [filesLoading, setFilesLoading] = useState(true);
   const [readme, setReadme] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<Set<string>>(new Set());
-  const [dlProgress, setDlProgress] = useState<Map<string, DownloadTask>>(new Map());
   const mountedRef = useRef(true);
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
 
-  // Poll download progress while any file is queued/downloading
+  const { tasks: allDownloads } = useDownloads();
+  const dlProgress = useMemo(() => {
+    const map = new Map<string, DownloadTask>();
+    for (const t of allDownloads) {
+      if (downloading.has(t.model_name)) map.set(t.model_name, t);
+    }
+    return map;
+  }, [allDownloads, downloading]);
+
   useEffect(() => {
     if (downloading.size === 0) return;
+    const isTerminal = (s: string) => s === "completed" || s === "failed" || s === "cancelled";
+    const allDone = [...downloading].every((fn) => {
+      const task = dlProgress.get(fn);
+      return task !== undefined && isTerminal(task.status);
+    });
+    if (!allDone) return;
+    setDownloading(new Set());
     let cancelled = false;
-    const poll = async () => {
-      try {
-        const tasks = await api.getDownloads();
-        if (cancelled) return;
-        const map = new Map<string, DownloadTask>();
-        for (const t of tasks) {
-          if (downloading.has(t.model_name)) map.set(t.model_name, t);
-        }
-        setDlProgress(map);
-        // If all completed, refresh file list and clear downloading set
-        const allDone = [...downloading].every((fn) => {
-          const task = map.get(fn);
-          return task && (task.status === "completed" || task.status === "failed" || task.status === "cancelled");
-        });
-        if (allDone) {
-          setDownloading(new Set());
-          const updated = await api.chat.getGGUFFiles(model.id);
-          if (!cancelled) setFiles(updated.files);
-        }
-      } catch { /* ignore poll errors */ }
-    };
-    poll();
-    const interval = setInterval(poll, 2000);
-    return () => { cancelled = true; clearInterval(interval); };
-  }, [downloading, model.id]);
+    api.chat.getGGUFFiles(model.id)
+      .then((r) => { if (!cancelled) setFiles(r.files); })
+      .catch(() => { /* ignore */ });
+    return () => { cancelled = true; };
+  }, [downloading, dlProgress, model.id]);
 
   // Fetch files + README in parallel
   useEffect(() => {

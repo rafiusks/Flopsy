@@ -181,6 +181,7 @@ The `api-contract-checker` agent can verify this.
 - When downloading HF models, must pass `variant="fp16"` to `from_pretrained` if fp16 weight files were downloaded
 - File download filter must not exclude `.txt` files (tokenizer needs `merges.txt`)
 - Featured models with non-standard repo layouts need `precomputed_variants` in sources.py
+- `src/hooks/useDownloads.ts` is the shared `/api/downloads` subscription. Module-level singleton — one 2s poll serves all subscribers, visibility-paused, snapshot-guarded. Callers get `{ tasks, refresh }` and filter as needed (`isActiveGgufDownload` is the canonical active-GGUF predicate — don't re-inline `length === 36 && status === ...`). Never re-introduce per-component `api.getDownloads()` polling
 
 ### Prompt Library
 - Backing store: `~/.flopsy/library.json` (human-readable, shareable). Broken files are renamed to `library.json.broken-{timestamp}` on load failure — never overwritten — and the backend starts with an empty in-memory library plus a loud warning log

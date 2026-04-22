@@ -1,22 +1,4 @@
-/**
- * Flopsy — main app shell.
- *
- * Layout:
- * ┌───┬──────────────────────────────────────────┐
- * │   │  TopBar: 🐰 Flopsy [ Model ▾ ] ⏏        │
- * │ I ├────────────┬─────────────────────────────┤
- * │ c │  Settings  │                             │
- * │ o │  Panel     │      Canvas / Section       │
- * │ n │  (left)    │                             │
- * │   │            ├─────────────────────────────┤
- * │ R │            │  Prompt bar                 │
- * │ a ├────────────┴─────────────────────────────┤
- * │ i │  HardwareFooter                          │
- * │ l │                                          │
- * └───┴──────────────────────────────────────────┘
- */
-
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { platform } from "@tauri-apps/plugin-os";
 import Onboarding from "./components/Onboarding";
 import IconRail, { AppSection } from "./components/IconRail";
@@ -33,6 +15,7 @@ import ToastContainer, { ToastData } from "./components/Toast";
 import QueuePanel from "./components/QueuePanel";
 import { useBackendStatus, useHardware, useModels } from "./hooks/useBackend";
 import { useJobQueue } from "./hooks/useJobQueue";
+import { useDownloads, isActiveGgufDownload } from "./hooks/useDownloads";
 import { ModelInfo, GalleryEntry, SavedPrompt, api } from "./lib/api";
 import { truncate, getErrorMessage } from "./lib/formatting";
 import { loadJSON, saveJSON } from "./lib/storage";
@@ -73,7 +56,11 @@ export default function App() {
     () => localStorage.getItem("flopsy:sidebar-expanded") === "true"
   );
   const [queueOpen, setQueueOpen] = useState(false);
-  const [ggufDownloadCount, setGgufDownloadCount] = useState(0);
+  const { tasks: downloadTasks } = useDownloads();
+  const ggufDownloadCount = useMemo(
+    () => downloadTasks.filter(isActiveGgufDownload).length,
+    [downloadTasks],
+  );
   const [toasts, setToasts] = useState<ToastData[]>([]);
   const [remixEntry, setRemixEntry] = useState<GalleryEntry | null>(null);
 
@@ -101,24 +88,6 @@ export default function App() {
       return () => clearTimeout(timer);
     }
   }, [sectionParams]);
-
-  // Poll active GGUF download count for queue badge
-  useEffect(() => {
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const all = await api.getDownloads();
-        if (!cancelled) {
-          setGgufDownloadCount(
-            all.filter((d) => d.model_id.length === 36 && (d.status === "downloading" || d.status === "queued")).length
-          );
-        }
-      } catch { /* ignore */ }
-    };
-    poll();
-    const interval = setInterval(poll, 3000);
-    return () => { cancelled = true; clearInterval(interval); };
-  }, []);
 
   // Detect macOS for traffic light padding
   useEffect(() => {

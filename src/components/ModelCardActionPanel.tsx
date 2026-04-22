@@ -3,25 +3,21 @@
  *
  * Three exclusive states:
  *   - not-downloaded: variant picker + Download button
- *   - downloading:    progress bar + Cancel (self-polled for this model only)
+ *   - downloading:    progress bar + Cancel
  *   - local:          Load + Delete + per-model storage block
  *
- * Self-contained: variants are fetched by id, and once a download is started
- * from this panel the component polls /api/downloads at 2s intervals just for
- * this model id until the task leaves the active list.
+ * Download state comes from the shared useDownloads() subscription.
  */
 
 import { useEffect, useState } from "react";
 import {
   api,
   DownloadVariant,
-  DownloadTask,
   LocalModelInfo,
   RemoteModelInfo,
 } from "../lib/api";
-import { formatMB } from "../lib/formatting";
-
-const POLL_INTERVAL_MS = 2000;
+import { formatMB, getErrorMessage } from "../lib/formatting";
+import { useDownloads } from "../hooks/useDownloads";
 
 interface Props {
   remote: RemoteModelInfo | null;
@@ -40,52 +36,15 @@ export default function ModelCardActionPanel({
   const [variantsLoading, setVariantsLoading] = useState(false);
   const [selVariantKey, setSelVariantKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [download, setDownload] = useState<DownloadTask | null>(null);
 
   const isLocal = !!local;
-  const isDownloading =
-    !!download && (download.status === "downloading" || download.status === "queued");
   const modelId = remote?.id ?? local?.id ?? "";
   const source = remote?.source ?? "huggingface";
 
-  // One-shot lookup: when the panel opens for a remote model, see if there's
-  // already a download in flight for this id. The result feeds the
-  // `isDownloading` branch and primes the active-poll effect below.
-  useEffect(() => {
-    if (!modelId || isLocal) return;
-    let cancelled = false;
-    api.getDownloads()
-      .then((list) => {
-        if (cancelled) return;
-        const match = list.find((d) => d.model_id === modelId) ?? null;
-        if (match) setDownload(match);
-      })
-      .catch(() => { /* ignore */ });
-    return () => { cancelled = true; };
-  }, [modelId, isLocal]);
-
-  // Active poll — only runs while a download exists for this model. Stops as
-  // soon as the task leaves the active list or status flips to terminal.
-  useEffect(() => {
-    if (!isDownloading) return;
-    let cancelled = false;
-    const tick = async () => {
-      if (document.hidden) return;
-      try {
-        const list = await api.getDownloads();
-        if (cancelled) return;
-        const match = list.find((d) => d.model_id === modelId) ?? null;
-        setDownload(match);
-      } catch {
-        // ignore poll errors
-      }
-    };
-    const timer = window.setInterval(tick, POLL_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [isDownloading, modelId]);
+  const { tasks, refresh } = useDownloads();
+  const download = isLocal ? null : (tasks.find((d) => d.model_id === modelId) ?? null);
+  const isDownloading =
+    !!download && (download.status === "downloading" || download.status === "queued");
 
   useEffect(() => {
     if (isLocal || isDownloading || !remote) return;
@@ -100,7 +59,7 @@ export default function ModelCardActionPanel({
         setSelVariantKey(rec?.key ?? null);
       })
       .catch((e) => {
-        if (!cancelled) setError(e.message ?? "Failed to load variants");
+        if (!cancelled) setError(getErrorMessage(e, "Failed to load variants"));
       })
       .finally(() => {
         if (!cancelled) setVariantsLoading(false);
@@ -120,23 +79,9 @@ export default function ModelCardActionPanel({
         remote.download_url,
         selVariantKey,
       );
-      // Trigger the poll loop immediately by setting a placeholder task.
-      // Next tick replaces it with the real one.
-      setDownload({
-        model_id: remote.id,
-        model_name: remote.name,
-        source,
-        status: "queued",
-        progress: 0,
-        downloaded_mb: 0,
-        total_mb: 0,
-        speed_mbps: 0,
-        error: "",
-        current_file: "",
-        files: [],
-      });
-    } catch (e: any) {
-      setError(e.message ?? "Download failed");
+      refresh();
+    } catch (e) {
+      setError(getErrorMessage(e, "Download failed"));
     }
   };
 
@@ -144,9 +89,9 @@ export default function ModelCardActionPanel({
     if (!modelId) return;
     try {
       await api.cancelDownload(modelId);
-      setDownload(null);
-    } catch (e: any) {
-      setError(e.message ?? "Cancel failed");
+      refresh();
+    } catch (e) {
+      setError(getErrorMessage(e, "Cancel failed"));
     }
   };
 

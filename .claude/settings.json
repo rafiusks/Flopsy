@@ -34,7 +34,7 @@
           },
           {
             "type": "command",
-            "command": "file=\"$CLAUDE_FILE_PATH\"; if [[ \"$file\" == */src/lib/api.ts || \"$file\" == */backend/flopsy/server.py ]]; then echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"API contract touched — consider running the api-contract-checker agent to verify src/lib/api.ts and backend/flopsy/server.py stay in sync.\"}}'; fi"
+            "command": "file=\"$CLAUDE_FILE_PATH\"; flag_dir=\"/tmp/flopsy-api-sync\"; mkdir -p \"$flag_dir\"; if [[ \"$file\" == */src/lib/api.ts ]]; then touch \"$flag_dir/ts-touched\"; fi; if [[ \"$file\" == */backend/flopsy/server.py ]]; then touch \"$flag_dir/py-touched\"; fi; if [ -f \"$flag_dir/ts-touched\" ] && [ -f \"$flag_dir/py-touched\" ]; then rm -f \"$flag_dir/ts-touched\" \"$flag_dir/py-touched\"; echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"API contract touched on BOTH sides (api.ts + server.py) this session. You MUST now invoke the api-contract-checker subagent via Agent(subagent_type=\\\"api-contract-checker\\\") before continuing. Drift here causes silent runtime bugs. Do not skip.\"}}'; fi"
           }
         ]
       }

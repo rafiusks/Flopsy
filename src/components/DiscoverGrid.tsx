@@ -14,10 +14,11 @@
  *   (c) pauses on document.hidden, resumes on visibilitychange
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, RemoteModelInfo, DownloadTask, LocalModelInfo } from "../lib/api";
+import { useEffect, useMemo, useState } from "react";
+import { api, RemoteModelInfo, LocalModelInfo } from "../lib/api";
 import { loadJSON, saveJSON } from "../lib/storage";
 import { archLabel } from "../lib/formatting";
+import { useDownloads } from "../hooks/useDownloads";
 import DiscoverCard from "./DiscoverCard";
 
 interface Props {
@@ -40,7 +41,6 @@ interface PersistedFilters {
 type SortKey = "popular" | "downloads" | "newest" | "size_asc" | "size_desc";
 
 const FILTERS_STORAGE_KEY = "flopsy:discover-filters";
-const POLL_INTERVAL_MS = 2000;
 
 // Filter sidebar arch order — base families first, fine-tunes after.
 const ARCHS = ["sdxl", "pony", "illustrious", "noob", "sd15", "sd21", "sd3", "flux", "z-image"];
@@ -70,7 +70,7 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
     };
   });
   const [sort, setSort] = useState<SortKey>("popular");
-  const [downloads, setDownloads] = useState<DownloadTask[]>([]);
+  const { tasks: downloads } = useDownloads();
 
   // Local ids are safe-names (`org--repo`); remote ids are HF form (`org/repo`).
   const localIds = useMemo(() => new Set(localModels.map((m) => m.id)), [localModels]);
@@ -176,65 +176,10 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
     return arr;
   }, [filtered, sort]);
 
-  // Gated download polling
-  const visibleHasDownloading = useMemo(
-    () => sorted.some((m) => downloads.some((d) =>
-      d.model_id === m.id && (d.status === "downloading" || d.status === "queued")
-    )),
-    [sorted, downloads],
+  const downloadsById = useMemo(
+    () => new Map(downloads.map((d) => [d.model_id, d])),
+    [downloads],
   );
-  const anyInFlight = downloads.some((d) => d.status === "downloading" || d.status === "queued");
-
-  // Change-detection guard: each poll returns a fresh array, so without this
-  // every 2-second tick re-renders DiscoverGrid + every DiscoverCard even
-  // when nothing actually moved. Compare by (id, status, progress) tuples
-  // and bail out early if unchanged.
-  const downloadsSnapshotRef = useRef<string>("");
-  const updateDownloadsIfChanged = (list: DownloadTask[]) => {
-    const snapshot = list
-      .map((d) => `${d.model_id}:${d.status}:${d.progress}`)
-      .join("|");
-    if (snapshot === downloadsSnapshotRef.current) return;
-    downloadsSnapshotRef.current = snapshot;
-    setDownloads(list);
-  };
-
-  useEffect(() => {
-    let timer: number | null = null;
-    let cancelled = false;
-    const tick = async () => {
-      if (document.hidden) return;
-      try {
-        const list = await api.getDownloads();
-        if (!cancelled) updateDownloadsIfChanged(list);
-      } catch {
-        // ignore poll errors
-      }
-    };
-    const start = () => {
-      tick();
-      timer = window.setInterval(tick, POLL_INTERVAL_MS);
-    };
-    const stop = () => {
-      if (timer !== null) { window.clearInterval(timer); timer = null; }
-    };
-
-    if (visibleHasDownloading || anyInFlight) start();
-
-    const handleVisibility = () => {
-      if (document.hidden) {
-        stop();
-      } else if (visibleHasDownloading || anyInFlight) {
-        start();
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      cancelled = true;
-      stop();
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, [visibleHasDownloading, anyInFlight]);
 
   const toggleArch = (a: string) => {
     setFilters((f) => {
@@ -361,7 +306,7 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
                 key={`${m.source}-${m.id}`}
                 model={m}
                 isLocal={isLocalMatch(m.id)}
-                download={downloads.find((d) => d.model_id === m.id) ?? null}
+                download={downloadsById.get(m.id) ?? null}
                 onClick={() => onSelectModel(m)}
               />
             ))}
