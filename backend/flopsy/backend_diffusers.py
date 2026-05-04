@@ -42,6 +42,8 @@ class DiffusersState:
     device: str         # "cuda" | "mps" | "cpu"
     deepcache_helper: object | None = None  # DeepCacheSDHelper instance
     tome_applied: bool = False               # Whether ToMe patch is active
+    available_memory_mb: int = 0
+    mps_memory_mode: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -200,6 +202,104 @@ def _apply_mps_optimizations(pipeline) -> None:
         logger.info("MPS optimization: attention slicing + fp32 upcast (SDPA skipped)")
     else:
         logger.info("MPS optimization: no denoiser found")
+
+
+def _call_pipeline_method(pipeline, method_name: str) -> None:
+    method = getattr(pipeline, method_name, None)
+    if not callable(method):
+        logger.debug("Pipeline has no %s method", method_name)
+        return
+    try:
+        method()
+    except Exception as e:
+        logger.warning("Pipeline %s failed: %s", method_name, e)
+
+
+def _select_mps_memory_mode(
+    *,
+    available_mb: int,
+    pipeline_type: str,
+    width: int,
+    height: int,
+) -> str:
+    """Pick a crash-safe MPS memory mode for the requested generation size.
+
+    safe: current conservative behavior. Used for low memory, large images, and
+    most DiT models.
+    balanced: removes VAE tiling but keeps attention and VAE slicing.
+    fast: disables VAE tiling/slicing and attention slicing for small images on
+    high-memory SD-family models.
+    """
+    pixels = width * height
+    one_megapixel = 1024 * 1024
+
+    if pipeline_type in _DIT_TYPES:
+        if available_mb >= 48_000 and pixels <= one_megapixel:
+            return "balanced"
+        return "safe"
+
+    if available_mb < 20_000:
+        return "safe"
+    if pixels > one_megapixel:
+        return "safe"
+    if available_mb < 32_000 or pixels >= one_megapixel:
+        return "balanced"
+    return "fast"
+
+
+def _apply_mps_memory_mode(pipeline, mode: str) -> None:
+    """Apply the selected MPS memory mode to a Diffusers pipeline."""
+    if mode == "safe":
+        _call_pipeline_method(pipeline, "enable_vae_tiling")
+        _call_pipeline_method(pipeline, "enable_attention_slicing")
+        _call_pipeline_method(pipeline, "enable_vae_slicing")
+        logger.info("MPS memory mode: safe (VAE tiling + attention/VAE slicing)")
+    elif mode == "balanced":
+        _call_pipeline_method(pipeline, "disable_vae_tiling")
+        _call_pipeline_method(pipeline, "enable_attention_slicing")
+        _call_pipeline_method(pipeline, "enable_vae_slicing")
+        logger.info("MPS memory mode: balanced (attention/VAE slicing, no VAE tiling)")
+    elif mode == "fast":
+        _call_pipeline_method(pipeline, "disable_vae_tiling")
+        _call_pipeline_method(pipeline, "disable_attention_slicing")
+        _call_pipeline_method(pipeline, "disable_vae_slicing")
+        logger.info("MPS memory mode: fast (slicing disabled)")
+    else:
+        logger.warning("Unknown MPS memory mode '%s', falling back to safe", mode)
+        _apply_mps_memory_mode(pipeline, "safe")
+
+
+def _current_available_memory_mb(fallback_mb: int = 0) -> int:
+    try:
+        import psutil
+        return psutil.virtual_memory().available // (1024 * 1024)
+    except Exception:
+        return fallback_mb
+
+
+def _configure_mps_generation_memory(
+    state: DiffusersState,
+    *,
+    width: int,
+    height: int,
+) -> None:
+    """Adapt MPS memory settings before generation."""
+    if state.device != "mps":
+        return
+
+    available_mb = _current_available_memory_mb(state.available_memory_mb)
+    mode = _select_mps_memory_mode(
+        available_mb=available_mb,
+        pipeline_type=state.pipeline_type,
+        width=width,
+        height=height,
+    )
+    if mode == state.mps_memory_mode:
+        return
+
+    _apply_mps_memory_mode(state.pipeline, mode)
+    _apply_mps_optimizations(state.pipeline)
+    state.mps_memory_mode = mode
 
 
 def _apply_optimal_scheduler(pipeline) -> None:
@@ -460,19 +560,14 @@ def load_model(
     # vram_mb is live available memory (psutil) on MPS, dedicated VRAM on CUDA.
     logger.info(f"Memory optimization: {vram_mb} MB available on {device}")
 
+    initial_mps_memory_mode = None
     if device == "mps":
         # Unified memory — CPU offloading is pointless (same RAM pool).
-        # Always be aggressive: the "available" number includes memory the
-        # model weights are about to consume.
+        # Load in safe mode. Per-generation settings are relaxed only when
+        # live memory, architecture, and requested resolution make it safe.
         pipeline = pipeline.to(device)
-        # VAE tiling is the key to avoiding Metal buffer allocation crashes.
-        # Without it, decoding a 1024x1024 image allocates one massive buffer
-        # that exceeds Metal limits on <32GB machines.  With tiling, the VAE
-        # decodes in small spatial tiles — slower, but never crashes.
-        pipeline.enable_vae_tiling()
-        pipeline.enable_attention_slicing()
-        pipeline.enable_vae_slicing()
-        logger.info("MPS: enabling VAE tiling + attention slicing + VAE slicing")
+        initial_mps_memory_mode = "safe"
+        _apply_mps_memory_mode(pipeline, initial_mps_memory_mode)
     elif vram_mb < 4000 or device == "cpu":
         logger.info("Low VRAM — enabling sequential CPU offloading")
         pipeline.enable_sequential_cpu_offload()
@@ -537,6 +632,8 @@ def load_model(
         model_id=model_id,
         pipeline_type=detected_type,
         device=device,
+        available_memory_mb=vram_mb,
+        mps_memory_mode=initial_mps_memory_mode,
     )
 
     # DeepCache + ToMe — skip for DiT architectures (no UNet).
@@ -584,6 +681,8 @@ def generate(
         f"Generating: '{prompt[:80]}...' | {width}x{height} | "
         f"{steps} steps | seed={actual_seed}"
     )
+
+    _configure_mps_generation_memory(state, width=width, height=height)
 
     start = time.perf_counter()
 

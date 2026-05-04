@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { WS_BASE_URL, ChatMessage, ChatEvent } from "../lib/api";
+import type { ChatMessage, ChatEvent } from "../lib/apiTypes";
+import { WS_BASE_URL } from "../lib/apiRequest";
 import { useReconnectingWebSocket } from "./useReconnectingWebSocket";
 
 const WS_URL = `${WS_BASE_URL}/ws/chat`;

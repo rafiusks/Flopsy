@@ -6,11 +6,12 @@
  * Default sort puts the currently-loaded model at the top of its group,
  * eliminating the need for a separate "currently loaded" strip behavior.
  *
- * Storage breakdown popover triggers /api/downloads/disk for totals.
+ * Storage breakdown popover uses the model catalog domain hook for totals.
  */
 
-import { useEffect, useMemo, useState } from "react";
-import { api, LocalModelInfo, DiskUsage } from "../lib/api";
+import { useMemo, useState } from "react";
+import type { LocalModelInfo } from "../lib/apiTypes";
+import { useModelDiskUsage } from "../hooks/useModelDiskUsage";
 import { formatMB, archLabel, ARCH_ORDER } from "../lib/formatting";
 import LibraryCard from "./LibraryCard";
 
@@ -21,14 +22,8 @@ interface Props {
 }
 
 export default function LibraryGrid({ models, onSelectModel, onBrowseDiscover }: Props) {
-  const [disk, setDisk] = useState<DiskUsage | null>(null);
+  const { diskUsage: disk } = useModelDiskUsage();
   const [showBreakdown, setShowBreakdown] = useState(false);
-
-  // Disk usage is independent of the local-models list (it counts free disk
-  // space) so it stays owned by this component.
-  useEffect(() => {
-    api.getDiskUsage().then(setDisk).catch(() => {});
-  }, []);
 
   const grouped = useMemo(() => {
     const byArch: Record<string, LocalModelInfo[]> = {};

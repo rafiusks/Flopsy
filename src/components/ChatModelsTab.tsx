@@ -5,9 +5,16 @@
  * Right panel: detail view for selected model or empty state.
  */
 
-import { useEffect, useState, useCallback } from "react";
-import { api, ChatDiscoverModel, ChatModelEntry, SystemRAM } from "../lib/api";
+import { useState, useCallback } from "react";
+import type { ChatDiscoverModel } from "../lib/apiTypes";
+import {
+  CHAT_MODEL_SIZE_FILTERS,
+  CHAT_MODEL_SORT_OPTIONS,
+  ChatModelSizeFilter,
+  ChatModelSortKey,
+} from "../lib/chatModelDiscovery";
 import { formatMB } from "../lib/formatting";
+import { useChatModelsCatalog } from "../hooks/useChatModelsCatalog";
 import { AppSection } from "./IconRail";
 import ChatModelGrid from "./ChatModelGrid";
 import ChatModelDetail from "./ChatModelDetail";
@@ -16,40 +23,12 @@ interface Props {
   onNavigate?: (section: AppSection, params?: Record<string, unknown>) => void;
 }
 
-export type SizeFilter = "all" | "small" | "medium" | "large";
-export type SortKey = "downloads" | "likes" | "updated";
-
-const SIZE_FILTERS: { key: SizeFilter; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "small", label: "Small (≤3B)" },
-  { key: "medium", label: "Medium (4-9B)" },
-  { key: "large", label: "Large (10B+)" },
-];
-
-const SORT_OPTIONS: { key: SortKey; label: string }[] = [
-  { key: "downloads", label: "Most Downloaded" },
-  { key: "likes", label: "Most Liked" },
-  { key: "updated", label: "Recently Updated" },
-];
-
 export default function ChatModelsTab({ onNavigate }: Props) {
-  const [systemRAM, setSystemRAM] = useState<SystemRAM | null>(null);
-  const [localModels, setLocalModels] = useState<ChatModelEntry[]>([]);
+  const { systemRAM, localModels, deleteLocalModel } = useChatModelsCatalog();
   const [selectedModel, setSelectedModel] = useState<ChatDiscoverModel | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [sizeFilter, setSizeFilter] = useState<SizeFilter>("all");
-  const [sortKey, setSortKey] = useState<SortKey>("downloads");
-
-  // Fetch system RAM once
-  useEffect(() => {
-    api.chat.getSystemRAM().then(setSystemRAM).catch(() => {});
-  }, []);
-
-  // Fetch local GGUF models
-  const refreshLocal = useCallback(() => {
-    api.chat.getModels().then(setLocalModels).catch(() => setLocalModels([]));
-  }, []);
-  useEffect(refreshLocal, [refreshLocal]);
+  const [sizeFilter, setSizeFilter] = useState<ChatModelSizeFilter>("all");
+  const [sortKey, setSortKey] = useState<ChatModelSortKey>("downloads");
 
   const handleLoadInChat = useCallback(
     (filename: string) => {
@@ -63,13 +42,12 @@ export default function ChatModelsTab({ onNavigate }: Props) {
       const name = filename.replace(/\.gguf$/i, "");
       if (!window.confirm(`Delete ${name}? This cannot be undone.`)) return;
       try {
-        await api.chat.deleteModel(filename);
-        refreshLocal();
+        await deleteLocalModel(filename);
       } catch {
         // silently fail — user can retry
       }
     },
-    [refreshLocal],
+    [deleteLocalModel],
   );
 
   const handleSelectModel = useCallback((model: ChatDiscoverModel) => {
@@ -133,9 +111,9 @@ export default function ChatModelsTab({ onNavigate }: Props) {
           <select
             className="chat-models__sort-select"
             value={sortKey}
-            onChange={(e) => setSortKey(e.target.value as SortKey)}
+            onChange={(e) => setSortKey(e.target.value as ChatModelSortKey)}
           >
-            {SORT_OPTIONS.map(({ key, label }) => (
+            {CHAT_MODEL_SORT_OPTIONS.map(({ key, label }) => (
               <option key={key} value={key}>{label}</option>
             ))}
           </select>
@@ -143,7 +121,7 @@ export default function ChatModelsTab({ onNavigate }: Props) {
 
         {/* Size filter pills */}
         <div className="chat-models__filters">
-          {SIZE_FILTERS.map(({ key, label }) => (
+          {CHAT_MODEL_SIZE_FILTERS.map(({ key, label }) => (
             <button
               key={key}
               className={`chat-models__filter-pill ${sizeFilter === key ? "chat-models__filter-pill--active" : ""}`}

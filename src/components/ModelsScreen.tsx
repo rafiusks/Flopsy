@@ -3,15 +3,14 @@
  *   - tab state (library | discover | chat-models) persisted to localStorage
  *   - selected model id (per tab) for grid <-> ModelCard swap
  *   - `[` / `]` keyboard shortcuts to cycle tabs (input-focus guarded)
- *   - the canonical local-models list, shared with both LibraryGrid and
- *     DiscoverGrid so neither has to refetch on its own mount.
  *
  * The Model Card is a single shared component used by both tabs.
  */
 
-import { useEffect, useState, useCallback } from "react";
-import { api, ModelInfo, LocalModelInfo, RemoteModelInfo } from "../lib/api";
-import { loadJSON, saveJSON } from "../lib/storage";
+import { useEffect, useState } from "react";
+import type { ModelInfo, LocalModelInfo, RemoteModelInfo } from "../lib/apiTypes";
+import { useModelCatalog } from "../hooks/useModelCatalog";
+import { getPreference, preferenceKeys, setPreference } from "../lib/preferences";
 import LibraryGrid from "./LibraryGrid";
 import DiscoverGrid from "./DiscoverGrid";
 import ModelCard from "./ModelCard";
@@ -19,34 +18,25 @@ import ChatModelsTab from "./ChatModelsTab";
 import { AppSection } from "./IconRail";
 
 type Tab = "library" | "discover" | "chat-models";
-const TAB_STORAGE_KEY = "flopsy:models-tab";
 
 interface Props {
-  models: ModelInfo[];
   onSelectModel: (model: ModelInfo) => void;
   initialTab?: string;
   onNavigate?: (section: AppSection, params?: Record<string, unknown>) => void;
 }
 
-export default function ModelsScreen({ models, onSelectModel, initialTab, onNavigate }: Props) {
+export default function ModelsScreen({ onSelectModel, initialTab, onNavigate }: Props) {
+  const { models, localModels, deleteLocalModel } = useModelCatalog();
   const [tab, setTab] = useState<Tab>(() => {
     if (initialTab === "chat-models") return "chat-models";
-    return loadJSON<Tab>(TAB_STORAGE_KEY) ?? "library";
+    return getPreference<Tab>(preferenceKeys.modelsTab, "library");
   });
   const [selectedRemote, setSelectedRemote] = useState<RemoteModelInfo | null>(null);
   const [selectedLocal, setSelectedLocal] = useState<LocalModelInfo | null>(null);
-  const [localModels, setLocalModels] = useState<LocalModelInfo[]>([]);
 
   useEffect(() => {
-    saveJSON(TAB_STORAGE_KEY, tab);
+    setPreference(preferenceKeys.modelsTab, tab);
   }, [tab]);
-
-  // Single source of truth for local models — both child grids consume this
-  // via props rather than hitting /api/models/local on their own.
-  const refreshLocal = useCallback(() => {
-    api.getLocalModels().then(setLocalModels).catch(() => setLocalModels([]));
-  }, []);
-  useEffect(refreshLocal, [refreshLocal]);
 
   // Card-open / close handling
   const openLocalCard = (m: LocalModelInfo) => {
@@ -103,8 +93,7 @@ export default function ModelsScreen({ models, onSelectModel, initialTab, onNavi
     if (!selectedLocal) return;
     if (!confirm(`Delete ${selectedLocal.id} from disk?`)) return;
     try {
-      await api.deleteLocalModel(selectedLocal.id);
-      refreshLocal();
+      await deleteLocalModel(selectedLocal.id);
       closeCard();
     } catch (e) {
       console.error(e);

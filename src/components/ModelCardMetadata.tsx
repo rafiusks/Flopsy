@@ -5,7 +5,7 @@
  */
 
 import { useState } from "react";
-import { RemoteModelInfo, LocalModelInfo } from "../lib/api";
+import type { RemoteModelInfo, LocalModelInfo } from "../lib/apiTypes";
 import { archLabel } from "../lib/formatting";
 
 interface Props {

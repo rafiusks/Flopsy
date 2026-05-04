@@ -6,7 +6,7 @@
  */
 
 import { useState, useRef, useEffect, useCallback, useMemo, memo } from "react";
-import { ModelInfo } from "../lib/api";
+import type { ModelInfo } from "../lib/apiTypes";
 import { compatibilityColor } from "../lib/formatting";
 import Icon from "./Icon";
 

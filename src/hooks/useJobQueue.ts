@@ -1,26 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, WS_BASE_URL } from "../lib/api";
+import type { QueueJob } from "../lib/apiTypes";
+import { queueClient } from "../lib/apiClients/queueClient";
+import { WS_BASE_URL } from "../lib/apiRequest";
 import { useReconnectingWebSocket } from "./useReconnectingWebSocket";
 
 const WS_URL = `${WS_BASE_URL}/ws/queue`;
 const TERMINAL_DISPLAY_MS = 5000;
 
-export interface QueueJob {
-  id: string;
-  type: "generate" | "upscale" | "face_restore" | "enhance";
-  status: "queued" | "running" | "completed" | "failed" | "cancelled";
-  params: Record<string, unknown>;
-  result: Record<string, unknown> | null;
-  error: string | null;
-  created_at: string;
-  started_at: string | null;
-  completed_at: string | null;
-  current_step: number;
-  total_steps: number;
-  preview_b64: string | null;
-  priority: number;
-  time_seconds: number | null;
-}
+export type { QueueJob } from "../lib/apiTypes";
 
 interface QueueEvent {
   event: string;
@@ -31,6 +18,7 @@ interface QueueEvent {
 export function useJobQueue() {
   const [jobs, setJobs] = useState<QueueJob[]>([]);
   const [lastCompletedJob, setLastCompletedJob] = useState<QueueJob | null>(null);
+  const [lastFailedJob, setLastFailedJob] = useState<QueueJob | null>(null);
   const removalTimeouts = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
   const onMessage = useCallback((msg: QueueEvent) => {
@@ -54,6 +42,9 @@ export function useJobQueue() {
 
       if (updatedJob.status === "completed") {
         setLastCompletedJob(updatedJob);
+      }
+      if (updatedJob.status === "failed") {
+        setLastFailedJob(updatedJob);
       }
 
       // Track timeouts so unmount can clear them (setState-after-unmount).
@@ -84,7 +75,7 @@ export function useJobQueue() {
       params: Record<string, unknown>,
       priority: number = 10,
     ): Promise<{ job_id: string; position: number }> => {
-      return api.submitJob(type, params, priority);
+      return queueClient.submitJob(type, params, priority);
     },
     [],
   );
@@ -115,5 +106,6 @@ export function useJobQueue() {
     submitJob,
     cancelJob,
     lastCompleted: lastCompletedJob,
+    lastFailed: lastFailedJob,
   };
 }

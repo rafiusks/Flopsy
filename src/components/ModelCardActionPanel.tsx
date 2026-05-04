@@ -6,18 +6,17 @@
  *   - downloading:    progress bar + Cancel
  *   - local:          Load + Delete + per-model storage block
  *
- * Download state comes from the shared useDownloads() subscription.
+ * Download state and actions come from the shared model catalog provider.
  */
 
 import { useEffect, useState } from "react";
-import {
-  api,
+import type {
   DownloadVariant,
   LocalModelInfo,
   RemoteModelInfo,
-} from "../lib/api";
+} from "../lib/apiTypes";
 import { formatMB, getErrorMessage } from "../lib/formatting";
-import { useDownloads } from "../hooks/useDownloads";
+import { useModelCatalog } from "../hooks/useModelCatalog";
 
 interface Props {
   remote: RemoteModelInfo | null;
@@ -39,10 +38,14 @@ export default function ModelCardActionPanel({
 
   const isLocal = !!local;
   const modelId = remote?.id ?? local?.id ?? "";
-  const source = remote?.source ?? "huggingface";
 
-  const { tasks, refresh } = useDownloads();
-  const download = isLocal ? null : (tasks.find((d) => d.model_id === modelId) ?? null);
+  const {
+    downloadTasks,
+    getDownloadVariants,
+    startModelDownload,
+    cancelModelDownload,
+  } = useModelCatalog();
+  const download = isLocal ? null : (downloadTasks.find((d) => d.model_id === modelId) ?? null);
   const isDownloading =
     !!download && (download.status === "downloading" || download.status === "queued");
 
@@ -50,8 +53,7 @@ export default function ModelCardActionPanel({
     if (isLocal || isDownloading || !remote) return;
     let cancelled = false;
     setVariantsLoading(true);
-    api
-      .getVariants(remote.id)
+    getDownloadVariants(remote.id)
       .then((v) => {
         if (cancelled) return;
         setVariants(v);
@@ -67,19 +69,12 @@ export default function ModelCardActionPanel({
     return () => {
       cancelled = true;
     };
-  }, [remote, isLocal, isDownloading]);
+  }, [remote, isLocal, isDownloading, getDownloadVariants]);
 
   const handleDownload = async () => {
     if (!remote || !selVariantKey) return;
     try {
-      await api.startDownload(
-        remote.id,
-        source,
-        remote.name,
-        remote.download_url,
-        selVariantKey,
-      );
-      refresh();
+      await startModelDownload(remote, selVariantKey);
     } catch (e) {
       setError(getErrorMessage(e, "Download failed"));
     }
@@ -88,8 +83,7 @@ export default function ModelCardActionPanel({
   const handleCancel = async () => {
     if (!modelId) return;
     try {
-      await api.cancelDownload(modelId);
-      refresh();
+      await cancelModelDownload(modelId);
     } catch (e) {
       setError(getErrorMessage(e, "Cancel failed"));
     }

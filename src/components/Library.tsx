@@ -8,7 +8,8 @@ import { writeTextFile, readTextFile } from "@tauri-apps/plugin-fs";
 import VariableEditor from "./VariableEditor";
 import SavedPromptEditor from "./SavedPromptEditor";
 import { useLibrary } from "../hooks/useLibrary";
-import { SavedPrompt, api } from "../lib/api";
+import type { SavedPrompt } from "../lib/apiTypes";
+import { libraryClient } from "../lib/apiClients/libraryClient";
 import { getErrorMessage } from "../lib/formatting";
 
 type SubTab = "variables" | "prompts";
@@ -53,7 +54,7 @@ export default function Library({ onLoadPreset }: Props) {
 
   const handleExport = async () => {
     try {
-      const data = await api.library.export();
+      const data = await libraryClient.export();
       const path = await save({
         defaultPath: "flopsy-library.json",
         filters: [{ name: "JSON", extensions: ["json"] }],
@@ -82,7 +83,7 @@ export default function Library({ onLoadPreset }: Props) {
       )
         ? "replace"
         : "merge";
-      const result = await api.library.import(mode, data);
+      const result = await libraryClient.import(mode, data);
       await refetch();
       const parts = [`Imported ${result.imported_variables} variables, ${result.imported_prompts} prompts.`];
       if (result.conflicts.length > 0) {

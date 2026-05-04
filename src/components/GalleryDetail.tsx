@@ -7,7 +7,8 @@
  */
 
 import { useState, useEffect, useRef } from "react";
-import { api, GalleryEntry } from "../lib/api";
+import type { GalleryEntry } from "../lib/apiTypes";
+import { galleryClient } from "../lib/apiClients/galleryClient";
 import { truncate, modelBaseName, getErrorMessage } from "../lib/formatting";
 
 interface Props {
@@ -153,7 +154,7 @@ export default function GalleryDetail({
         {/* Image area */}
         <div className="gallery-detail__image-area">
           <img
-            src={api.getGalleryImageUrl(entry.id)}
+            src={galleryClient.getGalleryImageUrl(entry.id)}
             alt={truncate(entry.prompt)}
             className="gallery-detail__img"
           />

@@ -6,7 +6,8 @@
  */
 
 import { memo } from "react";
-import { api, GalleryEntry } from "../lib/api";
+import type { GalleryEntry } from "../lib/apiTypes";
+import { galleryClient } from "../lib/apiClients/galleryClient";
 import { truncate, modelBaseName } from "../lib/formatting";
 
 interface Props {
@@ -37,7 +38,7 @@ export default memo(function GalleryCard({ entry, top, left, width, onSelect }: 
         <div className="masonry__card-sizer" style={{ paddingBottom: aspectHeight }}>
           {entry.has_image ? (
             <img
-              src={api.getGalleryImageUrl(entry.id)}
+              src={galleryClient.getGalleryImageUrl(entry.id)}
               alt={truncate(entry.prompt)}
               className="masonry__card-img"
               loading="lazy"

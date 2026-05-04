@@ -11,7 +11,7 @@
  */
 
 import { useState } from "react";
-import { HardwareProfile, ModelInfo } from "../lib/api";
+import type { HardwareProfile, ModelInfo } from "../lib/apiTypes";
 import { formatMB, acceleratorEmoji } from "../lib/formatting";
 
 interface Props {

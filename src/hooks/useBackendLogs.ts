@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { WS_BASE_URL } from "../lib/api";
+import { WS_BASE_URL } from "../lib/apiRequest";
 import { useReconnectingWebSocket } from "./useReconnectingWebSocket";
 
 const WS_URL = `${WS_BASE_URL}/ws/logs`;

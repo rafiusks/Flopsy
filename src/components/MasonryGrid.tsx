@@ -7,7 +7,7 @@
  */
 
 import { useRef, useState, useEffect, useMemo } from "react";
-import { GalleryEntry } from "../lib/api";
+import type { GalleryEntry } from "../lib/apiTypes";
 import GalleryCard from "./GalleryCard";
 
 const GAP = 6;

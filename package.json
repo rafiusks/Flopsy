@@ -7,7 +7,13 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "test:frontend": "vitest run",
+    "package:backend": "scripts/package-backend-sidecar.sh",
+    "generate:openapi": "PYTHONPATH=backend ${FLOPSY_PYTHON:-backend/.venv/bin/python} scripts/export_openapi.py",
+    "generate:api": "npm run generate:openapi && openapi-typescript src/lib/generated/openapi.json -o src/lib/generated/api-types.ts",
+    "check:api": "npm run generate:api && git diff --exit-code -- src/lib/generated/openapi.json src/lib/generated/api-types.ts",
     "preview": "vite preview",
+    "tauri:build": "npm run package:backend && npm run tauri build",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -27,10 +33,14 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",
+    "@testing-library/react": "^16.3.2",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",
+    "jsdom": "^29.1.1",
+    "openapi-typescript": "^7.13.0",
     "typescript": "^5.6.0",
-    "vite": "^6.0.0"
+    "vite": "^6.0.0",
+    "vitest": "^4.1.5"
   }
 }

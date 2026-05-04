@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture
 def temp_cache(tmp_path, monkeypatch):
     cache_dir = tmp_path / "readmes"
-    monkeypatch.setattr("flopsy.server.README_CACHE_DIR", cache_dir)
+    monkeypatch.setattr("flopsy.api.model_routes.README_CACHE_DIR", cache_dir)
     yield cache_dir
 
 

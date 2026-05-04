@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
-import { api, ChatModelEntry, ChatMessage } from "../lib/api";
+import type { ChatMessage } from "../lib/apiTypes";
 import { useChat } from "../hooks/useChat";
+import { useChatModelRuntime } from "../hooks/useChatModelRuntime";
 import Icon from "./Icon";
 import { AppSection } from "./IconRail";
 
@@ -21,17 +22,10 @@ interface Props {
 export default function ChatView({ onNavigate, loadModel }: Props) {
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [inputText, setInputText] = useState("");
-  const [selectedModel, setSelectedModel] = useState<string | null>(null);
-  const [availableModels, setAvailableModels] = useState<ChatModelEntry[]>([]);
-  const [chatAvailable, setChatAvailable] = useState(true);
-  const [loadedModel, setLoadedModel] = useState<string | null>(null);
-  const [isModelLoading, setIsModelLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const prevGeneratingRef = useRef(false);
-  const mountedRef = useRef(true);
 
   const {
     isGenerating,
@@ -41,32 +35,24 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
     cancelGeneration,
   } = useChat();
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
+  const handleModelLoaded = useCallback(() => {
+    textareaRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    const fetchStatus = async () => {
-      try {
-        const status = await api.chat.getStatus();
-        setChatAvailable(status.available);
-        setLoadedModel(status.loaded_model);
-        if (status.loaded_model) setSelectedModel(status.loaded_model);
-      } catch {
-        /* backend not running */
-      }
-      try {
-        const models = await api.chat.getModels();
-        setAvailableModels(Array.isArray(models) ? models : []);
-      } catch {
-        /* ignore */
-      }
-    };
-    fetchStatus();
-  }, []);
+  const {
+    selectedModel,
+    setSelectedModel,
+    availableModels,
+    chatAvailable,
+    loadedModel,
+    isModelLoading,
+    error,
+    loadModel: loadChatModel,
+    unloadModel: unloadChatModel,
+  } = useChatModelRuntime({
+    loadModel,
+    onModelLoaded: handleModelLoaded,
+  });
 
   useEffect(() => {
     // Use instant scroll during streaming (per-token churn) and smooth scroll
@@ -92,53 +78,9 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
     prevGeneratingRef.current = isGenerating;
   }, [isGenerating, streamingContent]);
 
-  const handleLoadModel = useCallback(async (filename: string) => {
-    setIsModelLoading(true);
-    setError(null);
-    try {
-      await api.chat.loadModel(filename);
-      for (let i = 0; i < 60; i++) {
-        await new Promise((r) => setTimeout(r, 1000));
-        if (!mountedRef.current) return;
-        const status = await api.chat.getStatus();
-        if (!mountedRef.current) return;
-        if (status.health === "ok" && status.loaded_model) {
-          setLoadedModel(status.loaded_model);
-          setIsModelLoading(false);
-          textareaRef.current?.focus();
-          return;
-        }
-        if (status.health === "error") {
-          throw new Error("Model failed to load");
-        }
-      }
-      throw new Error("Model loading timed out");
-    } catch (e) {
-      if (!mountedRef.current) return;
-      setError(e instanceof Error ? e.message : "Failed to load model");
-      setIsModelLoading(false);
-    }
-  }, []);
-
-  // Capture loadModel on mount so it survives sectionParams clearing
-  const pendingLoadModel = useRef(loadModel);
-  const loadModelTriggered = useRef(false);
-  useEffect(() => {
-    const target = pendingLoadModel.current;
-    if (target && !loadModelTriggered.current && availableModels.length > 0) {
-      loadModelTriggered.current = true;
-      handleLoadModel(target);
-    }
-  }, [availableModels, handleLoadModel]);
-
   const handleUnloadModel = useCallback(async () => {
-    try {
-      await api.chat.unloadModel();
-      setLoadedModel(null);
-    } catch {
-      /* ignore */
-    }
-  }, []);
+    await unloadChatModel();
+  }, [unloadChatModel]);
 
   const handleSend = useCallback(() => {
     const text = inputText.trim();
@@ -207,7 +149,7 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
               return;
             }
             setSelectedModel(fn);
-            if (fn) handleLoadModel(fn);
+            if (fn) void loadChatModel(fn);
           }}
           disabled={isModelLoading || isGenerating}
         >

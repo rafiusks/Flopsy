@@ -80,7 +80,7 @@ def test_discover_no_query_returns_list(client):
 
     fake_models = [_make_hf_model("org/model-a"), _make_hf_model("org/model-b")]
 
-    with patch("flopsy.server._trending_cache", {"data": None, "expires": 0}):
+    with patch("flopsy.api.chat_routes._trending_cache", {"data": None, "expires": 0}):
         with patch("huggingface_hub.HfApi") as MockApi:
             MockApi.return_value.list_models.return_value = iter(fake_models)
             resp = client.get("/api/chat/discover")
@@ -114,7 +114,7 @@ def test_discover_with_query_passes_search(client):
 
 def test_discover_hf_error_returns_502(client):
     """GET /api/chat/discover returns 502 when HfApi raises."""
-    with patch("flopsy.server._trending_cache", {"data": None, "expires": 0}):
+    with patch("flopsy.api.chat_routes._trending_cache", {"data": None, "expires": 0}):
         with patch("huggingface_hub.HfApi") as MockApi:
             MockApi.return_value.list_models.side_effect = RuntimeError("HF down")
             resp = client.get("/api/chat/discover")
@@ -125,13 +125,13 @@ def test_discover_hf_error_returns_502(client):
 
 def test_discover_trending_cache_used(client):
     """GET /api/chat/discover (no query) uses cache when not expired."""
-    from flopsy import server as server_module
+    from flopsy.api import chat_routes
 
     cached_data = [{"id": "cached/model", "author": "x", "downloads": 5, "likes": 0,
                     "tags": [], "pipeline_tag": None, "last_modified": None}]
     future_expires = time.time() + 600
 
-    with patch.object(server_module, "_trending_cache", {"data": cached_data, "expires": future_expires}):
+    with patch.object(chat_routes, "_trending_cache", {"data": cached_data, "expires": future_expires}):
         with patch("huggingface_hub.HfApi") as MockApi:
             resp = client.get("/api/chat/discover")
             MockApi.assert_not_called()
@@ -143,10 +143,10 @@ def test_discover_trending_cache_used(client):
 
 def test_discover_trending_cache_refreshed_when_expired(client):
     """GET /api/chat/discover (no query) fetches fresh data when cache is expired."""
-    from flopsy import server as server_module
+    from flopsy.api import chat_routes
 
     fresh_model = _make_hf_model("fresh/model")
-    with patch.object(server_module, "_trending_cache", {"data": None, "expires": 0}):
+    with patch.object(chat_routes, "_trending_cache", {"data": None, "expires": 0}):
         with patch("huggingface_hub.HfApi") as MockApi:
             MockApi.return_value.list_models.return_value = iter([fresh_model])
             resp = client.get("/api/chat/discover")
@@ -175,13 +175,13 @@ def test_system_ram_returns_ints(client):
 
 def test_system_ram_uses_psutil(client):
     """GET /api/chat/system-ram reads psutil.virtual_memory()."""
-    import flopsy.server as server_module
+    from flopsy.api import chat_routes
 
     fake_vm = MagicMock()
     fake_vm.total = 16 * 1024 * 1024 * 1024  # 16 GB
     fake_vm.available = 8 * 1024 * 1024 * 1024  # 8 GB
 
-    with patch.object(server_module.psutil, "virtual_memory", return_value=fake_vm):
+    with patch.object(chat_routes.psutil, "virtual_memory", return_value=fake_vm):
         resp = client.get("/api/chat/system-ram")
 
     assert resp.status_code == 200
@@ -213,7 +213,7 @@ def test_delete_model_not_found(client, tmp_path):
     gguf_dir = tmp_path / "gguf"
     gguf_dir.mkdir()
 
-    with patch("flopsy.server.Path") as MockPath:
+    with patch("flopsy.api.chat_routes.Path") as MockPath:
         # Make Path.home() / ... / filename resolve to a non-existent file
         mock_target = MagicMock()
         mock_target.exists.return_value = False
@@ -353,12 +353,12 @@ def test_gguf_files_status_recommended_for_q4km_that_fits(client, tmp_path):
         _make_tree_item("model.Q4_K_M.gguf", 2 * 1024 * 1024 * 1024),
     ]
 
-    import flopsy.server as server_module
+    from flopsy.api import chat_routes
     fake_vm = MagicMock()
     fake_vm.total = 32 * 1024 * 1024 * 1024
     fake_vm.available = 24 * 1024 * 1024 * 1024  # 24 GB available
 
-    with patch.object(server_module.psutil, "virtual_memory", return_value=fake_vm):
+    with patch.object(chat_routes.psutil, "virtual_memory", return_value=fake_vm):
         with patch("huggingface_hub.list_repo_tree", return_value=iter(tree_items)):
             with patch("pathlib.Path.home", return_value=tmp_path):
                 resp = client.get("/api/chat/gguf-files?model_id=org/model")
@@ -378,12 +378,12 @@ def test_gguf_files_status_too_large_when_not_enough_ram(client, tmp_path):
         _make_tree_item("model.Q8_0.gguf", 70 * 1024 * 1024 * 1024),
     ]
 
-    import flopsy.server as server_module
+    from flopsy.api import chat_routes
     fake_vm = MagicMock()
     fake_vm.total = 16 * 1024 * 1024 * 1024
     fake_vm.available = 8 * 1024 * 1024 * 1024  # 8 GB available
 
-    with patch.object(server_module.psutil, "virtual_memory", return_value=fake_vm):
+    with patch.object(chat_routes.psutil, "virtual_memory", return_value=fake_vm):
         with patch("huggingface_hub.list_repo_tree", return_value=iter(tree_items)):
             with patch("pathlib.Path.home", return_value=tmp_path):
                 resp = client.get("/api/chat/gguf-files?model_id=org/model")
@@ -437,14 +437,15 @@ def test_download_exists_returns_early(client, tmp_path):
 
 def test_download_creates_task_in_active_downloads(client, tmp_path):
     """POST /api/chat/download registers a DownloadTask in download_mgr.active_downloads."""
-    import flopsy.server as server_module
+    from flopsy import server as server_module
+    download_mgr = server_module.app.state.services.download_mgr
 
     gguf_dir = tmp_path / ".flopsy" / "models" / "gguf"
     gguf_dir.mkdir(parents=True)
 
     # _do_gguf_download runs as a background task — mock it to avoid real download
     with patch("pathlib.Path.home", return_value=tmp_path):
-        with patch("flopsy.server._do_gguf_download", new_callable=AsyncMock):
+        with patch("flopsy.api.chat_routes._do_gguf_download", new_callable=AsyncMock):
             resp = client.post("/api/chat/download", json={
                 "repo_id": "org/model",
                 "filename": "model.Q4_K_M.gguf",
@@ -456,20 +457,21 @@ def test_download_creates_task_in_active_downloads(client, tmp_path):
     assert "download_id" in data
 
     key = "gguf:model.Q4_K_M.gguf"
-    assert key in server_module.download_mgr.active_downloads
-    task = server_module.download_mgr.active_downloads[key]
+    assert key in download_mgr.active_downloads
+    task = download_mgr.active_downloads[key]
     assert task.model_id == data["download_id"]
     assert task.model_name == "model.Q4_K_M.gguf"
     assert task.current_file == "model.Q4_K_M.gguf"
 
     # Cleanup
-    server_module.download_mgr.active_downloads.pop(key, None)
+    download_mgr.active_downloads.pop(key, None)
 
 
 def test_download_cancel_sets_flag(client, tmp_path):
     """DELETE /api/chat/download/{id} sets _cancel on the matching task."""
-    import flopsy.server as server_module
+    from flopsy import server as server_module
     from flopsy.sources import DownloadTask, DownloadStatus, ModelSource
+    download_mgr = server_module.app.state.services.download_mgr
 
     download_id = "test-cancel-id"
     task = DownloadTask(
@@ -480,7 +482,7 @@ def test_download_cancel_sets_flag(client, tmp_path):
         current_file="model.Q4_K_M.gguf",
     )
     key = "gguf:model.Q4_K_M.gguf"
-    server_module.download_mgr.active_downloads[key] = task
+    download_mgr.active_downloads[key] = task
 
     resp = client.delete(f"/api/chat/download/{download_id}")
     assert resp.status_code == 200
@@ -488,7 +490,7 @@ def test_download_cancel_sets_flag(client, tmp_path):
     assert task._cancel is True
 
     # Cleanup
-    server_module.download_mgr.active_downloads.pop(key, None)
+    download_mgr.active_downloads.pop(key, None)
 
 
 def test_download_cancel_not_found(client):
@@ -499,7 +501,7 @@ def test_download_cancel_not_found(client):
 
 def test_progress_tqdm_updates_task_fields():
     """_GGUFProgressTqdm.update() writes progress/downloaded_mb/total_mb to the task."""
-    from flopsy.server import _GGUFProgressTqdm
+    from flopsy.api.chat_routes import _GGUFProgressTqdm
     from flopsy.sources import DownloadTask, ModelSource
 
     task = DownloadTask(
@@ -522,7 +524,7 @@ def test_progress_tqdm_updates_task_fields():
 
 def test_progress_tqdm_raises_on_cancel():
     """_GGUFProgressTqdm.update() raises DownloadCancelled when task._cancel is set."""
-    from flopsy.server import _GGUFProgressTqdm, DownloadCancelled
+    from flopsy.api.chat_routes import _GGUFProgressTqdm, DownloadCancelled
     from flopsy.sources import DownloadTask, ModelSource
 
     task = DownloadTask(
@@ -541,7 +543,7 @@ def test_progress_tqdm_raises_on_cancel():
 
 def test_progress_tqdm_no_total():
     """_GGUFProgressTqdm handles None total gracefully (unknown file size)."""
-    from flopsy.server import _GGUFProgressTqdm
+    from flopsy.api.chat_routes import _GGUFProgressTqdm
     from flopsy.sources import DownloadTask, ModelSource
 
     task = DownloadTask(
@@ -561,8 +563,9 @@ def test_progress_tqdm_no_total():
 
 def test_download_duplicate_returns_existing(client, tmp_path):
     """POST /api/chat/download for an already-downloading file returns existing task info."""
-    import flopsy.server as server_module
+    from flopsy import server as server_module
     from flopsy.sources import DownloadTask, DownloadStatus, ModelSource
+    download_mgr = server_module.app.state.services.download_mgr
 
     gguf_dir = tmp_path / ".flopsy" / "models" / "gguf"
     gguf_dir.mkdir(parents=True)
@@ -576,7 +579,7 @@ def test_download_duplicate_returns_existing(client, tmp_path):
         current_file="model.Q4_K_M.gguf",
     )
     key = "gguf:model.Q4_K_M.gguf"
-    server_module.download_mgr.active_downloads[key] = task
+    download_mgr.active_downloads[key] = task
 
     with patch("pathlib.Path.home", return_value=tmp_path):
         resp = client.post("/api/chat/download", json={
@@ -590,4 +593,4 @@ def test_download_duplicate_returns_existing(client, tmp_path):
     assert data["status"] == "downloading"
 
     # Cleanup
-    server_module.download_mgr.active_downloads.pop(key, None)
+    download_mgr.active_downloads.pop(key, None)

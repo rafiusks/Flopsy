@@ -1,6 +1,5 @@
 """Integration tests for chat API routes."""
 
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -192,7 +191,7 @@ def test_chat_models_filesystem_fallback(client_with_llm, tmp_path):
     (fake_gguf / "model-a.gguf").write_bytes(b"x" * 1000)
     (fake_gguf / "model-b.gguf").write_bytes(b"y" * 2000)
 
-    with patch("flopsy.server.Path.home", return_value=tmp_path):
+    with patch("flopsy.api.chat_routes.Path.home", return_value=tmp_path):
         resp = client.get("/api/chat/models")
 
     assert resp.status_code == 200
@@ -215,7 +214,7 @@ def test_chat_models_empty_when_no_dir(client_with_llm, tmp_path):
     fake_home = tmp_path / "nonexistent_home"
     # Don't create the directory — it won't exist
 
-    with patch("flopsy.server.Path.home", return_value=fake_home):
+    with patch("flopsy.api.chat_routes.Path.home", return_value=fake_home):
         resp = client.get("/api/chat/models")
 
     assert resp.status_code == 200
@@ -233,7 +232,7 @@ def test_chat_models_shows_loaded_status(client_with_llm, tmp_path):
     (fake_gguf / "model-a.gguf").write_bytes(b"x" * 1000)
     (fake_gguf / "model-b.gguf").write_bytes(b"y" * 2000)
 
-    with patch("flopsy.server.Path.home", return_value=tmp_path):
+    with patch("flopsy.api.chat_routes.Path.home", return_value=tmp_path):
         resp = client.get("/api/chat/models")
 
     assert resp.status_code == 200

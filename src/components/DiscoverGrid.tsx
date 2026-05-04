@@ -5,20 +5,19 @@
  * Data path B (query):    /api/sources/search/hf + /api/sources/search/civitai
  *                         + featured client-side filter.
  *
- * Filters and sort are client-side. Facet counts are computed in a single
- * useMemo([merged, activeFilters]) pass.
+ * Backend discovery/search state is owned by the model catalog provider.
+ * Filters and sort are client-side view preferences.
  *
- * Download polling is gated:
- *   (a) only runs if any visible card is in a downloading state, OR
- *   (b) at least one download is in flight for any tab
- *   (c) pauses on document.hidden, resumes on visibilitychange
+ * Download state is supplied by the model catalog provider through
+ * useDownloads(); polling is shared app-wide and pauses while hidden.
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { api, RemoteModelInfo, LocalModelInfo } from "../lib/api";
-import { loadJSON, saveJSON } from "../lib/storage";
+import type { RemoteModelInfo, LocalModelInfo } from "../lib/apiTypes";
+import { getOptionalPreference, preferenceKeys, setPreference } from "../lib/preferences";
 import { archLabel } from "../lib/formatting";
 import { useDownloads } from "../hooks/useDownloads";
+import { useModelDiscovery } from "../hooks/useModelCatalog";
 import DiscoverCard from "./DiscoverCard";
 
 interface Props {
@@ -40,8 +39,6 @@ interface PersistedFilters {
 
 type SortKey = "popular" | "downloads" | "newest" | "size_asc" | "size_desc";
 
-const FILTERS_STORAGE_KEY = "flopsy:discover-filters";
-
 // Filter sidebar arch order — base families first, fine-tunes after.
 const ARCHS = ["sdxl", "pony", "illustrious", "noob", "sd15", "sd21", "sd3", "flux", "z-image"];
 
@@ -54,14 +51,19 @@ function defaultFilters(): Filters {
 }
 
 export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
-  const [merged, setMerged] = useState<RemoteModelInfo[] | null>(null);
-  const [sourcesStatus, setSourcesStatus] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<RemoteModelInfo[] | null>(null);
-  const [searching, setSearching] = useState(false);
+  const {
+    discoverModels: merged,
+    sourcesStatus,
+    error,
+    query,
+    searchResults,
+    searching,
+    refresh: refreshDiscover,
+    setQuery,
+    setSearchSources,
+  } = useModelDiscovery();
   const [filters, setFilters] = useState<Filters>(() => {
-    const persisted = loadJSON<PersistedFilters>(FILTERS_STORAGE_KEY);
+    const persisted = getOptionalPreference<PersistedFilters>(preferenceKeys.discoverFilters);
     if (!persisted) return defaultFilters();
     return {
       sources: persisted.sources ?? defaultFilters().sources,
@@ -78,68 +80,21 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
 
   // Persist filters
   useEffect(() => {
-    saveJSON(FILTERS_STORAGE_KEY, {
+    setPreference(preferenceKeys.discoverFilters, {
       sources: filters.sources,
       archs: Array.from(filters.archs),
       compatibility: filters.compatibility,
     });
   }, [filters]);
 
-  // Initial merged fetch
-  const refreshMerged = () => {
-    setError(null);
-    api.getDiscover()
-      .then((r) => {
-        setMerged(r.models);
-        setSourcesStatus(r.sources_status);
-      })
-      .catch((e) => setError(e.message ?? "Failed to load Discover"));
-  };
   useEffect(() => {
-    refreshMerged();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    refreshDiscover();
+    return () => setQuery("");
+  }, [refreshDiscover, setQuery]);
 
-  // Debounced search
   useEffect(() => {
-    if (!query.trim()) {
-      setSearchResults(null);
-      return;
-    }
-    const handle = setTimeout(async () => {
-      setSearching(true);
-      try {
-        const promises: Promise<RemoteModelInfo[]>[] = [];
-        if (filters.sources.huggingface) promises.push(api.searchHuggingFace(query, 30));
-        if (filters.sources.civitai) promises.push(api.searchCivitai(query, 30));
-        const results = await Promise.all(promises);
-        const combined = ([] as RemoteModelInfo[]).concat(...results);
-        // Add featured matches client-side
-        if (filters.sources.featured && merged) {
-          const lc = query.toLowerCase();
-          const featuredMatches = merged.filter(
-            (m) => m.source === "featured" && (
-              m.id.toLowerCase().includes(lc) ||
-              m.name.toLowerCase().includes(lc)
-            ),
-          );
-          combined.unshift(...featuredMatches);
-        }
-        // Dedupe by id
-        const seen = new Set<string>();
-        setSearchResults(combined.filter((m) => {
-          if (seen.has(m.id)) return false;
-          seen.add(m.id);
-          return true;
-        }));
-      } catch (e: any) {
-        setError(e.message ?? "Search failed");
-      } finally {
-        setSearching(false);
-      }
-    }, 400);
-    return () => clearTimeout(handle);
-  }, [query, filters.sources.huggingface, filters.sources.civitai, filters.sources.featured, merged]);
+    setSearchSources(filters.sources);
+  }, [filters.sources, setSearchSources]);
 
   // Source list comes from either merged or searchResults
   const baseList = searchResults ?? merged ?? [];
@@ -204,7 +159,7 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
     return (
       <div className="discover-grid__error">
         <p>{error}</p>
-        <button onClick={refreshMerged}>Retry</button>
+        <button onClick={refreshDiscover}>Retry</button>
       </div>
     );
   }

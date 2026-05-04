@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { SavedPrompt } from "../lib/api";
+import type { SavedPrompt } from "../lib/apiTypes";
 import { truncate } from "../lib/formatting";
 
 interface Props {

@@ -5,10 +5,10 @@
  * compatibility badges, download actions.
  */
 
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { api, ChatDiscoverModel, GGUFFile, DownloadTask } from "../lib/api";
+import { lazy, Suspense, useCallback } from "react";
+import type { ChatDiscoverModel, DownloadTask } from "../lib/apiTypes";
 import { formatMB, modelBaseName } from "../lib/formatting";
-import { useDownloads } from "../hooks/useDownloads";
+import { useChatModelDetail } from "../hooks/useChatModelDetail";
 import { AppSection } from "./IconRail";
 
 const ModelCardReadme = lazy(() => import("./ModelCardReadme"));
@@ -47,85 +47,17 @@ function DownloadProgress({ task }: { task?: DownloadTask }) {
 }
 
 export default function ChatModelDetail({ model, onNavigate }: Props) {
-  const [files, setFiles] = useState<GGUFFile[] | null>(null);
-  const [filesError, setFilesError] = useState<string | null>(null);
-  const [filesLoading, setFilesLoading] = useState(true);
-  const [readme, setReadme] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState<Set<string>>(new Set());
-  const mountedRef = useRef(true);
-  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
-
-  const { tasks: allDownloads } = useDownloads();
-  const dlProgress = useMemo(() => {
-    const map = new Map<string, DownloadTask>();
-    for (const t of allDownloads) {
-      if (downloading.has(t.model_name)) map.set(t.model_name, t);
-    }
-    return map;
-  }, [allDownloads, downloading]);
-
-  useEffect(() => {
-    if (downloading.size === 0) return;
-    const isTerminal = (s: string) => s === "completed" || s === "failed" || s === "cancelled";
-    const allDone = [...downloading].every((fn) => {
-      const task = dlProgress.get(fn);
-      return task !== undefined && isTerminal(task.status);
-    });
-    if (!allDone) return;
-    setDownloading(new Set());
-    let cancelled = false;
-    api.chat.getGGUFFiles(model.id)
-      .then((r) => { if (!cancelled) setFiles(r.files); })
-      .catch(() => { /* ignore */ });
-    return () => { cancelled = true; };
-  }, [downloading, dlProgress, model.id]);
-
-  // Fetch files + README in parallel
-  useEffect(() => {
-    let cancelled = false;
-    setFilesLoading(true);
-    setFilesError(null);
-    setFiles(null);
-    setReadme(null);
-    setDownloading(new Set());
-
-    api.chat.getGGUFFiles(model.id)
-      .then((r) => { if (!cancelled) { setFiles(r.files); setFilesLoading(false); } })
-      .catch(() => { if (!cancelled) { setFilesError("Failed to list files"); setFilesLoading(false); } });
-
-    api.getModelReadme(model.id, "huggingface")
-      .then((r) => { if (!cancelled && r.readme) setReadme(r.readme); })
-      .catch(() => { /* README is optional */ });
-
-    return () => { cancelled = true; };
-  }, [model.id]);
-
-  const handleDownload = useCallback(async (filename: string) => {
-    setDownloading((prev) => new Set(prev).add(filename));
-    try {
-      await api.chat.download(model.id, filename);
-      // POST succeeded — keep in downloading set so button stays "Queued".
-      // The download runs in the background; QueuePanel shows progress.
-    } catch {
-      // Download submission failed — remove from downloading set
-      if (!mountedRef.current) return;
-      setDownloading((prev) => {
-        const next = new Set(prev);
-        next.delete(filename);
-        return next;
-      });
-    }
-  }, [model.id]);
-
-  const handleRetryFiles = useCallback(() => {
-    setFilesLoading(true);
-    setFilesError(null);
-    api.chat.getGGUFFiles(model.id)
-      .then((r) => { if (mountedRef.current) { setFiles(r.files); setFilesLoading(false); } })
-      .catch(() => { if (mountedRef.current) { setFilesError("Failed to list files"); setFilesLoading(false); } });
-  }, [model.id]);
-
-  const downloadedFile = files?.find((f) => f.status === "downloaded");
+  const {
+    files,
+    filesError,
+    filesLoading,
+    readme,
+    downloading,
+    downloadProgress,
+    downloadedFile,
+    downloadFile,
+    retryFiles,
+  } = useChatModelDetail(model.id);
 
   const handleOpenInChat = useCallback(() => {
     if (!downloadedFile) return;
@@ -165,7 +97,7 @@ export default function ChatModelDetail({ model, onNavigate }: Props) {
           {filesError && (
             <div className="chat-models__empty">
               <p>{filesError}</p>
-              <button className="chat-models__retry-btn" onClick={handleRetryFiles}>Retry</button>
+              <button className="chat-models__retry-btn" onClick={() => void retryFiles()}>Retry</button>
             </div>
           )}
 
@@ -220,11 +152,11 @@ export default function ChatModelDetail({ model, onNavigate }: Props) {
                               Open in Chat →
                             </button>
                           ) : isDownloading ? (
-                            <DownloadProgress task={dlProgress.get(f.filename)} />
+                            <DownloadProgress task={downloadProgress.get(f.filename)} />
                           ) : (
                             <button
                               className="chat-models__download-btn"
-                              onClick={() => handleDownload(f.filename)}
+                              onClick={() => void downloadFile(f.filename)}
                             >
                               Download
                             </button>

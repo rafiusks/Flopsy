@@ -6,7 +6,8 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { api, GalleryEntry } from "../lib/api";
+import type { GalleryEntry } from "../lib/apiTypes";
+import { galleryClient } from "../lib/apiClients/galleryClient";
 import { getErrorMessage } from "../lib/formatting";
 import MasonryGrid from "./MasonryGrid";
 import GalleryDetail from "./GalleryDetail";
@@ -33,7 +34,7 @@ export default function Gallery({ refreshTrigger, submitJob, onRemix }: Props) {
   const loadGallery = useCallback(() => {
     setLoading(true);
     setLoadError(null);
-    api.getGallery()
+    galleryClient.getGallery()
       .then(setEntries)
       .catch((err) => setLoadError(getErrorMessage(err, "Failed to load gallery")))
       .finally(() => setLoading(false));
@@ -52,7 +53,7 @@ export default function Gallery({ refreshTrigger, submitJob, onRemix }: Props) {
       return;
     }
     if (!refreshTrigger) return;
-    api.getGallery().then(setEntries).catch(() => {});
+    galleryClient.getGallery().then(setEntries).catch(() => {});
   }, [refreshTrigger]);
 
   // --- Selection handlers ---
@@ -91,7 +92,7 @@ export default function Gallery({ refreshTrigger, submitJob, onRemix }: Props) {
 
   const handleDelete = useCallback(async (id: string) => {
     try {
-      await api.deleteGalleryEntry(id);
+      await galleryClient.deleteGalleryEntry(id);
       setEntries((prev) => {
         const updated = prev.filter((e) => e.id !== id);
         // If we deleted the current image, navigate to next/prev or back to grid

@@ -101,16 +101,17 @@ def test_list_local_models_route_normalizes_engine_id_for_is_loaded(tmp_path: Pa
     _make_diffusers_model(tmp_path, "org--repo")
 
     with TestClient(server_module.app) as client:
+        services = server_module.app.state.services
         # Override the download_mgr.models_dir and the engine.current_model_id
-        original_models_dir = server_module.download_mgr.models_dir
-        server_module.download_mgr.models_dir = tmp_path
+        original_models_dir = services.download_mgr.models_dir
+        services.download_mgr.models_dir = tmp_path
         try:
             class FakeEngine:
                 current_model_id = "org/repo"
 
                 def unload(self):
                     pass
-            monkeypatch.setattr(server_module, "engine", FakeEngine())
+            monkeypatch.setattr(services, "engine", FakeEngine())
 
             r = client.get("/api/models/local")
             assert r.status_code == 200
@@ -119,7 +120,7 @@ def test_list_local_models_route_normalizes_engine_id_for_is_loaded(tmp_path: Pa
             assert row is not None
             assert row["is_loaded"] is True
         finally:
-            server_module.download_mgr.models_dir = original_models_dir
+            services.download_mgr.models_dir = original_models_dir
 
 
 def test_get_local_models_z_image_heuristic_does_not_override_sdxl(tmp_path: Path) -> None:

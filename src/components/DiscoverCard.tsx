@@ -3,7 +3,7 @@
  */
 
 import { useState } from "react";
-import { RemoteModelInfo, DownloadTask } from "../lib/api";
+import type { RemoteModelInfo, DownloadTask } from "../lib/apiTypes";
 import { formatMB, modelBaseName, compatibilityColor } from "../lib/formatting";
 
 interface Props {

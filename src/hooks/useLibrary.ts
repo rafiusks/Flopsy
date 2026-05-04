@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useOptimistic, useState, useTransition } from "react";
-import {
+import type {
   Variable,
   VariableCreateRequest,
   VariableUpdateRequest,
   RenameResult,
   SavedPrompt,
   SavedPromptCreateRequest,
-  api,
-} from "../lib/api";
+} from "../lib/apiTypes";
+import { libraryClient } from "../lib/apiClients/libraryClient";
 
 type VariableAction =
   | { type: "create"; variable: Variable }
@@ -59,8 +59,8 @@ export function useLibrary() {
   const refetch = useCallback(async () => {
     try {
       const [varsRes, promptsRes] = await Promise.all([
-        api.library.variables.list(),
-        api.library.prompts.list(),
+        libraryClient.variables.list(),
+        libraryClient.prompts.list(),
       ]);
       setVariables(varsRes.variables);
       setPrompts(promptsRes.prompts);
@@ -90,7 +90,7 @@ export function useLibrary() {
           };
           applyOptimisticVariable({ type: "create", variable: temp });
           try {
-            const real = await api.library.variables.create(body);
+            const real = await libraryClient.variables.create(body);
             setVariables((prev) => [...prev, real]);
             resolve(real);
           } catch (e) {
@@ -118,7 +118,7 @@ export function useLibrary() {
           };
           applyOptimisticVariable({ type: "update", variable: temp });
           try {
-            const real = await api.library.variables.update(id, body);
+            const real = await libraryClient.variables.update(id, body);
             setVariables((prev) => prev.map((v) => (v.id === id ? real : v)));
             resolve(real);
           } catch (e) {
@@ -144,13 +144,13 @@ export function useLibrary() {
             variable: { ...existing, name: newName, updated_at: Math.floor(Date.now() / 1000) },
           });
           try {
-            const result = await api.library.variables.rename(id, newName, cascade);
+            const result = await libraryClient.variables.rename(id, newName, cascade);
             setVariables((prev) =>
               prev.map((v) => (v.id === id ? { ...v, name: newName, updated_at: Math.floor(Date.now() / 1000) } : v)),
             );
             // Cascade may have rewritten $refs in saved prompts — refetch only prompts
             if (cascade && result.updated_prompt_ids.length > 0) {
-              const res = await api.library.prompts.list();
+              const res = await libraryClient.prompts.list();
               setPrompts(res.prompts);
             }
             resolve(result);
@@ -169,7 +169,7 @@ export function useLibrary() {
         startTx(async () => {
           applyOptimisticVariable({ type: "delete", id });
           try {
-            await api.library.variables.delete(id);
+            await libraryClient.variables.delete(id);
             setVariables((prev) => prev.filter((v) => v.id !== id));
             resolve();
           } catch (e) {
@@ -194,7 +194,7 @@ export function useLibrary() {
           };
           applyOptimisticPrompt({ type: "create", prompt: temp });
           try {
-            const real = await api.library.prompts.create(body);
+            const real = await libraryClient.prompts.create(body);
             setPrompts((prev) => [...prev, real]);
             resolve(real);
           } catch (e) {
@@ -222,7 +222,7 @@ export function useLibrary() {
           };
           applyOptimisticPrompt({ type: "update", prompt: temp });
           try {
-            const real = await api.library.prompts.update(id, body);
+            const real = await libraryClient.prompts.update(id, body);
             setPrompts((prev) => prev.map((p) => (p.id === id ? real : p)));
             resolve(real);
           } catch (e) {
@@ -240,7 +240,7 @@ export function useLibrary() {
         startTx(async () => {
           applyOptimisticPrompt({ type: "delete", id });
           try {
-            await api.library.prompts.delete(id);
+            await libraryClient.prompts.delete(id);
             setPrompts((prev) => prev.filter((p) => p.id !== id));
             resolve();
           } catch (e) {

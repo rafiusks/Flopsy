@@ -359,6 +359,89 @@ class TestApplyMpsOptimizations:
         ):
             _apply_mps_optimizations(pipeline)
 
+    def test_selects_safe_mps_mode_for_low_memory(self):
+        from flopsy.backend_diffusers import _select_mps_memory_mode
+
+        assert _select_mps_memory_mode(
+            available_mb=12_000,
+            pipeline_type="sdxl",
+            width=768,
+            height=768,
+        ) == "safe"
+
+    def test_selects_safe_mps_mode_for_large_images(self):
+        from flopsy.backend_diffusers import _select_mps_memory_mode
+
+        assert _select_mps_memory_mode(
+            available_mb=64_000,
+            pipeline_type="sdxl",
+            width=1536,
+            height=1536,
+        ) == "safe"
+
+    def test_selects_balanced_mps_mode_for_1024_images(self):
+        from flopsy.backend_diffusers import _select_mps_memory_mode
+
+        assert _select_mps_memory_mode(
+            available_mb=64_000,
+            pipeline_type="sdxl",
+            width=1024,
+            height=1024,
+        ) == "balanced"
+
+    def test_selects_fast_mps_mode_for_small_high_memory_sd_images(self):
+        from flopsy.backend_diffusers import _select_mps_memory_mode
+
+        assert _select_mps_memory_mode(
+            available_mb=64_000,
+            pipeline_type="sdxl",
+            width=768,
+            height=768,
+        ) == "fast"
+
+    def test_keeps_dit_models_conservative_on_mps(self):
+        from flopsy.backend_diffusers import _select_mps_memory_mode
+
+        assert _select_mps_memory_mode(
+            available_mb=32_000,
+            pipeline_type="zimage",
+            width=768,
+            height=768,
+        ) == "safe"
+
+    def test_apply_safe_mps_memory_mode_enables_all_safety_settings(self):
+        from flopsy.backend_diffusers import _apply_mps_memory_mode
+
+        pipeline = MagicMock()
+        _apply_mps_memory_mode(pipeline, "safe")
+
+        pipeline.enable_vae_tiling.assert_called_once()
+        pipeline.enable_attention_slicing.assert_called_once()
+        pipeline.enable_vae_slicing.assert_called_once()
+        pipeline.disable_vae_tiling.assert_not_called()
+
+    def test_apply_balanced_mps_memory_mode_keeps_slicing_without_tiling(self):
+        from flopsy.backend_diffusers import _apply_mps_memory_mode
+
+        pipeline = MagicMock()
+        _apply_mps_memory_mode(pipeline, "balanced")
+
+        pipeline.disable_vae_tiling.assert_called_once()
+        pipeline.enable_attention_slicing.assert_called_once()
+        pipeline.enable_vae_slicing.assert_called_once()
+        pipeline.disable_attention_slicing.assert_not_called()
+
+    def test_apply_fast_mps_memory_mode_disables_slicing(self):
+        from flopsy.backend_diffusers import _apply_mps_memory_mode
+
+        pipeline = MagicMock()
+        _apply_mps_memory_mode(pipeline, "fast")
+
+        pipeline.disable_vae_tiling.assert_called_once()
+        pipeline.disable_attention_slicing.assert_called_once()
+        pipeline.disable_vae_slicing.assert_called_once()
+        pipeline.enable_vae_tiling.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # _apply_optimal_scheduler()

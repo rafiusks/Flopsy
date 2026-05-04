@@ -53,7 +53,7 @@ llama-server sidecar: `http://127.0.0.1:18424` (router mode, managed by Python b
 
 ## Backend Management
 
-The Tauri shell auto-spawns the Python backend on startup (`src-tauri/src/lib.rs`) and kills it on exit. The backend path is baked in via `CARGO_MANIFEST_DIR` in debug builds; release builds must set `FLOPSY_BACKEND` explicitly.
+The Tauri shell auto-spawns the Python backend on startup (`src-tauri/src/lib.rs`) and kills it on exit. Backend resolution order is `FLOPSY_BACKEND`, bundled `Resources/backend/flopsy-backend`, then debug-only `backend/.venv/bin/flopsy-backend`. Release/backend packaging uses `npm run package:backend` to create the bundled resource contract.
 
 ```bash
 # Manual restart — only needed when running the backend in isolation (no Tauri shell)
@@ -80,9 +80,7 @@ Gotchas:
 
 ## API Contract
 
-TypeScript interfaces in `api.ts` must match Pydantic models in `server.py` exactly.
-Common mismatch: adding a field to the Python response but forgetting the TS interface.
-The `api-contract-checker` agent can verify this.
+Backend schemas live in `backend/flopsy/api/schemas.py`; frontend generated OpenAPI output lives in `src/lib/generated/`. Run `npm run check:api` after API/schema changes. `src/lib/api.ts` is now a compatibility facade over domain clients, not the source of truth.
 
 ## Code Style
 
@@ -104,22 +102,24 @@ The `api-contract-checker` agent can verify this.
 ### Inference
 - All GPU work runs through a single-thread `ThreadPoolExecutor` owned by `QueueManager` — never call blocking PyTorch code directly in async routes
 - Jobs are queued via `asyncio.PriorityQueue`, processed sequentially by a single worker coroutine, persisted to SQLite (`~/.flopsy/queue.db`)
+- Concrete queue work lives in typed handlers under `backend/flopsy/*_job_handler.py`; keep `QueueManager` focused on scheduling/lifecycle
 - REST endpoints for upscale/face-restore/enhance submit to the queue internally and await completion
 - Safety checker is disabled (`safety_checker=None`) — many fine-tunes don't include it and it wastes 600MB VRAM
 - FLUX and Z Image Turbo need different generation args (no negative_prompt, guidance_scale=0 for distilled models)
+ - Generation policy/prompt expansion/gallery persistence live in `generation_orchestrator.py`; `InferenceEngine.generate_raw()` is the backend dispatch path
 
 ### Triple Backend (MLX → Core ML → Diffusers)
 - engine.py dispatches: FLUX/Z-Image → MLX (mflux), SD/SDXL with Core ML cache → Core ML, everything else → Diffusers
 - MLX models use HF Hub cache (`~/.cache/huggingface/`), NOT flopsy's `~/.flopsy/models/`
 - Core ML models cached at `~/.flopsy/models/coreml/`. Pre-converted from Apple's HF repos or local conversion via `coreml_convert.py`
 - `import torch` is lazy in backend_diffusers.py — don't move to module level (adds 3-5s startup)
-- Resolution limits enforced per pipeline type in engine.py `RESOLUTION_LIMITS` — SD max 768, SDXL/FLUX/Z-Image max 1536
+- Resolution limits and model architecture policy live in `model_policy.py` — SD max 768, SDXL/FLUX/Z-Image max 1536
 
 ### Performance Optimizations (DeepCache + ToMe + LCM)
 - DeepCache (cross-step feature reuse) + ToMe (token merging) applied by default on Diffusers load for SD/SDXL only — skipped for DiT architectures (FLUX, Z-Image)
 - LCM-LoRA: toggle via `POST/DELETE /api/model/lcm`, works on SD 1.5 and SDXL only. Requires `peft` package.
 - Fast-gen models (Turbo/Lightning/Z-Image-Turbo): `fast_gen=True` in sources.py forces guidance_scale=0, drops negative prompt, clamps steps (8 for SDXL, 9 for Z-Image)
-- Perf presets: "quality", "balanced" (default), "speed", "maximum" — see `PERF_PRESETS` in engine.py
+- Perf presets: "quality", "balanced" (default), "speed", "maximum" — see `PERF_PRESETS` in `model_policy.py`
 - DeepCache/ToMe don't work on Core ML (uses its own UNet). LCM also requires Diffusers.
 - Python 3.12 required (coremltools + ml-stable-diffusion incompatible with 3.13)
 
@@ -135,7 +135,7 @@ The `api-contract-checker` agent can verify this.
 - Attention upcasting (`upcast_attention` + `upcast_softmax`) to fp32 required to avoid black images (NaN in fp16 on MPS)
 - MPS warmup pass runs at model load time (1-step 256x256 latent-only) to trigger Metal shader compilation
 - Black image auto-retry: if mean pixel value < 1.0 after generation, retries with seed+1
-- VAE tiling always enabled on MPS — prevents Metal allocation crash during VAE decode
+- MPS pipelines load in safe mode; per-generation memory mode can relax VAE tiling/slicing only when live RAM, architecture, and resolution make it safe
 - `PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0` must NOT be set — causes 16GB Metal pre-allocation crash on <32GB Macs
 
 ### Upscaler & Face Restore

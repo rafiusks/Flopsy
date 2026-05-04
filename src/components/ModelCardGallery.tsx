@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { ExampleImage } from "../lib/api";
+import type { ExampleImage } from "../lib/apiTypes";
 
 interface Props {
   images: ExampleImage[];

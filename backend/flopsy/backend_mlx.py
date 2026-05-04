@@ -332,6 +332,9 @@ def generate(
     if state.mflux_name not in NO_CFG_MODELS:
         generate_kwargs["guidance"] = guidance_scale
 
+    # Snapshot and restore in_loop callbacks so our reporter doesn't accumulate
+    original_in_loop = list(state.model.callbacks.in_loop)
+
     # Register step progress callback via mflux's CallbackRegistry.
     # The model holds a CallbackRegistry at .callbacks — we register an
     # object with call_in_loop() to get called each denoising step.
@@ -348,8 +351,6 @@ def generate(
     except (AttributeError, ImportError):
         pass
 
-    # Snapshot and restore in_loop callbacks so our reporter doesn't accumulate
-    original_in_loop = list(state.model.callbacks.in_loop)
     start = time.perf_counter()
     try:
         result = state.model.generate_image(**generate_kwargs)

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture
 def temp_cache(tmp_path, monkeypatch):
     d = tmp_path / "example_urls"
-    monkeypatch.setattr("flopsy.server.EXAMPLES_CACHE_DIR", d)
+    monkeypatch.setattr("flopsy.api.model_routes.EXAMPLES_CACHE_DIR", d)
     yield d
 
 
@@ -34,7 +34,7 @@ def test_examples_hf_filters_to_images_and_caps_at_six(temp_cache, monkeypatch) 
         fake_hf = MagicMock()
         fake_hf.api = MagicMock()
         fake_hf.api.model_info = MagicMock(return_value=fake_info)
-        monkeypatch.setattr(server_module, "hf_source", fake_hf)
+        monkeypatch.setattr(server_module.app.state.services, "hf_source", fake_hf)
 
         r = client.get("/api/models/examples", params={"model_id": "user/repo", "source": "huggingface"})
 
@@ -55,7 +55,7 @@ def test_examples_returns_empty_when_no_siblings(temp_cache, monkeypatch) -> Non
         fake_hf = MagicMock()
         fake_hf.api = MagicMock()
         fake_hf.api.model_info = MagicMock(return_value=fake_info)
-        monkeypatch.setattr(server_module, "hf_source", fake_hf)
+        monkeypatch.setattr(server_module.app.state.services, "hf_source", fake_hf)
 
         r = client.get("/api/models/examples", params={"model_id": "user/repo", "source": "huggingface"})
 
@@ -84,7 +84,7 @@ def test_examples_cache_hit(temp_cache, monkeypatch) -> None:
         fake_hf = MagicMock()
         fake_hf.api = MagicMock()
         fake_hf.api.model_info = boom
-        monkeypatch.setattr(server_module, "hf_source", fake_hf)
+        monkeypatch.setattr(server_module.app.state.services, "hf_source", fake_hf)
 
         r = client.get("/api/models/examples", params={"model_id": "user/repo", "source": "huggingface"})
 

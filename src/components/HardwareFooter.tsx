@@ -6,7 +6,7 @@
  * Right group hidden at <1000px.
  */
 
-import { HardwareProfile } from "../lib/api";
+import type { HardwareProfile } from "../lib/apiTypes";
 import { formatMB, acceleratorLabel, acceleratorColor } from "../lib/formatting";
 
 interface Props {

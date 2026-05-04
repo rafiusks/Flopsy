@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, patch
 
 from flopsy.engine import (
     BackendMetrics,
-    GenerationRequest,
     GenerationResult,
     InferenceEngine,
 )
@@ -262,44 +261,6 @@ class TestUnload:
         # Should not raise
         engine.unload()
         assert engine._active_backend is None
-
-
-# ---------------------------------------------------------------------------
-# _save_to_gallery
-# ---------------------------------------------------------------------------
-
-class TestSaveToGallery:
-    def test_saves_png_and_json(self, mps_profile, tmp_path):
-        from PIL import Image
-
-        engine = InferenceEngine(profile=mps_profile, gallery_dir=str(tmp_path))
-        image = Image.new("RGB", (64, 64), color="red")
-        request = GenerationRequest(
-            model_id="test/model",
-            prompt="a red square",
-            width=64,
-            height=64,
-        )
-        metrics = BackendMetrics(
-            time_seconds=1.5,
-            iterations_per_second=13.3,
-            peak_memory_mb=2048,
-            backend_name="diffusers-mps",
-        )
-        gallery_id = engine._save_to_gallery(image, request, seed=42, metrics=metrics)
-
-        # Check files exist
-        assert (tmp_path / f"{gallery_id}.png").exists()
-        assert (tmp_path / f"{gallery_id}.json").exists()
-
-        # Check metadata content
-        meta = json.loads((tmp_path / f"{gallery_id}.json").read_text())
-        assert meta["prompt"] == "a red square"
-        assert meta["model_id"] == "test/model"
-        assert meta["seed"] == 42
-        assert meta["iterations_per_second"] == 13.3
-        assert meta["peak_memory_mb"] == 2048
-        assert meta["backend_name"] == "diffusers-mps"
 
 
 # ---------------------------------------------------------------------------

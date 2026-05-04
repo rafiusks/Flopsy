@@ -1,37 +1,30 @@
 """
-Inference engine — dispatch orchestrator.
+Inference engine.
 
-Thin layer that picks the right backend (MLX or Diffusers), calls it,
-saves results to gallery, and returns metrics. Does NOT contain pipeline
-logic — that lives in backend_diffusers.py / backend_mlx.py.
+Owns backend state, model loading, and raw generation dispatch. Generation
+policy, prompt expansion, persistence, and follow-up orchestration live in
+generation_orchestrator.py.
 """
 
 from __future__ import annotations
 
-import io
 import json
-import base64
 import logging
-import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from dataclasses import dataclass
+from typing import Any
 
 from flopsy.hardware import SystemProfile, Accelerator, detect_hardware
-from flopsy.utils import expand_prompt_variables, expand_prompt_wildcards, safe_model_name
+from flopsy.gallery_service import GalleryService
+from flopsy.model_policy import (
+    RESOLUTION_LIMITS,
+    detect_pipeline_type,
+    get_resolution_limits_for_pipeline,
+    resolve_perf_preset,
+)
+from flopsy.utils import safe_model_name
 
 logger = logging.getLogger(__name__)
-
-# Resolution limits per pipeline type.
-# native = what the model was trained on (best quality).
-# max    = hard ceiling — requesting above this is clamped to prevent OOM.
-RESOLUTION_LIMITS = {
-    "sd":     {"native": 512,  "max": 768},
-    "sdxl":   {"native": 1024, "max": 1536},
-    "sd3":    {"native": 1024, "max": 1536},
-    "flux":   {"native": 1024, "max": 1536},
-    "zimage": {"native": 1024, "max": 1536},
-}
 
 # MLX backend availability (only on Apple Silicon with mflux installed)
 try:
@@ -40,30 +33,6 @@ try:
 except ImportError:
     backend_mlx_available = False
 
-
-# UI arch taxonomy → pipeline-type token. The UI groups SDXL fine-tunes
-# (pony/illustrious/noob) and SD flavors (sd15/sd21) separately for display,
-# but downstream dispatch and resolution clamping only care about the family.
-_UI_ARCH_TO_PIPELINE: dict[str, str] = {
-    "sd15": "sd",
-    "sd21": "sd",
-    "pony": "sdxl",
-    "illustrious": "sdxl",
-    "noob": "sdxl",
-    "z-image": "zimage",
-}
-
-
-def _ui_arch_to_pipeline_type(ui_arch: str) -> str:
-    return _UI_ARCH_TO_PIPELINE.get(ui_arch, ui_arch)
-
-
-PERF_PRESETS = {
-    "quality":  {"deepcache_interval": None, "tome_ratio": None},
-    "balanced": {"deepcache_interval": 3,    "tome_ratio": 0.4},
-    "speed":    {"deepcache_interval": 5,    "tome_ratio": 0.6},
-    "maximum":  {"deepcache_interval": 5,    "tome_ratio": 0.75},
-}
 
 
 class GenerationCancelled(Exception):
@@ -114,10 +83,16 @@ class BackendMetrics:
     backend_name: str  # "mflux", "mflux-q4", "diffusers-cuda", "diffusers-mps"
 
 
+@dataclass
+class RawGenerationResult:
+    """Image and backend metrics returned by raw inference dispatch."""
+    image: Any
+    metrics: BackendMetrics
+
+
 class InferenceEngine:
     """
-    Dispatch orchestrator — picks the right backend, loads models,
-    generates images, and saves results to gallery.
+    Backend owner for model loading and raw image generation.
 
     Backend state is held externally (DiffusersState / MLXState).
     Only one backend is active at a time.
@@ -133,6 +108,7 @@ class InferenceEngine:
         self.models_dir = Path(models_dir) if models_dir else Path.home() / ".flopsy" / "models"
         self.gallery_dir = Path(gallery_dir) if gallery_dir else Path.home() / ".flopsy" / "gallery"
         self.gallery_dir.mkdir(parents=True, exist_ok=True)
+        self.gallery = GalleryService(self.gallery_dir)
 
         # Backend state — only one loaded at a time
         self._mlx_state = None
@@ -197,7 +173,7 @@ class InferenceEngine:
     def get_resolution_limits(self, model_id: str) -> dict:
         """Return {native, max} resolution limits for a model."""
         ptype = self._detect_pipeline_type(model_id)
-        return RESOLUTION_LIMITS.get(ptype, RESOLUTION_LIMITS["sd"])
+        return get_resolution_limits_for_pipeline(ptype)
 
     def _use_mlx(self, model_id: str) -> bool:
         """Check if MLX backend should handle this model."""
@@ -223,51 +199,7 @@ class InferenceEngine:
 
     def _detect_pipeline_type(self, model_id: str) -> str:
         """Detect model architecture: "sd", "sdxl", "sd3", "flux", "zimage"."""
-        # 1. Check local model_index.json first (most reliable)
-        local_path = self._resolve_model_path(model_id)
-        index_path = Path(local_path) / "model_index.json"
-        if index_path.exists():
-            try:
-                config = json.loads(index_path.read_text())
-                cls = config.get("_class_name", "")
-                if "ZImage" in cls:
-                    return "zimage"
-                if "Flux" in cls:
-                    return "flux"
-                if "XL" in cls or "SDXL" in cls:
-                    return "sdxl"
-                if "SD3" in cls:
-                    return "sd3"
-                return "sd"
-            except (json.JSONDecodeError, OSError):
-                pass  # fall through to heuristic
-
-        # 2. Check featured models registry (arch field is authoritative).
-        # The registry uses the UI taxonomy (sd15/sd21/z-image/pony/...), so we
-        # collapse family fine-tunes back down to pipeline tokens here.
-        # model_id may arrive in either HF form (`org/repo`) or safe-name form
-        # (`org--repo`), so we compare against both.
-        try:
-            from flopsy.sources import FEATURED_MODELS
-            mid_safe = safe_model_name(model_id)
-            for fm in FEATURED_MODELS:
-                if (fm.id == model_id or safe_model_name(fm.id) == mid_safe) \
-                        and hasattr(fm, "arch") and fm.arch:
-                    return _ui_arch_to_pipeline_type(fm.arch)
-        except ImportError:
-            pass
-
-        # 3. Heuristic from model ID (careful with false positives)
-        mid = model_id.lower()
-        if "zimage" in mid or "z-image" in mid:
-            return "zimage"
-        if "flux" in mid:
-            return "flux"
-        if "sdxl" in mid or mid.endswith("-xl") or "/xl-" in mid or "-xl-" in mid:
-            return "sdxl"
-        if "sd3" in mid or "stable-diffusion-3" in mid:
-            return "sd3"
-        return "sd"
+        return detect_pipeline_type(model_id, self._resolve_model_path(model_id))
 
     def _get_featured_model_meta(self, model_id: str):
         """Look up featured model metadata, or None.
@@ -417,14 +349,18 @@ class InferenceEngine:
         return {"backend": self._active_backend, "status": "loaded"}
 
     def generate(self, request: GenerationRequest, step_callback=None) -> GenerationResult:
-        """Generate image via active backend, save to gallery."""
-        import torch
+        """Compatibility entrypoint for full generation orchestration."""
+        from flopsy.generation_orchestrator import GenerationOrchestrator
+        return GenerationOrchestrator(self).generate(
+            request,
+            step_callback=step_callback,
+        )
 
-        # Memory check before generation -- unload post-processing models if tight
-        # Always unload post-processing models before generation.
-        # On unified memory (MPS), psutil can't see Metal allocations,
-        # so the old 6GB threshold was unreliable.  These models are
-        # lazy-loaded on demand, so the only cost is a reload on next enhance.
+    def prepare_generation_backend(self, model_id: str) -> None:
+        """Unload post-processors and ensure the requested generator is loaded."""
+        # On unified memory (MPS), psutil can't see Metal allocations reliably.
+        # These models are lazy-loaded, so unloading here only costs a reload on
+        # the next enhance or auto-upscale action.
         if self._upscaler_state:
             logger.info("Unloading upscaler before generation")
             self.unload_upscaler()
@@ -432,68 +368,19 @@ class InferenceEngine:
             logger.info("Unloading face restorer before generation")
             self.unload_face_restorer()
 
-        if self._current_model_id != request.model_id:
-            self.load_model(request.model_id)
+        if self._current_model_id != model_id:
+            self.load_model(model_id)
 
-        # Resolve perf preset into concrete params
-        self._resolve_preset(request)
+    def generate_raw(
+        self,
+        request: GenerationRequest,
+        *,
+        seed: int,
+        step_callback=None,
+    ) -> RawGenerationResult:
+        """Generate an image through the active backend without orchestration."""
+        self.prepare_generation_backend(request.model_id)
 
-        # Fast-gen override: force guidance_scale=0, drop negative prompt
-        model_meta = self._get_featured_model_meta(request.model_id)
-        is_fast_gen = getattr(model_meta, 'fast_gen', False) if model_meta else False
-
-        if is_fast_gen or self._lcm_active:
-            request.guidance_scale = 0.0
-            request.negative_prompt = ""
-            # Pipeline-type-aware step clamp: zimage uses 9 steps (8 DiT forwards).
-            # Use detected pipeline type (from state or arch field), not just featured meta.
-            pipeline_type = (
-                self.get_pipeline_type()
-                or self._detect_pipeline_type(request.model_id)
-            )
-            max_fast_steps = 9 if pipeline_type == "zimage" else 8
-            if request.steps > max_fast_steps:
-                logger.info(f"Fast-gen model: clamping steps from {request.steps} to {max_fast_steps}")
-                request.steps = max_fast_steps
-
-        # Clamp resolution to safe limits for this model type
-        limits = self.get_resolution_limits(request.model_id)
-        max_px = limits["max"]
-        clamped = False
-        if request.width > max_px:
-            logger.warning(f"Width {request.width} exceeds max {max_px} for model, clamping")
-            request.width = max_px
-            clamped = True
-        if request.height > max_px:
-            logger.warning(f"Height {request.height} exceeds max {max_px} for model, clamping")
-            request.height = max_px
-            clamped = True
-        if clamped:
-            logger.info(f"Clamped resolution to {request.width}x{request.height}")
-
-        seed = request.seed if request.seed is not None else (
-            torch.randint(0, 2**32 - 1, (1,)).item()
-        )
-
-        # Variable pre-pass must precede wildcard expansion so the wildcard
-        # pass can pick from each variable's values.
-        original_prompt = request.prompt
-        if self._library and ("$" in request.prompt or "$" in (request.negative_prompt or "")):
-            variables = self._library.snapshot()
-            pins = request.pins or {}
-            request.prompt = expand_prompt_variables(request.prompt, variables, pins=pins)
-            if request.negative_prompt:
-                request.negative_prompt = expand_prompt_variables(request.negative_prompt, variables, pins=pins)
-
-        # Wildcards keyed on the resolved seed so remixes reproduce the same picks.
-        # Negative prompt uses a decorrelated stream so it doesn't mirror positive picks.
-        request.prompt = expand_prompt_wildcards(request.prompt, seed)
-        if request.negative_prompt:
-            request.negative_prompt = expand_prompt_wildcards(request.negative_prompt, seed ^ 0x5AFE)
-        if request.prompt != original_prompt:
-            logger.info(f"Expanded prompt: {original_prompt!r} -> {request.prompt!r}")
-
-        # Dispatch to active backend
         if self._active_backend == "mlx":
             from flopsy import backend_mlx
             image, metrics = backend_mlx.generate(
@@ -532,51 +419,7 @@ class InferenceEngine:
                 step_callback=step_callback,
             )
 
-        # Save to gallery (skip for benchmarks/tests)
-        gallery_id = ""
-        if request.save_to_gallery:
-            gallery_id = self._save_to_gallery(image, request, seed, metrics)
-
-        # Auto-upscale as a follow-up step (generation result is already saved)
-        if request.save_to_gallery and request.auto_upscale and request.auto_upscale in (2, 4):
-            try:
-                upscale_result = self.upscale_image(
-                    image, scale=request.auto_upscale, model=request.upscaler_model
-                )
-                import uuid as _uuid
-                short_id = _uuid.uuid4().hex[:6]
-                gallery_path = self.gallery_dir / f"{gallery_id}.png"
-                upscaled_path = gallery_path.parent / f"{gallery_path.stem}_upscaled_{request.auto_upscale}x_{short_id}.png"
-                upscale_result.image.save(str(upscaled_path))
-                logger.info(f"Auto-upscaled to {upscale_result.upscaled_size} in {upscale_result.time_seconds}s")
-            except Exception as e:
-                logger.error(f"Auto-upscale failed: {e}")
-
-        # Only encode to base64 if not saved to gallery (legacy REST path).
-        # The job queue path only needs gallery_id — base64 encoding a multi-MB
-        # PNG just to discard it wastes CPU and memory.
-        image_b64 = ""
-        if not request.save_to_gallery:
-            buffer = io.BytesIO()
-            image.save(buffer, format="PNG")
-            image_b64 = base64.b64encode(buffer.getvalue()).decode("utf-8")
-            del buffer
-
-        del image
-
-        import gc
-        gc.collect()
-
-        return GenerationResult(
-            image_base64=image_b64,
-            seed_used=seed,
-            time_seconds=metrics.time_seconds,
-            model_id=request.model_id,
-            gallery_id=gallery_id,
-            iterations_per_second=metrics.iterations_per_second,
-            peak_memory_mb=metrics.peak_memory_mb,
-            backend_name=metrics.backend_name,
-        )
+        return RawGenerationResult(image=image, metrics=metrics)
 
     def unload(self) -> None:
         """Unload whichever backend is active."""
@@ -602,14 +445,7 @@ class InferenceEngine:
 
     def _resolve_preset(self, request: GenerationRequest) -> None:
         """Expand perf_preset into concrete DeepCache/ToMe params on the request."""
-        if not request.perf_preset:
-            return
-        preset = PERF_PRESETS.get(request.perf_preset)
-        if not preset:
-            logger.warning(f"Unknown perf_preset '{request.perf_preset}', ignoring")
-            return
-        request.deepcache_interval = preset["deepcache_interval"]
-        request.tome_ratio = preset["tome_ratio"]
+        resolve_perf_preset(request)
 
     def set_optimization_profile(self, opts: str) -> list[str]:
         """Toggle optimizations to match a named profile.
@@ -779,38 +615,6 @@ class InferenceEngine:
                 f"~{needed_gb:.1f}GB needed. Try closing other apps or unloading the diffusion model."
             )
 
-    def _save_to_gallery(self, image, request: GenerationRequest, seed: int, metrics: BackendMetrics) -> str:
-        """Save image + metadata JSON to gallery directory."""
-        gallery_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:8]
-        img_path = self.gallery_dir / f"{gallery_id}.png"
-        meta_path = self.gallery_dir / f"{gallery_id}.json"
-
-        # Save PNG
-        img_path.write_bytes(self._image_to_png_bytes(image))
-
-        # Save metadata
-        meta_path.write_text(json.dumps({
-            "id": gallery_id,
-            "prompt": request.prompt,
-            "negative_prompt": request.negative_prompt,
-            "model_id": request.model_id,
-            "width": request.width,
-            "height": request.height,
-            "steps": request.steps,
-            "guidance_scale": request.guidance_scale,
-            "seed": seed,
-            "time_seconds": metrics.time_seconds,
-            "iterations_per_second": metrics.iterations_per_second,
-            "peak_memory_mb": metrics.peak_memory_mb,
-            "backend_name": metrics.backend_name,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }, indent=2))
-
-        logger.info(f"Saved to gallery: {gallery_id}")
-        return gallery_id
-
     @staticmethod
     def _image_to_png_bytes(image) -> bytes:
-        buffer = io.BytesIO()
-        image.save(buffer, format="PNG")
-        return buffer.getvalue()
+        return GalleryService.image_to_png_bytes(image)

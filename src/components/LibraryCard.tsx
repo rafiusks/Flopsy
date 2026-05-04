@@ -2,7 +2,7 @@
  * One card in the Library Grid.
  */
 
-import { LocalModelInfo } from "../lib/api";
+import type { LocalModelInfo } from "../lib/apiTypes";
 import { formatMB, modelBaseName, archLabel, relativeUsed } from "../lib/formatting";
 
 interface Props {

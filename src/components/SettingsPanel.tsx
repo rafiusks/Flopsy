@@ -7,7 +7,7 @@
  */
 
 import { useState } from "react";
-import { ModelInfo } from "../lib/api";
+import type { ModelInfo } from "../lib/apiTypes";
 import ModelDropdown from "./ModelDropdown";
 
 /* ─── Types ─── */
@@ -76,9 +76,22 @@ const ARCH_MAX: Record<string, number> = {
   zimage: 1536,
 };
 
+const UI_ARCH_TO_SIZING_ARCH: Record<string, string> = {
+  sd15: "sd",
+  sd21: "sd",
+  pony: "sdxl",
+  illustrious: "sdxl",
+  noob: "sdxl",
+  "z-image": "zimage",
+};
+
 const SIZE_MULTIPLIERS = [0.75, 1, 1.25, 1.5, 2];
 
 /* ─── Resolution computation ─── */
+
+function normalizeSizingArch(arch: string): string {
+  return UI_ARCH_TO_SIZING_ARCH[arch] ?? arch;
+}
 
 function snapTo8(value: number): number {
   return Math.max(8, Math.round(value / 8) * 8);
@@ -90,7 +103,8 @@ function computeDimensions(
   orientation: Orientation,
   multiplier: number = 1,
 ): { width: number; height: number } {
-  const base = (ARCH_BASE[arch] ?? 1024) * multiplier;
+  const sizingArch = normalizeSizingArch(arch);
+  const base = (ARCH_BASE[sizingArch] ?? 1024) * multiplier;
   const targetArea = base * base;
 
   let rw = ratio.w;
@@ -192,6 +206,8 @@ export default function SettingsPanel({ models, selectedModel, onSelectModel, on
   }
 
   const arch = selectedModel.arch ?? "sdxl";
+  const sizingArch = normalizeSizingArch(arch);
+  const maxDimension = ARCH_MAX[sizingArch] ?? 1536;
 
   function handleRatioSelect(ratio: AspectRatio) {
     const isSquare = ratio.w === ratio.h;
@@ -388,7 +404,7 @@ export default function SettingsPanel({ models, selectedModel, onSelectModel, on
                 <input
                   type="number"
                   min={128}
-                  max={ARCH_MAX[arch] ?? 1536}
+                  max={maxDimension}
                   step={8}
                   value={settings.width}
                   onChange={(e) => handleManualDimensionChange("width", +e.target.value)}
@@ -402,7 +418,7 @@ export default function SettingsPanel({ models, selectedModel, onSelectModel, on
                 <input
                   type="number"
                   min={128}
-                  max={ARCH_MAX[arch] ?? 1536}
+                  max={maxDimension}
                   step={8}
                   value={settings.height}
                   onChange={(e) => handleManualDimensionChange("height", +e.target.value)}

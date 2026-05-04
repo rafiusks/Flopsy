@@ -4,22 +4,11 @@
   "windows": ["*"],
   "permissions": [
     "core:default",
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "flopsy-backend",
-          "sidecar": true,
-          "args": true
-        }
-      ]
-    },
-    "shell:allow-spawn",
-    "shell:allow-stdin-write",
-    "shell:allow-kill",
-    "shell:allow-open",
-    "os:default",
-    "dialog:default",
-    "fs:default"
+    "os:allow-platform",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "fs:default",
+    "fs:allow-read-text-file",
+    "fs:allow-write-text-file"
   ]
 }

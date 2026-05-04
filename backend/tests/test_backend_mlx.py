@@ -3,6 +3,8 @@
 import pytest
 from unittest.mock import patch, MagicMock
 
+from PIL import Image
+
 
 class TestIsAvailable:
     def test_returns_bool(self):
@@ -72,6 +74,70 @@ class TestLoadModel:
         from flopsy.backend_mlx import load_model
         with pytest.raises(ValueError, match="not supported"):
             load_model("runwayml/stable-diffusion-v1-5")
+
+
+class _CallbackRegistry:
+    def __init__(self):
+        self.in_loop = []
+
+    def register(self, callback):
+        self.in_loop.append(callback)
+
+
+class _FakeMfluxModel:
+    def __init__(self):
+        self.callbacks = _CallbackRegistry()
+        self.generated_callback_counts = []
+
+    def generate_image(self, **kwargs):
+        self.generated_callback_counts.append(len(self.callbacks.in_loop))
+        for callback in list(self.callbacks.in_loop):
+            callback.call_in_loop(0, kwargs["seed"], kwargs["prompt"], None, None, None)
+        return Image.new("RGB", (4, 4), "white")
+
+
+class TestGenerateCallbacks:
+    def test_step_reporter_does_not_accumulate_between_generations(self):
+        from flopsy.backend_mlx import MLXState, generate
+
+        model = _FakeMfluxModel()
+        existing_callback = MagicMock()
+        model.callbacks.in_loop.append(existing_callback)
+        state = MLXState(
+            model=model,
+            model_id="test/model",
+            mflux_name="schnell",
+            quantize=None,
+        )
+        steps = []
+
+        with patch.dict("sys.modules", {"mlx.core": MagicMock()}):
+            generate(
+                state,
+                prompt="prompt",
+                width=64,
+                height=64,
+                steps=2,
+                seed=1,
+                step_callback=lambda current, total, preview=None: steps.append(
+                    (current, total)
+                ),
+            )
+            generate(
+                state,
+                prompt="prompt",
+                width=64,
+                height=64,
+                steps=2,
+                seed=2,
+                step_callback=lambda current, total, preview=None: steps.append(
+                    (current, total)
+                ),
+            )
+
+        assert model.generated_callback_counts == [2, 2]
+        assert model.callbacks.in_loop == [existing_callback]
+        assert steps == [(1, 2), (1, 2)]
 
 
 class TestZImageTurboMLX:

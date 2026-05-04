@@ -1,0 +1,4532 @@
+{
+  "components": {
+    "schemas": {
+      "CancelJobResponse": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "job_id"
+        ],
+        "title": "CancelJobResponse",
+        "type": "object"
+      },
+      "ChatDiscoverModel": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "downloads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Downloads"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_modified": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Modified"
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "pipeline_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pipeline Tag"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "author",
+          "downloads",
+          "likes",
+          "tags",
+          "pipeline_tag",
+          "last_modified"
+        ],
+        "title": "ChatDiscoverModel",
+        "type": "object"
+      },
+      "ChatDownloadRequest": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "repo_id": {
+            "title": "Repo Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo_id",
+          "filename"
+        ],
+        "title": "ChatDownloadRequest",
+        "type": "object"
+      },
+      "ChatLoadRequest": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename"
+        ],
+        "title": "ChatLoadRequest",
+        "type": "object"
+      },
+      "ChatLoadResponse": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "model"
+        ],
+        "title": "ChatLoadResponse",
+        "type": "object"
+      },
+      "ChatModelEntry": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "size_bytes",
+          "status"
+        ],
+        "title": "ChatModelEntry",
+        "type": "object"
+      },
+      "ChatStatusResponse": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "health": {
+            "title": "Health",
+            "type": "string"
+          },
+          "loaded_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loaded Model"
+          },
+          "server_running": {
+            "title": "Server Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available",
+          "server_running",
+          "loaded_model",
+          "health"
+        ],
+        "title": "ChatStatusResponse",
+        "type": "object"
+      },
+      "DeleteGalleryEntryResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "id"
+        ],
+        "title": "DeleteGalleryEntryResponse",
+        "type": "object"
+      },
+      "DiscoverResponse": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteModelResponse"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "sources_status": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Sources Status",
+            "type": "object"
+          }
+        },
+        "required": [
+          "models",
+          "sources_status"
+        ],
+        "title": "DiscoverResponse",
+        "type": "object"
+      },
+      "DiskUsageResponse": {
+        "properties": {
+          "free_disk_mb": {
+            "title": "Free Disk Mb",
+            "type": "integer"
+          },
+          "models_count": {
+            "title": "Models Count",
+            "type": "integer"
+          },
+          "total_mb": {
+            "title": "Total Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "models_count",
+          "total_mb",
+          "free_disk_mb"
+        ],
+        "title": "DiskUsageResponse",
+        "type": "object"
+      },
+      "DownloadTaskResponse": {
+        "properties": {
+          "current_file": {
+            "title": "Current File",
+            "type": "string"
+          },
+          "downloaded_mb": {
+            "title": "Downloaded Mb",
+            "type": "number"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileProgressResponse"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "progress": {
+            "title": "Progress",
+            "type": "number"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "speed_mbps": {
+            "title": "Speed Mbps",
+            "type": "number"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total_mb": {
+            "title": "Total Mb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "model_id",
+          "model_name",
+          "source",
+          "status",
+          "progress",
+          "downloaded_mb",
+          "total_mb",
+          "speed_mbps",
+          "error",
+          "current_file",
+          "files"
+        ],
+        "title": "DownloadTaskResponse",
+        "type": "object"
+      },
+      "EnhanceRequest": {
+        "properties": {
+          "face_model": {
+            "default": "gfpgan-v1.4",
+            "title": "Face Model",
+            "type": "string"
+          },
+          "face_weight": {
+            "default": 0.5,
+            "title": "Face Weight",
+            "type": "number"
+          },
+          "gallery_id": {
+            "title": "Gallery Id",
+            "type": "string"
+          },
+          "only_center_face": {
+            "default": false,
+            "title": "Only Center Face",
+            "type": "boolean"
+          },
+          "scale": {
+            "default": 4,
+            "title": "Scale",
+            "type": "integer"
+          },
+          "skip_face_restore": {
+            "default": false,
+            "title": "Skip Face Restore",
+            "type": "boolean"
+          },
+          "skip_upscale": {
+            "default": false,
+            "title": "Skip Upscale",
+            "type": "boolean"
+          },
+          "upscaler_model": {
+            "default": "realesrgan-x4plus",
+            "title": "Upscaler Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gallery_id"
+        ],
+        "title": "EnhanceRequest",
+        "type": "object"
+      },
+      "EnhanceResponse": {
+        "properties": {
+          "face_model_used": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Face Model Used"
+          },
+          "face_restore_time": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Face Restore Time"
+          },
+          "faces_restored": {
+            "title": "Faces Restored",
+            "type": "integer"
+          },
+          "original_size": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Original Size",
+            "type": "array"
+          },
+          "output_path": {
+            "title": "Output Path",
+            "type": "string"
+          },
+          "output_size": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Output Size",
+            "type": "array"
+          },
+          "total_time": {
+            "title": "Total Time",
+            "type": "number"
+          },
+          "upscale_time": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upscale Time"
+          },
+          "upscaler_model_used": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upscaler Model Used"
+          }
+        },
+        "required": [
+          "output_path",
+          "original_size",
+          "output_size",
+          "faces_restored",
+          "face_restore_time",
+          "upscale_time",
+          "total_time"
+        ],
+        "title": "EnhanceResponse",
+        "type": "object"
+      },
+      "ExampleImage": {
+        "properties": {
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ExampleImage",
+        "type": "object"
+      },
+      "ExamplesResponse": {
+        "properties": {
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ExampleImage"
+            },
+            "title": "Images",
+            "type": "array"
+          }
+        },
+        "required": [
+          "images"
+        ],
+        "title": "ExamplesResponse",
+        "type": "object"
+      },
+      "FaceDownloadRequest": {
+        "properties": {
+          "model": {
+            "default": "gfpgan-v1.4",
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "title": "FaceDownloadRequest",
+        "type": "object"
+      },
+      "FaceModelListResponse": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/FaceModelResponse"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "FaceModelListResponse",
+        "type": "object"
+      },
+      "FaceModelResponse": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "detection_model_size_mb": {
+            "title": "Detection Model Size Mb",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_downloaded": {
+            "title": "Is Downloaded",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size_mb": {
+            "title": "Size Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "size_mb",
+          "detection_model_size_mb",
+          "is_downloaded"
+        ],
+        "title": "FaceModelResponse",
+        "type": "object"
+      },
+      "FaceRestoreRequest": {
+        "properties": {
+          "gallery_id": {
+            "title": "Gallery Id",
+            "type": "string"
+          },
+          "model": {
+            "default": "gfpgan-v1.4",
+            "title": "Model",
+            "type": "string"
+          },
+          "only_center_face": {
+            "default": false,
+            "title": "Only Center Face",
+            "type": "boolean"
+          },
+          "weight": {
+            "default": 0.5,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "gallery_id"
+        ],
+        "title": "FaceRestoreRequest",
+        "type": "object"
+      },
+      "FaceRestoreResponse": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "num_faces_detected": {
+            "title": "Num Faces Detected",
+            "type": "integer"
+          },
+          "num_faces_restored": {
+            "title": "Num Faces Restored",
+            "type": "integer"
+          },
+          "original_size": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Original Size",
+            "type": "array"
+          },
+          "output_path": {
+            "title": "Output Path",
+            "type": "string"
+          },
+          "output_size": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Output Size",
+            "type": "array"
+          },
+          "time_seconds": {
+            "title": "Time Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "output_path",
+          "original_size",
+          "output_size",
+          "num_faces_detected",
+          "num_faces_restored",
+          "model",
+          "time_seconds"
+        ],
+        "title": "FaceRestoreResponse",
+        "type": "object"
+      },
+      "FileProgressResponse": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "size_mb": {
+            "title": "Size Mb",
+            "type": "number"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "size_mb",
+          "status"
+        ],
+        "title": "FileProgressResponse",
+        "type": "object"
+      },
+      "GGUFFileResponse": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "ram_estimate_mb": {
+            "title": "Ram Estimate Mb",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "size_bytes",
+          "ram_estimate_mb",
+          "status"
+        ],
+        "title": "GGUFFileResponse",
+        "type": "object"
+      },
+      "GGUFFilesResponse": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/GGUFFileResponse"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "GGUFFilesResponse",
+        "type": "object"
+      },
+      "GPUResponse": {
+        "properties": {
+          "accelerator": {
+            "title": "Accelerator",
+            "type": "string"
+          },
+          "compute_capability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compute Capability"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "vram_mb": {
+            "title": "Vram Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "vram_mb",
+          "accelerator",
+          "compute_capability"
+        ],
+        "title": "GPUResponse",
+        "type": "object"
+      },
+      "GalleryEntryResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "guidance_scale": {
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "has_image": {
+            "title": "Has Image",
+            "type": "boolean"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "negative_prompt": {
+            "title": "Negative Prompt",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "time_seconds": {
+            "title": "Time Seconds",
+            "type": "number"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "prompt",
+          "negative_prompt",
+          "model_id",
+          "width",
+          "height",
+          "steps",
+          "guidance_scale",
+          "seed",
+          "time_seconds",
+          "created_at",
+          "has_image"
+        ],
+        "title": "GalleryEntryResponse",
+        "type": "object"
+      },
+      "GenerateRequest": {
+        "properties": {
+          "guidance_scale": {
+            "default": 7.5,
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "height": {
+            "default": 512,
+            "title": "Height",
+            "type": "integer"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "negative_prompt": {
+            "default": "",
+            "title": "Negative Prompt",
+            "type": "string"
+          },
+          "pins": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pins"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "steps": {
+            "default": 20,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "width": {
+            "default": 512,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model_id",
+          "prompt"
+        ],
+        "title": "GenerateRequest",
+        "type": "object"
+      },
+      "GenerateResponse": {
+        "properties": {
+          "backend_name": {
+            "default": "",
+            "title": "Backend Name",
+            "type": "string"
+          },
+          "gallery_id": {
+            "title": "Gallery Id",
+            "type": "string"
+          },
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "iterations_per_second": {
+            "default": 0.0,
+            "title": "Iterations Per Second",
+            "type": "number"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "peak_memory_mb": {
+            "default": 0,
+            "title": "Peak Memory Mb",
+            "type": "integer"
+          },
+          "seed_used": {
+            "title": "Seed Used",
+            "type": "integer"
+          },
+          "time_seconds": {
+            "title": "Time Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "gallery_id",
+          "image_url",
+          "seed_used",
+          "time_seconds",
+          "model_id"
+        ],
+        "title": "GenerateResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HardwareResponse": {
+        "properties": {
+          "arch": {
+            "title": "Arch",
+            "type": "string"
+          },
+          "available_backends": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Available Backends",
+            "type": "array"
+          },
+          "best_vram_mb": {
+            "title": "Best Vram Mb",
+            "type": "integer"
+          },
+          "gpus": {
+            "items": {
+              "$ref": "#/components/schemas/GPUResponse"
+            },
+            "title": "Gpus",
+            "type": "array"
+          },
+          "has_gpu": {
+            "title": "Has Gpu",
+            "type": "boolean"
+          },
+          "os": {
+            "title": "Os",
+            "type": "string"
+          },
+          "ram_mb": {
+            "title": "Ram Mb",
+            "type": "integer"
+          },
+          "recommended_accelerator": {
+            "title": "Recommended Accelerator",
+            "type": "string"
+          }
+        },
+        "required": [
+          "os",
+          "arch",
+          "ram_mb",
+          "gpus",
+          "recommended_accelerator",
+          "has_gpu",
+          "best_vram_mb",
+          "available_backends"
+        ],
+        "title": "HardwareResponse",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "ImportConflict": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "original_name": {
+            "title": "Original Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "renamed_to": {
+            "title": "Renamed To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "original_name",
+          "renamed_to",
+          "reason"
+        ],
+        "title": "ImportConflict",
+        "type": "object"
+      },
+      "ImportRequest": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LibraryFile"
+          },
+          "mode": {
+            "enum": [
+              "replace",
+              "merge"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "data"
+        ],
+        "title": "ImportRequest",
+        "type": "object"
+      },
+      "ImportResultResponse": {
+        "properties": {
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/ImportConflict"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "imported_prompts": {
+            "title": "Imported Prompts",
+            "type": "integer"
+          },
+          "imported_variables": {
+            "title": "Imported Variables",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "imported_variables",
+          "imported_prompts",
+          "conflicts"
+        ],
+        "title": "ImportResultResponse",
+        "type": "object"
+      },
+      "LibraryFile": {
+        "properties": {
+          "saved_prompts": {
+            "items": {
+              "$ref": "#/components/schemas/SavedPrompt"
+            },
+            "title": "Saved Prompts",
+            "type": "array"
+          },
+          "schema_version": {
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "variables": {
+            "items": {
+              "$ref": "#/components/schemas/Variable"
+            },
+            "title": "Variables",
+            "type": "array"
+          }
+        },
+        "title": "LibraryFile",
+        "type": "object"
+      },
+      "LocalModelInfo": {
+        "properties": {
+          "arch": {
+            "title": "Arch",
+            "type": "string"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_loaded": {
+            "title": "Is Loaded",
+            "type": "boolean"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "model_type": {
+            "title": "Model Type",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size_mb": {
+            "title": "Size Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "size_mb",
+          "arch",
+          "model_type",
+          "format",
+          "is_loaded",
+          "last_used_at"
+        ],
+        "title": "LocalModelInfo",
+        "type": "object"
+      },
+      "ModelStatusResponse": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend"
+          },
+          "lcm_active": {
+            "title": "Lcm Active",
+            "type": "boolean"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "optimizations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Optimizations",
+            "type": "array"
+          },
+          "pipeline_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pipeline Type"
+          }
+        },
+        "required": [
+          "model_id",
+          "backend",
+          "lcm_active",
+          "pipeline_type",
+          "optimizations"
+        ],
+        "title": "ModelStatusResponse",
+        "type": "object"
+      },
+      "QueueJobDetailResponse": {
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/QueueJobResponse"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "title": "QueueJobDetailResponse",
+        "type": "object"
+      },
+      "QueueJobResponse": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_step": {
+            "title": "Current Step",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "preview_b64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview B64"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "time_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Seconds"
+          },
+          "total_steps": {
+            "title": "Total Steps",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "status",
+          "params",
+          "result",
+          "error",
+          "created_at",
+          "started_at",
+          "completed_at",
+          "current_step",
+          "total_steps",
+          "preview_b64",
+          "priority",
+          "time_seconds"
+        ],
+        "title": "QueueJobResponse",
+        "type": "object"
+      },
+      "QueueResponse": {
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/QueueJobResponse"
+            },
+            "title": "Jobs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "title": "QueueResponse",
+        "type": "object"
+      },
+      "ReadmeResponse": {
+        "properties": {
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "readme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readme"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "readme",
+          "source",
+          "cached"
+        ],
+        "title": "ReadmeResponse",
+        "type": "object"
+      },
+      "RemoteModelResponse": {
+        "properties": {
+          "arch": {
+            "default": "sd",
+            "title": "Arch",
+            "type": "string"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "base_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Model"
+          },
+          "compatibility": {
+            "title": "Compatibility",
+            "type": "string"
+          },
+          "default_guidance_scale": {
+            "default": 7.5,
+            "title": "Default Guidance Scale",
+            "type": "number"
+          },
+          "default_height": {
+            "title": "Default Height",
+            "type": "integer"
+          },
+          "default_steps": {
+            "title": "Default Steps",
+            "type": "integer"
+          },
+          "default_width": {
+            "title": "Default Width",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "downloads": {
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "fast_gen": {
+            "default": false,
+            "title": "Fast Gen",
+            "type": "boolean"
+          },
+          "featured_badge": {
+            "title": "Featured Badge",
+            "type": "string"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_featured": {
+            "title": "Is Featured",
+            "type": "boolean"
+          },
+          "is_local": {
+            "title": "Is Local",
+            "type": "boolean"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "likes": {
+            "title": "Likes",
+            "type": "integer"
+          },
+          "max_steps": {
+            "default": 150,
+            "title": "Max Steps",
+            "type": "integer"
+          },
+          "min_steps": {
+            "default": 1,
+            "title": "Min Steps",
+            "type": "integer"
+          },
+          "min_vram_mb": {
+            "title": "Min Vram Mb",
+            "type": "integer"
+          },
+          "model_type": {
+            "default": "checkpoint",
+            "title": "Model Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "preview_url": {
+            "title": "Preview Url",
+            "type": "string"
+          },
+          "recommended_vram_mb": {
+            "title": "Recommended Vram Mb",
+            "type": "integer"
+          },
+          "size_mb": {
+            "title": "Size Mb",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "trigger_words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Trigger Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "source",
+          "author",
+          "likes",
+          "downloads",
+          "tags",
+          "min_vram_mb",
+          "recommended_vram_mb",
+          "default_width",
+          "default_height",
+          "default_steps",
+          "size_mb",
+          "is_local",
+          "is_featured",
+          "featured_badge",
+          "preview_url",
+          "download_url",
+          "compatibility"
+        ],
+        "title": "RemoteModelResponse",
+        "type": "object"
+      },
+      "RenameResultResponse": {
+        "properties": {
+          "new_name": {
+            "title": "New Name",
+            "type": "string"
+          },
+          "old_name": {
+            "title": "Old Name",
+            "type": "string"
+          },
+          "updated_prompt_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Updated Prompt Ids",
+            "type": "array"
+          },
+          "variable_id": {
+            "title": "Variable Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variable_id",
+          "old_name",
+          "new_name",
+          "updated_prompt_ids"
+        ],
+        "title": "RenameResultResponse",
+        "type": "object"
+      },
+      "SavedPrompt": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "negative_prompt": {
+            "default": "",
+            "title": "Negative Prompt",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SavedPromptSettings"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "prompt",
+          "model_id",
+          "settings",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SavedPrompt",
+        "type": "object"
+      },
+      "SavedPromptCreateRequest": {
+        "properties": {
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "negative_prompt": {
+            "default": "",
+            "title": "Negative Prompt",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SavedPromptSettings"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "prompt",
+          "model_id",
+          "settings"
+        ],
+        "title": "SavedPromptCreateRequest",
+        "type": "object"
+      },
+      "SavedPromptListResponse": {
+        "properties": {
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/SavedPromptResponse"
+            },
+            "title": "Prompts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prompts"
+        ],
+        "title": "SavedPromptListResponse",
+        "type": "object"
+      },
+      "SavedPromptResponse": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "negative_prompt": {
+            "title": "Negative Prompt",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SavedPromptSettings"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "prompt",
+          "negative_prompt",
+          "model_id",
+          "settings",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SavedPromptResponse",
+        "type": "object"
+      },
+      "SavedPromptSettings": {
+        "properties": {
+          "guidance_scale": {
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "steps",
+          "guidance_scale"
+        ],
+        "title": "SavedPromptSettings",
+        "type": "object"
+      },
+      "SavedPromptUpdateRequest": {
+        "properties": {
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "negative_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Negative Prompt"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedPromptSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "SavedPromptUpdateRequest",
+        "type": "object"
+      },
+      "SubmitJobRequest": {
+        "properties": {
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "priority": {
+            "default": 10,
+            "title": "Priority",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "params"
+        ],
+        "title": "SubmitJobRequest",
+        "type": "object"
+      },
+      "SubmitJobResponse": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "status",
+          "position"
+        ],
+        "title": "SubmitJobResponse",
+        "type": "object"
+      },
+      "SystemRAMResponse": {
+        "properties": {
+          "available_ram_mb": {
+            "title": "Available Ram Mb",
+            "type": "integer"
+          },
+          "total_ram_mb": {
+            "title": "Total Ram Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_ram_mb",
+          "available_ram_mb"
+        ],
+        "title": "SystemRAMResponse",
+        "type": "object"
+      },
+      "UpscaleRequest": {
+        "properties": {
+          "gallery_id": {
+            "title": "Gallery Id",
+            "type": "string"
+          },
+          "model": {
+            "default": "realesrgan-x4plus",
+            "title": "Model",
+            "type": "string"
+          },
+          "scale": {
+            "default": 4,
+            "title": "Scale",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gallery_id"
+        ],
+        "title": "UpscaleRequest",
+        "type": "object"
+      },
+      "UpscaleResponse": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "original_size": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Original Size",
+            "type": "array"
+          },
+          "output_path": {
+            "title": "Output Path",
+            "type": "string"
+          },
+          "scale_factor": {
+            "title": "Scale Factor",
+            "type": "integer"
+          },
+          "time_seconds": {
+            "title": "Time Seconds",
+            "type": "number"
+          },
+          "upscaled_size": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Upscaled Size",
+            "type": "array"
+          }
+        },
+        "required": [
+          "output_path",
+          "original_size",
+          "upscaled_size",
+          "scale_factor",
+          "model",
+          "time_seconds"
+        ],
+        "title": "UpscaleResponse",
+        "type": "object"
+      },
+      "UpscalerDownloadRequest": {
+        "properties": {
+          "model": {
+            "default": "realesrgan-x4plus",
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "title": "UpscalerDownloadRequest",
+        "type": "object"
+      },
+      "UpscalerModelListResponse": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/UpscalerModelResponse"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "UpscalerModelListResponse",
+        "type": "object"
+      },
+      "UpscalerModelResponse": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_downloaded": {
+            "title": "Is Downloaded",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "native_scale": {
+            "title": "Native Scale",
+            "type": "integer"
+          },
+          "size_mb": {
+            "title": "Size Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "native_scale",
+          "size_mb",
+          "is_downloaded"
+        ],
+        "title": "UpscalerModelResponse",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "Variable": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 32,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "integer"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "values",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "Variable",
+        "type": "object"
+      },
+      "VariableCreateRequest": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ],
+        "title": "VariableCreateRequest",
+        "type": "object"
+      },
+      "VariableListResponse": {
+        "properties": {
+          "variables": {
+            "items": {
+              "$ref": "#/components/schemas/VariableResponse"
+            },
+            "title": "Variables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "variables"
+        ],
+        "title": "VariableListResponse",
+        "type": "object"
+      },
+      "VariableRenameRequest": {
+        "properties": {
+          "cascade": {
+            "default": true,
+            "title": "Cascade",
+            "type": "boolean"
+          },
+          "new_name": {
+            "title": "New Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "new_name"
+        ],
+        "title": "VariableRenameRequest",
+        "type": "object"
+      },
+      "VariableResponse": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "integer"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "values",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "VariableResponse",
+        "type": "object"
+      },
+      "VariableUpdateRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values"
+          }
+        },
+        "title": "VariableUpdateRequest",
+        "type": "object"
+      },
+      "VariantResponse": {
+        "properties": {
+          "compatibility": {
+            "title": "Compatibility",
+            "type": "string"
+          },
+          "file_count": {
+            "title": "File Count",
+            "type": "integer"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "is_recommended": {
+            "title": "Is Recommended",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "precision": {
+            "title": "Precision",
+            "type": "string"
+          },
+          "total_size_mb": {
+            "title": "Total Size Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "precision",
+          "format",
+          "total_size_mb",
+          "file_count",
+          "label",
+          "is_recommended",
+          "compatibility"
+        ],
+        "title": "VariantResponse",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Flopsy",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/benchmark/run": {
+      "post": {
+        "description": "Run a quick benchmark on a model. Returns timing results.",
+        "operationId": "run_benchmark_endpoint_api_benchmark_run_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runs",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "title": "Runs",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "resolution",
+            "required": false,
+            "schema": {
+              "default": "512x512",
+              "title": "Resolution",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "steps",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Steps",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Benchmark Endpoint"
+      }
+    },
+    "/api/chat/discover": {
+      "get": {
+        "description": "Discover GGUF models on HuggingFace. Empty q returns trending.",
+        "operationId": "chat_discover_api_chat_discover_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChatDiscoverModel"
+                  },
+                  "title": "Response Chat Discover Api Chat Discover Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat Discover"
+      }
+    },
+    "/api/chat/download": {
+      "post": {
+        "description": "Download a single GGUF file from HuggingFace with progress tracking.",
+        "operationId": "chat_download_gguf_api_chat_download_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatDownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat Download Gguf"
+      }
+    },
+    "/api/chat/download/{download_id}": {
+      "delete": {
+        "description": "Cancel or pause an in-progress GGUF download by download_id.",
+        "operationId": "cancel_gguf_download_api_chat_download__download_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "download_id",
+            "required": true,
+            "schema": {
+              "title": "Download Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pause",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Pause",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Gguf Download"
+      }
+    },
+    "/api/chat/gguf-files": {
+      "get": {
+        "description": "List GGUF files in a HuggingFace repo with RAM estimates and status.",
+        "operationId": "chat_gguf_files_api_chat_gguf_files_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GGUFFilesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat Gguf Files"
+      }
+    },
+    "/api/chat/models": {
+      "get": {
+        "description": "List available GGUF models from filesystem, enriched with load status.",
+        "operationId": "chat_models_api_chat_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChatModelEntry"
+                  },
+                  "title": "Response Chat Models Api Chat Models Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Chat Models"
+      }
+    },
+    "/api/chat/models/load": {
+      "post": {
+        "description": "Load a GGUF model into llama-server.",
+        "operationId": "chat_load_model_api_chat_models_load_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatLoadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatLoadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat Load Model"
+      }
+    },
+    "/api/chat/models/unload": {
+      "post": {
+        "description": "Unload current chat model.",
+        "operationId": "chat_unload_model_api_chat_models_unload_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Chat Unload Model"
+      }
+    },
+    "/api/chat/models/{filename}": {
+      "delete": {
+        "description": "Delete a downloaded GGUF model file.",
+        "operationId": "chat_delete_model_api_chat_models__filename__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat Delete Model"
+      }
+    },
+    "/api/chat/status": {
+      "get": {
+        "description": "Chat subsystem status.",
+        "operationId": "chat_status_api_chat_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Chat Status"
+      }
+    },
+    "/api/chat/system-ram": {
+      "get": {
+        "description": "Return total and available system RAM in MB.",
+        "operationId": "chat_system_ram_api_chat_system_ram_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemRAMResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Chat System Ram"
+      }
+    },
+    "/api/downloads": {
+      "get": {
+        "description": "List all active/recent downloads.",
+        "operationId": "list_downloads_api_downloads_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DownloadTaskResponse"
+                  },
+                  "title": "Response List Downloads Api Downloads Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Downloads"
+      }
+    },
+    "/api/downloads/cancel": {
+      "post": {
+        "description": "Cancel an in-progress download.",
+        "operationId": "cancel_download_api_downloads_cancel_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Download"
+      }
+    },
+    "/api/downloads/disk": {
+      "get": {
+        "description": "Get disk usage info for downloaded models.",
+        "operationId": "get_disk_usage_api_downloads_disk_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiskUsageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Disk Usage"
+      }
+    },
+    "/api/downloads/start": {
+      "post": {
+        "description": "Start downloading a model.",
+        "operationId": "start_download_api_downloads_start_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "huggingface",
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model_name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Model Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "download_url",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Download Url",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "default": "fp16_safetensors",
+              "title": "Variant",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Download"
+      }
+    },
+    "/api/enhance": {
+      "post": {
+        "description": "One-click enhance via the job queue.",
+        "operationId": "enhance_image_api_enhance_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnhanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnhanceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enhance Image"
+      }
+    },
+    "/api/face-restore": {
+      "post": {
+        "description": "Restore faces in a gallery image via the job queue.",
+        "operationId": "face_restore_api_face_restore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceRestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceRestoreResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Face Restore"
+      }
+    },
+    "/api/face-restore/download": {
+      "post": {
+        "description": "Pre-download a face restoration model.",
+        "operationId": "download_face_model_endpoint_api_face_restore_download_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceDownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Face Model Endpoint"
+      }
+    },
+    "/api/face-restore/models": {
+      "get": {
+        "description": "List available face restoration models with download status.",
+        "operationId": "list_face_models_api_face_restore_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceModelListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Face Models"
+      }
+    },
+    "/api/gallery": {
+      "get": {
+        "description": "List all gallery entries, newest first.",
+        "operationId": "list_gallery_api_gallery_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GalleryEntryResponse"
+                  },
+                  "title": "Response List Gallery Api Gallery Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Gallery"
+      }
+    },
+    "/api/gallery/{gallery_id}": {
+      "delete": {
+        "description": "Delete a gallery entry (image + metadata).",
+        "operationId": "delete_gallery_entry_api_gallery__gallery_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gallery_id",
+            "required": true,
+            "schema": {
+              "title": "Gallery Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteGalleryEntryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Gallery Entry"
+      }
+    },
+    "/api/gallery/{gallery_id}/image": {
+      "get": {
+        "description": "Serve a gallery image as PNG.",
+        "operationId": "get_gallery_image_api_gallery__gallery_id__image_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gallery_id",
+            "required": true,
+            "schema": {
+              "title": "Gallery Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Gallery Image"
+      }
+    },
+    "/api/generate": {
+      "post": {
+        "description": "Generate an image. This is the main event.",
+        "operationId": "generate_api_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate"
+      }
+    },
+    "/api/hardware": {
+      "get": {
+        "description": "Return detected hardware profile \u2014 the frontend uses this everywhere.",
+        "operationId": "get_hardware_api_hardware_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HardwareResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Hardware"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/library/export": {
+      "get": {
+        "operationId": "export_library_api_library_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Export Library"
+      }
+    },
+    "/api/library/import": {
+      "post": {
+        "operationId": "import_library_api_library_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResultResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Library"
+      }
+    },
+    "/api/library/prompts": {
+      "get": {
+        "operationId": "list_saved_prompts_api_library_prompts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPromptListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Saved Prompts"
+      },
+      "post": {
+        "operationId": "create_saved_prompt_api_library_prompts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedPromptCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPromptResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Saved Prompt"
+      }
+    },
+    "/api/library/prompts/{sp_id}": {
+      "delete": {
+        "operationId": "delete_saved_prompt_api_library_prompts__sp_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sp_id",
+            "required": true,
+            "schema": {
+              "title": "Sp Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Saved Prompt"
+      },
+      "patch": {
+        "operationId": "update_saved_prompt_api_library_prompts__sp_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sp_id",
+            "required": true,
+            "schema": {
+              "title": "Sp Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedPromptUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPromptResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Saved Prompt"
+      }
+    },
+    "/api/library/variables": {
+      "get": {
+        "operationId": "list_variables_api_library_variables_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Variables"
+      },
+      "post": {
+        "operationId": "create_variable_api_library_variables_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariableCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Variable"
+      }
+    },
+    "/api/library/variables/{var_id}": {
+      "delete": {
+        "operationId": "delete_variable_api_library_variables__var_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "var_id",
+            "required": true,
+            "schema": {
+              "title": "Var Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Variable"
+      },
+      "patch": {
+        "operationId": "update_variable_api_library_variables__var_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "var_id",
+            "required": true,
+            "schema": {
+              "title": "Var Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariableUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Variable"
+      }
+    },
+    "/api/library/variables/{var_id}/rename": {
+      "post": {
+        "operationId": "rename_variable_api_library_variables__var_id__rename_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "var_id",
+            "required": true,
+            "schema": {
+              "title": "Var Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariableRenameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenameResultResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Variable"
+      }
+    },
+    "/api/model/lcm": {
+      "delete": {
+        "description": "Disable LCM-LoRA and restore normal generation.",
+        "operationId": "disable_lcm_mode_api_model_lcm_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Disable Lcm Mode"
+      },
+      "post": {
+        "description": "Enable LCM-LoRA on the currently loaded model.",
+        "operationId": "enable_lcm_mode_api_model_lcm_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Enable Lcm Mode"
+      }
+    },
+    "/api/model/load": {
+      "post": {
+        "description": "Pre-load a model so generation is faster.",
+        "operationId": "load_model_api_model_load_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Load Model"
+      }
+    },
+    "/api/model/status": {
+      "get": {
+        "description": "Return current model state including LCM and backend info.",
+        "operationId": "get_model_status_api_model_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Model Status"
+      }
+    },
+    "/api/model/unload": {
+      "post": {
+        "description": "Unload current model and free memory.",
+        "operationId": "unload_model_api_model_unload_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Unload Model"
+      }
+    },
+    "/api/models/convert-coreml": {
+      "delete": {
+        "description": "Cancel an in-progress Core ML conversion.",
+        "operationId": "cancel_coreml_conversion_api_models_convert_coreml_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Coreml Conversion"
+      }
+    },
+    "/api/models/convert-coreml/status": {
+      "get": {
+        "operationId": "get_coreml_conversion_status_api_models_convert_coreml_status_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Coreml Conversion Status"
+      }
+    },
+    "/api/models/examples": {
+      "get": {
+        "description": "Return up to EXAMPLES_LIMIT example image URLs for a model.",
+        "operationId": "get_model_examples_api_models_examples_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "title": "Source",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamplesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Model Examples"
+      }
+    },
+    "/api/models/local": {
+      "delete": {
+        "description": "Delete a downloaded model.",
+        "operationId": "delete_local_model_api_models_local_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Local Model"
+      },
+      "get": {
+        "description": "List all locally downloaded models with rich metadata.",
+        "operationId": "list_local_models_api_models_local_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LocalModelInfo"
+                  },
+                  "title": "Response List Local Models Api Models Local Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Local Models"
+      }
+    },
+    "/api/models/local/usage": {
+      "get": {
+        "description": "Get disk usage for a specific model.",
+        "operationId": "get_model_usage_api_models_local_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Model Usage"
+      }
+    },
+    "/api/models/optimize-coreml": {
+      "post": {
+        "description": "Optimize a downloaded model for Core ML. Tries pre-converted first, then local conversion.",
+        "operationId": "optimize_for_coreml_api_models_optimize_coreml_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Optimize For Coreml"
+      }
+    },
+    "/api/models/preview": {
+      "get": {
+        "description": "Return preview image for a model. Caches locally after first fetch.",
+        "operationId": "get_model_preview_api_models_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Model Preview"
+      }
+    },
+    "/api/models/readme": {
+      "get": {
+        "description": "Fetch and cache the README for a model from HF or Civitai.",
+        "operationId": "get_model_readme_api_models_readme_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "title": "Source",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadmeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Model Readme"
+      }
+    },
+    "/api/models/resolution-limits": {
+      "get": {
+        "description": "Return safe resolution limits for a model (based on pipeline type).",
+        "operationId": "get_resolution_limits_api_models_resolution_limits_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Resolution Limits"
+      }
+    },
+    "/api/queue": {
+      "get": {
+        "description": "Get all active jobs (queued + running).",
+        "operationId": "get_queue_api_queue_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Queue"
+      }
+    },
+    "/api/queue/history": {
+      "get": {
+        "description": "Get recent completed/failed/cancelled jobs.",
+        "operationId": "get_queue_history_api_queue_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Queue History"
+      }
+    },
+    "/api/queue/submit": {
+      "post": {
+        "description": "Submit a job to the queue. Returns immediately with job ID.",
+        "operationId": "submit_job_api_queue_submit_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitJobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Job"
+      }
+    },
+    "/api/queue/{job_id}": {
+      "get": {
+        "description": "Get a specific job by ID.",
+        "operationId": "get_job_api_queue__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueJobDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job"
+      }
+    },
+    "/api/queue/{job_id}/cancel": {
+      "post": {
+        "description": "Cancel a queued or running job.",
+        "operationId": "cancel_job_api_queue__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Job"
+      }
+    },
+    "/api/sources/discover": {
+      "get": {
+        "description": "Merged Featured + popular HF + popular Civitai, deduped + cached 1h.",
+        "operationId": "get_discover_models_api_sources_discover_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Discover Models"
+      }
+    },
+    "/api/sources/featured": {
+      "get": {
+        "description": "Return curated featured models with compatibility info.",
+        "operationId": "get_featured_models_api_sources_featured_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RemoteModelResponse"
+                  },
+                  "title": "Response Get Featured Models Api Sources Featured Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Featured Models"
+      }
+    },
+    "/api/sources/search/civitai": {
+      "get": {
+        "description": "Search Civitai for image generation models.",
+        "operationId": "search_civitai_api_sources_search_civitai_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RemoteModelResponse"
+                  },
+                  "title": "Response Search Civitai Api Sources Search Civitai Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Civitai"
+      }
+    },
+    "/api/sources/search/hf": {
+      "get": {
+        "description": "Search HuggingFace Hub for text-to-image models.",
+        "operationId": "search_huggingface_api_sources_search_hf_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RemoteModelResponse"
+                  },
+                  "title": "Response Search Huggingface Api Sources Search Hf Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Huggingface"
+      }
+    },
+    "/api/sources/variants": {
+      "get": {
+        "description": "List available download variants for a HuggingFace model.",
+        "operationId": "get_variants_api_sources_variants_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VariantResponse"
+                  },
+                  "title": "Response Get Variants Api Sources Variants Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Variants"
+      }
+    },
+    "/api/upscale": {
+      "post": {
+        "description": "Upscale a gallery image via the job queue.",
+        "operationId": "upscale_image_api_upscale_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpscaleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpscaleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upscale Image"
+      }
+    },
+    "/api/upscale/download": {
+      "post": {
+        "description": "Pre-download an upscaler model without loading it.",
+        "operationId": "download_upscaler_model_api_upscale_download_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpscalerDownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Upscaler Model"
+      }
+    },
+    "/api/upscale/models": {
+      "get": {
+        "description": "List available upscaler models with download status.",
+        "operationId": "list_upscaler_models_api_upscale_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpscalerModelListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Upscaler Models"
+      }
+    }
+  }
+}

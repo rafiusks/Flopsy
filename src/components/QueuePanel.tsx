@@ -5,10 +5,11 @@
  * with position indicators, and auto-hides when the queue is empty.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { QueueJob } from "@/hooks/useJobQueue";
 import { useDownloads, isActiveGgufDownload } from "@/hooks/useDownloads";
-import { api, DownloadTask } from "@/lib/api";
+import { useChatDownloadActions } from "@/hooks/useChatDownloadActions";
+import type { DownloadTask } from "@/lib/apiTypes";
 import { truncate } from "@/lib/formatting";
 
 interface Props {
@@ -154,16 +155,7 @@ function QueueJobCard({
 function DownloadCard({ task }: { task: DownloadTask }) {
   const pct = Math.round(task.progress * 100);
   const name = task.model_name.replace(/\.gguf$/i, "");
-  const [action, setAction] = useState<"pausing" | "cancelling" | null>(null);
-
-  const handlePause = async () => {
-    setAction("pausing");
-    try { await api.chat.pauseDownload(task.model_id); } catch { setAction(null); }
-  };
-  const handleCancel = async () => {
-    setAction("cancelling");
-    try { await api.chat.cancelDownload(task.model_id); } catch { setAction(null); }
-  };
+  const { action, pauseDownload, cancelDownload } = useChatDownloadActions(task.model_id);
 
   const statusLabel = action === "pausing"
     ? "Pausing..."
@@ -184,7 +176,7 @@ function DownloadCard({ task }: { task: DownloadTask }) {
           <div className="queue-card__actions">
             <button
               className="queue-card__cancel"
-              onClick={handlePause}
+              onClick={() => void pauseDownload()}
               title="Pause download"
               aria-label="Pause download"
             >
@@ -192,7 +184,7 @@ function DownloadCard({ task }: { task: DownloadTask }) {
             </button>
             <button
               className="queue-card__cancel"
-              onClick={handleCancel}
+              onClick={() => void cancelDownload()}
               title="Cancel download"
               aria-label="Cancel download"
             >

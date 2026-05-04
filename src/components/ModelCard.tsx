@@ -4,20 +4,20 @@
  * Two-column scrollable layout. Left: hero gallery + metadata + README.
  * Right: sticky action panel.
  *
- * On open: fires README + examples in parallel. Each section renders
+ * On open: loads README + examples through the model catalog domain hook.
+ * Each section renders
  * independently and failures hide silently. Escape returns to grid. Focus
  * lands on Back on open and is restored to the originating grid card on
  * close (parent handles that via the same selectedId swap pattern Gallery
  * uses).
  */
 
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import {
-  api,
+import { lazy, Suspense, useEffect, useRef } from "react";
+import type {
   RemoteModelInfo,
   LocalModelInfo,
-  ExampleImage,
-} from "../lib/api";
+} from "../lib/apiTypes";
+import { useModelDetailContent } from "../hooks/useModelDetailContent";
 import ModelCardMetadata from "./ModelCardMetadata";
 import ModelCardGallery from "./ModelCardGallery";
 import ModelCardActionPanel from "./ModelCardActionPanel";
@@ -41,50 +41,17 @@ export default function ModelCard({
   onLoad,
   onDelete,
 }: Props) {
-  const [readme, setReadme] = useState<string | null>(null);
-  const [examples, setExamples] = useState<ExampleImage[]>([]);
   const backRef = useRef<HTMLButtonElement>(null);
 
   const modelId = remote?.id ?? local?.id ?? "";
   const source = remote?.source ?? "huggingface";
   const displayName = remote?.name ?? local?.id ?? "Model";
+  const { readme, examples } = useModelDetailContent({ modelId, source });
 
   // Focus the Back button on mount so keyboard users can immediately Escape.
   useEffect(() => {
     backRef.current?.focus();
   }, []);
-
-  // README + examples fire in parallel on open. The `cancelled` flag is set
-  // on unmount (or model switch) so a late-arriving response can't write into
-  // a stale state slot. The api client doesn't expose an AbortSignal yet, so
-  // the in-flight HTTP request itself still completes — we only suppress the
-  // setState.
-  useEffect(() => {
-    if (!modelId) return;
-    let cancelled = false;
-
-    api
-      .getModelReadme(modelId, source)
-      .then((r) => {
-        if (!cancelled) setReadme(r.readme);
-      })
-      .catch(() => {
-        /* hide silently */
-      });
-
-    api
-      .getModelExamples(modelId, source)
-      .then((r) => {
-        if (!cancelled) setExamples(r.images);
-      })
-      .catch(() => {
-        /* hide silently */
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [modelId, source]);
 
   // Escape returns to grid.
   useEffect(() => {

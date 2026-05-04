@@ -7,10 +7,12 @@
  */
 
 import { useState, useEffect, useRef } from "react";
-import { ModelInfo, GalleryEntry, BASE_URL } from "../lib/api";
+import type { ModelInfo, GalleryEntry } from "../lib/apiTypes";
+import { BASE_URL } from "../lib/apiRequest";
 import { QueueJob } from "@/hooks/useJobQueue";
 import PromptAutocomplete, { AutocompleteItem } from "./PromptAutocomplete";
 import { useLibrary } from "../hooks/useLibrary";
+import { getStringPreference, preferenceKeys, setStringPreference } from "../lib/preferences";
 
 interface Props {
   selectedModel: ModelInfo | null;
@@ -40,13 +42,13 @@ export default function GenerateView({
   onRemixConsumed,
 }: Props) {
   const [prompt, setPrompt] = useState(
-    () => localStorage.getItem("flopsy:prompt") ?? "",
+    () => getStringPreference(preferenceKeys.prompt),
   );
   const [negativePrompt, setNegativePrompt] = useState(
-    () => localStorage.getItem("flopsy:negative-prompt") ?? "ugly, deformed, noisy, blurry, low contrast",
+    () => getStringPreference(preferenceKeys.negativePrompt, "ugly, deformed, noisy, blurry, low contrast"),
   );
   const [showNegative, setShowNegative] = useState(
-    () => localStorage.getItem("flopsy:show-negative") === "true",
+    () => getStringPreference(preferenceKeys.showNegative) === "true",
   );
 
   const { variables } = useLibrary();
@@ -61,6 +63,8 @@ export default function GenerateView({
   const [savePopoverOpen, setSavePopoverOpen] = useState(false);
   const [saveTitle, setSaveTitle] = useState("");
   const [saving, setSaving] = useState(false);
+  const incompatible = selectedModel?.compatibility === "incompatible";
+  const canGenerate = Boolean(prompt.trim() && selectedModel && !incompatible);
 
   const autocompleteItems: AutocompleteItem[] =
     autocompleteCtx.mode === "pin"
@@ -74,13 +78,13 @@ export default function GenerateView({
         }));
 
   useEffect(() => {
-    localStorage.setItem("flopsy:prompt", prompt);
+    setStringPreference(preferenceKeys.prompt, prompt);
   }, [prompt]);
   useEffect(() => {
-    localStorage.setItem("flopsy:negative-prompt", negativePrompt);
+    setStringPreference(preferenceKeys.negativePrompt, negativePrompt);
   }, [negativePrompt]);
   useEffect(() => {
-    localStorage.setItem("flopsy:show-negative", String(showNegative));
+    setStringPreference(preferenceKeys.showNegative, String(showNegative));
   }, [showNegative]);
 
   useEffect(() => {
@@ -100,7 +104,7 @@ export default function GenerateView({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt.trim() || !selectedModel) return;
+    if (!canGenerate) return;
     onGenerate(prompt, negativePrompt);
   };
 
@@ -159,7 +163,7 @@ export default function GenerateView({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      if (prompt.trim() && selectedModel) {
+      if (canGenerate) {
         onGenerate(prompt, negativePrompt);
       }
     }
@@ -329,6 +333,8 @@ export default function GenerateView({
             placeholder={
               !selectedModel
                 ? "Select a model first..."
+                : incompatible
+                  ? "Selected model is not compatible with this backend..."
                 : variables.length > 0
                   ? "Describe what you want to see... (type $ to use variables)"
                   : "Describe what you want to see..."
@@ -341,14 +347,22 @@ export default function GenerateView({
             onKeyUp={(e) => updateAutocomplete(e.currentTarget)}
             onKeyDown={handleKeyDown}
             rows={2}
-            disabled={!selectedModel}
+            disabled={!selectedModel || incompatible}
           />
 
           <button
             type="submit"
             className="prompt-bar__generate"
-            disabled={!prompt.trim() || !selectedModel}
-            title={!selectedModel ? "Select a model first" : !prompt.trim() ? "Enter a prompt to generate" : undefined}
+            disabled={!canGenerate}
+            title={
+              !selectedModel
+                ? "Select a model first"
+                : incompatible
+                  ? "Selected model is not compatible with this backend"
+                  : !prompt.trim()
+                    ? "Enter a prompt to generate"
+                    : undefined
+            }
           >
             Generate
           </button>
@@ -358,7 +372,7 @@ export default function GenerateView({
               <button
                 type="button"
                 className="prompt-bar__save"
-                disabled={!prompt.trim() || !selectedModel}
+                disabled={!prompt.trim() || !selectedModel || incompatible}
                 title="Save as preset"
                 onClick={() => {
                   setSaveTitle(`Preset ${new Date().toLocaleDateString()}`);

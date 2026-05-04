@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Variable } from "../lib/api";
+import type { Variable } from "../lib/apiTypes";
 
 interface Props {
   variables: Variable[];

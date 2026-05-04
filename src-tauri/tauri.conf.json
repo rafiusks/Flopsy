@@ -2,12 +2,15 @@
   "$schema": "https://raw.githubusercontent.com/nicbarker/tauri/dev/tooling/cli/schema.json",
   "productName": "Flopsy",
   "version": "0.1.0",
-  "identifier": "com.flopsy.app",
+  "identifier": "com.flopsy.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
+  },
+  "bundle": {
+    "resources": ["resources/backend"]
   },
   "app": {
     "windows": [
@@ -24,7 +27,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:18423 https://huggingface.co https://cdn-lfs.huggingface.co https://civitai.com https://image.civitai.com; connect-src 'self' http://127.0.0.1:18423 ws://127.0.0.1:18423 http://127.0.0.1:18424 ws://127.0.0.1:18424 http://localhost:1420 ws://localhost:1421; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     },
     "withGlobalTauri": true
   }
