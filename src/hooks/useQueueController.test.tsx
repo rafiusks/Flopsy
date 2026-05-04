@@ -27,11 +27,12 @@ vi.mock("./useJobQueue", () => ({
 
 vi.mock("./useDownloads", () => ({
   useDownloads: () => mocks.downloads,
+  isActiveDownload: (task: { status: string }) => task.status === "downloading" || task.status === "queued",
   isActiveGgufDownload: (task: { status: string }) => task.status === "downloading",
 }));
 
 describe("useQueueController", () => {
-  it("combines image jobs and active chat downloads for queue count", () => {
+  it("combines image jobs and active downloads for queue count", () => {
     const { result } = renderHook(() => useQueueController());
 
     expect(result.current.queueCount).toBe(2);

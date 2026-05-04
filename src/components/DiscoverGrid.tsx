@@ -98,6 +98,8 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
 
   // Source list comes from either merged or searchResults
   const baseList = searchResults ?? merged ?? [];
+  const initialLoading = !error && merged === null && searchResults === null && !query.trim();
+  const searchPending = !!query.trim() && searchResults === null && !error;
 
   const filtered = useMemo(() => {
     return baseList.filter((m) => {
@@ -231,7 +233,7 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
       <main className="discover-grid__results">
         <div className="discover-grid__toolbar">
           <div>
-            {searching ? "Searching…" : `${sorted.length} models`}
+            {initialLoading ? "Loading models…" : (searching || searchPending) ? "Searching…" : `${sorted.length} models`}
           </div>
           <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
             <option value="popular">Most liked</option>
@@ -249,9 +251,13 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
           </div>
         ))}
 
-        {sorted.length === 0 ? (
+        {initialLoading || searchPending ? (
+          <div className="discover-grid__loading" role="status" aria-live="polite">
+            {searchPending ? "Searching model sources…" : "Loading model catalog…"}
+          </div>
+        ) : sorted.length === 0 ? (
           <div className="discover-grid__empty">
-            <p>No results.</p>
+            <p>{query.trim() ? "No models match this search." : "No models match these filters."}</p>
             <button onClick={resetFilters}>Reset filters</button>
           </div>
         ) : (

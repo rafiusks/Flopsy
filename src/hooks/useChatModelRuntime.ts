@@ -33,6 +33,17 @@ export function useChatModelRuntime({
     };
   }, []);
 
+  const refreshAvailableModels = useCallback(async () => {
+    try {
+      const models = await chatClient.getModels();
+      const safeModels = Array.isArray(models) ? models : [];
+      if (mountedRef.current) setAvailableModels(safeModels);
+      return safeModels;
+    } catch {
+      return [];
+    }
+  }, []);
+
   useEffect(() => {
     void (async () => {
       try {
@@ -45,14 +56,9 @@ export function useChatModelRuntime({
         /* backend not running */
       }
 
-      try {
-        const models = await chatClient.getModels();
-        if (mountedRef.current) setAvailableModels(Array.isArray(models) ? models : []);
-      } catch {
-        /* ignore */
-      }
+      await refreshAvailableModels();
     })();
-  }, []);
+  }, [refreshAvailableModels]);
 
   const loadModelByFilename = useCallback(async (filename: string) => {
     setSelectedModel(filename);
@@ -60,6 +66,7 @@ export function useChatModelRuntime({
     setError(null);
     try {
       await chatClient.loadModel(filename);
+      void refreshAvailableModels();
       for (let i = 0; i < maxLoadPolls; i++) {
         await sleep(loadPollDelayMs);
         if (!mountedRef.current) return;
@@ -81,17 +88,18 @@ export function useChatModelRuntime({
       setError(caught instanceof Error ? caught.message : "Failed to load model");
       setIsModelLoading(false);
     }
-  }, [loadPollDelayMs, maxLoadPolls, onModelLoaded]);
+  }, [loadPollDelayMs, maxLoadPolls, onModelLoaded, refreshAvailableModels]);
 
   const pendingLoadModel = useRef(loadModel);
-  const loadModelTriggered = useRef(false);
+  const loadModelTriggered = useRef<string | null>(null);
   useEffect(() => {
+    if (loadModel) pendingLoadModel.current = loadModel;
     const target = pendingLoadModel.current;
-    if (target && !loadModelTriggered.current && availableModels.length > 0) {
-      loadModelTriggered.current = true;
+    if (target && loadModelTriggered.current !== target) {
+      loadModelTriggered.current = target;
       void loadModelByFilename(target);
     }
-  }, [availableModels, loadModelByFilename]);
+  }, [loadModel, loadModelByFilename]);
 
   const unloadModel = useCallback(async () => {
     try {

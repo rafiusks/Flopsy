@@ -85,6 +85,33 @@ describe("useChatModelRuntime", () => {
     expect(onModelLoaded).toHaveBeenCalled();
   });
 
+  it("loads a new model when the loadModel prop changes", async () => {
+    mocks.getStatus
+      .mockResolvedValueOnce(status())
+      .mockResolvedValue(status({ loaded_model: "next.gguf" }));
+
+    const { result, rerender } = renderHook(
+      ({ target }: { target?: string }) =>
+        useChatModelRuntime({
+          loadModel: target,
+          maxLoadPolls: 1,
+          loadPollDelayMs: 0,
+        }),
+      { initialProps: { target: undefined as string | undefined } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.availableModels).toHaveLength(1);
+    });
+
+    rerender({ target: "next.gguf" });
+
+    await waitFor(() => {
+      expect(mocks.loadModel).toHaveBeenCalledWith("next.gguf");
+      expect(result.current.loadedModel).toBe("next.gguf");
+    });
+  });
+
   it("unloads the current model", async () => {
     mocks.getStatus.mockResolvedValue(status({ loaded_model: "model.gguf" }));
     const { result } = renderHook(() => useChatModelRuntime());

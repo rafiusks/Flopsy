@@ -7,10 +7,11 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { QueueJob } from "@/hooks/useJobQueue";
-import { useDownloads, isActiveGgufDownload } from "@/hooks/useDownloads";
+import { useDownloads, isActiveDownload, isGgufDownload } from "@/hooks/useDownloads";
 import { useChatDownloadActions } from "@/hooks/useChatDownloadActions";
 import type { DownloadTask } from "@/lib/apiTypes";
 import { truncate } from "@/lib/formatting";
+import { modelClient } from "@/lib/apiClients/modelClient";
 
 interface Props {
   activeJobs: QueueJob[];
@@ -29,7 +30,7 @@ export default function QueuePanel({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const { tasks } = useDownloads();
-  const downloads = useMemo(() => tasks.filter(isActiveGgufDownload), [tasks]);
+  const downloads = useMemo(() => tasks.filter(isActiveDownload), [tasks]);
 
   useEffect(() => {
     panelRef.current?.focus();
@@ -155,6 +156,7 @@ function QueueJobCard({
 function DownloadCard({ task }: { task: DownloadTask }) {
   const pct = Math.round(task.progress * 100);
   const name = task.model_name.replace(/\.gguf$/i, "");
+  const isGguf = isGgufDownload(task);
   const { action, pauseDownload, cancelDownload } = useChatDownloadActions(task.model_id);
 
   const statusLabel = action === "pausing"
@@ -174,17 +176,22 @@ function DownloadCard({ task }: { task: DownloadTask }) {
         </span>
         {!action && (
           <div className="queue-card__actions">
+            {isGguf && (
+              <button
+                className="queue-card__cancel"
+                onClick={() => void pauseDownload()}
+                title="Pause download"
+                aria-label="Pause download"
+              >
+                {"\u23F8"}
+              </button>
+            )}
             <button
               className="queue-card__cancel"
-              onClick={() => void pauseDownload()}
-              title="Pause download"
-              aria-label="Pause download"
-            >
-              {"\u23F8"}
-            </button>
-            <button
-              className="queue-card__cancel"
-              onClick={() => void cancelDownload()}
+              onClick={() => {
+                if (isGguf) void cancelDownload();
+                else void modelClient.cancelDownload(task.model_id);
+              }}
               title="Cancel download"
               aria-label="Cancel download"
             >

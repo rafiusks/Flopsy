@@ -15,10 +15,17 @@ export function downloadSnapshot(list: DownloadTask[]): string {
     .join("|");
 }
 
+export function isActiveDownload(task: DownloadTask): boolean {
+  return task.status === "downloading" || task.status === "queued";
+}
+
+export function isGgufDownload(task: DownloadTask): boolean {
+  return task.model_id.length === 36;
+}
+
 // GGUF chat downloads are keyed on a UUID (36 chars); image-model downloads
 // use the repo id. This lets consumers filter to the "badge-worthy" active
 // GGUF tasks without copy-pasting the predicate.
 export function isActiveGgufDownload(task: DownloadTask): boolean {
-  return task.model_id.length === 36 &&
-    (task.status === "downloading" || task.status === "queued");
+  return isGgufDownload(task) && isActiveDownload(task);
 }

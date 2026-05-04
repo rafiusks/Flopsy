@@ -206,6 +206,7 @@ Backend schemas live in `backend/flopsy/api/schemas.py`; frontend generated Open
 - llama-server runs in router mode (started once, models load/unload via API). Port 18424, one above Python backend
 - Model IDs in llama-server API = GGUF filename minus `.gguf` extension. `load_model("foo.Q4_K_M.gguf")` sends `{"model": "foo.Q4_K_M"}`
 - GGUF files stored at `~/.flopsy/models/gguf/`, auto-discovered by llama-server's `--models-dir`
+- Chat model discovery/download/load UI lives inside `ChatView` under the Chat `Models` mode. The top-level Models screen is image-model-only.
 - GPU sharing: QueueManager calls `llm_server.unload_model()` before every image gen job. Chat model does NOT auto-reload after — user re-triggers
 - LLMServer uses a shared `aiohttp.ClientSession` (created in `start()`, closed in `stop()`). External callers (e.g. /ws/chat) reuse it via `llm.get_session()` — don't open per-request sessions
 - `api_key` generated via `secrets.token_urlsafe(32)` in memory only. Access via `llm.auth_headers()` (public method)

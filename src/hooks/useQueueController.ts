@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { isActiveGgufDownload, useDownloads } from "./useDownloads";
+import { isActiveDownload, useDownloads } from "./useDownloads";
 import { useJobQueue } from "./useJobQueue";
 
 export function useQueueController() {
@@ -7,8 +7,8 @@ export function useQueueController() {
   const { tasks: downloadTasks } = useDownloads();
   const [queueOpen, setQueueOpen] = useState(false);
 
-  const ggufDownloadCount = useMemo(
-    () => downloadTasks.filter(isActiveGgufDownload).length,
+  const activeDownloadCount = useMemo(
+    () => downloadTasks.filter(isActiveDownload).length,
     [downloadTasks],
   );
 
@@ -23,7 +23,7 @@ export function useQueueController() {
   return {
     ...jobQueue,
     queueOpen,
-    queueCount: jobQueue.activeJobs.length + ggufDownloadCount,
+    queueCount: jobQueue.activeJobs.length + activeDownloadCount,
     toggleQueue,
     closeQueue,
   };

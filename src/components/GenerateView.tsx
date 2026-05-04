@@ -13,13 +13,17 @@ import { QueueJob } from "@/hooks/useJobQueue";
 import PromptAutocomplete, { AutocompleteItem } from "./PromptAutocomplete";
 import { useLibrary } from "../hooks/useLibrary";
 import { getStringPreference, preferenceKeys, setStringPreference } from "../lib/preferences";
+import { truncate } from "../lib/formatting";
 
 interface Props {
   selectedModel: ModelInfo | null;
   onGenerate: (prompt: string, negativePrompt: string) => void;
   onSavePreset?: (title: string, prompt: string, negativePrompt: string) => Promise<void>;
   lastCompleted: QueueJob | null;
+  lastFailed?: QueueJob | null;
   runningJob?: QueueJob | null;
+  activeJobs?: QueueJob[];
+  onCancelJob?: (jobId: string) => void;
   remixEntry?: GalleryEntry | null;
   onRemixConsumed?: () => void;
 }
@@ -32,12 +36,95 @@ function formatBackendName(name: unknown): string {
   return s;
 }
 
+function jobPrompt(job: QueueJob): string {
+  const prompt = job.params.prompt;
+  return typeof prompt === "string" && prompt.trim()
+    ? prompt
+    : "Untitled prompt";
+}
+
+function GenerationQueueStatus({
+  jobs,
+  lastFailed,
+  dismissedFailureId,
+  onDismissFailure,
+  onCancelJob,
+}: {
+  jobs: QueueJob[];
+  lastFailed: QueueJob | null;
+  dismissedFailureId: string | null;
+  onDismissFailure: (jobId: string) => void;
+  onCancelJob?: (jobId: string) => void;
+}) {
+  const generationJobs = jobs.filter((job) =>
+    job.type === "generate" && (job.status === "queued" || job.status === "running")
+  );
+  const focusedJob = generationJobs.find((job) => job.status === "running") ?? generationJobs[0] ?? null;
+
+  if (focusedJob) {
+    const progress = focusedJob.total_steps > 0
+      ? Math.round((focusedJob.current_step / focusedJob.total_steps) * 100)
+      : 0;
+    const queuedAhead = generationJobs.findIndex((job) => job.id === focusedJob.id);
+    const label = focusedJob.status === "running"
+      ? `Generating · Step ${focusedJob.current_step}/${focusedJob.total_steps || "?"}`
+      : `Queued${queuedAhead >= 0 ? ` · #${queuedAhead + 1}` : ""}`;
+
+    return (
+      <div className="prompt-bar__queue-status" role="status" aria-live="polite">
+        <div className="prompt-bar__queue-copy">
+          <strong>{label}</strong>
+          <span>{truncate(jobPrompt(focusedJob), 72)}</span>
+        </div>
+        <div className="prompt-bar__queue-meter" aria-hidden="true">
+          <div style={{ width: `${progress}%` }} />
+        </div>
+        <span className="prompt-bar__queue-count">
+          {generationJobs.length > 1 ? `${generationJobs.length} active` : "Active"}
+        </span>
+        {onCancelJob && (
+          <button
+            type="button"
+            className="prompt-bar__queue-cancel"
+            onClick={() => onCancelJob(focusedJob.id)}
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (lastFailed && dismissedFailureId !== lastFailed.id) {
+    return (
+      <div className="prompt-bar__queue-status prompt-bar__queue-status--error" role="alert">
+        <div className="prompt-bar__queue-copy">
+          <strong>Generation failed</strong>
+          <span>{truncate(lastFailed.error ?? "Unknown backend error", 96)}</span>
+        </div>
+        <button
+          type="button"
+          className="prompt-bar__queue-cancel"
+          onClick={() => onDismissFailure(lastFailed.id)}
+        >
+          Dismiss
+        </button>
+      </div>
+    );
+  }
+
+  return null;
+}
+
 export default function GenerateView({
   selectedModel,
   onGenerate,
   onSavePreset,
   lastCompleted,
+  lastFailed,
   runningJob,
+  activeJobs = [],
+  onCancelJob,
   remixEntry,
   onRemixConsumed,
 }: Props) {
@@ -63,6 +150,7 @@ export default function GenerateView({
   const [savePopoverOpen, setSavePopoverOpen] = useState(false);
   const [saveTitle, setSaveTitle] = useState("");
   const [saving, setSaving] = useState(false);
+  const [dismissedFailureId, setDismissedFailureId] = useState<string | null>(null);
   const incompatible = selectedModel?.compatibility === "incompatible";
   const canGenerate = Boolean(prompt.trim() && selectedModel && !incompatible);
 
@@ -274,6 +362,14 @@ export default function GenerateView({
             Fast generation — {selectedModel.default_steps} steps, no negative prompt
           </div>
         )}
+
+        <GenerationQueueStatus
+          jobs={activeJobs}
+          lastFailed={lastFailed?.type === "generate" ? lastFailed : null}
+          dismissedFailureId={dismissedFailureId}
+          onDismissFailure={setDismissedFailureId}
+          onCancelJob={onCancelJob}
+        />
 
         {/* Negative prompt (collapsible) — hidden for fast-gen models.
             No autocomplete wire-up: the caret-position mirror-div only

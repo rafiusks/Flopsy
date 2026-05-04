@@ -38,7 +38,7 @@ function ToastItem({
       const timer = setTimeout(onDismiss, toast.autoDismiss);
       return () => clearTimeout(timer);
     }
-  }, [toast.autoDismiss]);
+  }, [onDismiss, toast.autoDismiss]);
 
   const iconMap: Record<string, string> = {
     info: "ℹ️",
@@ -48,12 +48,22 @@ function ToastItem({
   };
 
   return (
-    <div className={`toast toast--${toast.type}`}>
+    <div
+      className={`toast toast--${toast.type}`}
+      role={toast.type === "error" ? "alert" : "status"}
+      aria-live={toast.type === "error" ? "assertive" : "polite"}
+      aria-atomic="true"
+    >
       <div className="toast__content">
         <div className="toast__header">
-          <span className="toast__icon">{iconMap[toast.type]}</span>
+          <span className="toast__icon" aria-hidden="true">{iconMap[toast.type]}</span>
           <strong className="toast__title">{toast.title}</strong>
-          <button className="toast__close" onClick={onDismiss}>
+          <button
+            className="toast__close"
+            onClick={onDismiss}
+            type="button"
+            aria-label={`Dismiss ${toast.title}`}
+          >
             ×
           </button>
         </div>

@@ -15,15 +15,14 @@ import {
 } from "../lib/chatModelDiscovery";
 import { formatMB } from "../lib/formatting";
 import { useChatModelsCatalog } from "../hooks/useChatModelsCatalog";
-import { AppSection } from "./IconRail";
 import ChatModelGrid from "./ChatModelGrid";
 import ChatModelDetail from "./ChatModelDetail";
 
 interface Props {
-  onNavigate?: (section: AppSection, params?: Record<string, unknown>) => void;
+  onLoadInChat?: (filename: string) => void;
 }
 
-export default function ChatModelsTab({ onNavigate }: Props) {
+export default function ChatModelsTab({ onLoadInChat }: Props) {
   const { systemRAM, localModels, deleteLocalModel } = useChatModelsCatalog();
   const [selectedModel, setSelectedModel] = useState<ChatDiscoverModel | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -32,9 +31,9 @@ export default function ChatModelsTab({ onNavigate }: Props) {
 
   const handleLoadInChat = useCallback(
     (filename: string) => {
-      onNavigate?.("chat", { loadModel: filename });
+      onLoadInChat?.(filename);
     },
-    [onNavigate],
+    [onLoadInChat],
   );
 
   const handleDelete = useCallback(
@@ -150,7 +149,7 @@ export default function ChatModelsTab({ onNavigate }: Props) {
         {selectedModel ? (
           <ChatModelDetail
             model={selectedModel}
-            onNavigate={onNavigate}
+            onLoadInChat={onLoadInChat}
           />
         ) : (
           <div className="chat-models__main-empty">

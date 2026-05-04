@@ -20,6 +20,7 @@ import { useGenerationController } from "./hooks/useGenerationController";
 import { ModelCatalogProvider, useModelCatalog } from "./hooks/useModelCatalog";
 import { useQueueController } from "./hooks/useQueueController";
 import { useToasts } from "./hooks/useToasts";
+import type { RemoteModelInfo } from "./lib/apiTypes";
 
 export default function App() {
   const { connected, checking } = useBackendStatus();
@@ -57,7 +58,17 @@ export default function App() {
 }
 
 function AppShell({ backendConnected }: { backendConnected: boolean }) {
-  const { hardware, models, refreshModels } = useModelCatalog();
+  const {
+    hardware,
+    models,
+    refreshModels,
+    discoverModels,
+    discoverError,
+    downloadTasks,
+    refreshDiscover,
+    getDownloadVariants,
+    startModelDownload,
+  } = useModelCatalog();
   const {
     activeJobs,
     runningJob,
@@ -108,7 +119,7 @@ function AppShell({ backendConnected }: { backendConnected: boolean }) {
     lastFailed,
   });
 
-  // Refresh models when entering models tab (picks up new downloads)
+  // Refresh image models after leaving Models (picks up new downloads)
   const prevSection = useRef(activeSection);
   useEffect(() => {
     const wasModels = prevSection.current === "models";
@@ -123,14 +134,39 @@ function AppShell({ backendConnected }: { backendConnected: boolean }) {
     setShowOnboarding(false);
   };
 
+  const handleOnboardingRemoteDownload = async (model: RemoteModelInfo) => {
+    const variants = await getDownloadVariants(model.id);
+    const selected = variants.find((variant) =>
+      variant.is_recommended && variant.compatibility !== "no_space"
+    ) ?? variants.find((variant) => variant.compatibility !== "no_space");
+
+    if (!selected) {
+      throw new Error("No downloadable variant has enough free disk space.");
+    }
+
+    await startModelDownload(model, selected.key);
+    addToast({
+      type: "info",
+      title: "Download started",
+      message: `${model.name} is downloading. Progress stays visible here until it finishes.`,
+      autoDismiss: 5000,
+    });
+  };
+
   // Onboarding (first run)
   if (showOnboarding) {
     return (
       <Onboarding
         hardware={hardware}
         models={models}
+        remoteModels={discoverModels}
+        remoteError={discoverError}
+        downloadTasks={downloadTasks}
         onComplete={handleOnboardingComplete}
-        onDownloadModel={handleOnboardingDownload}
+        onUseLocalModel={handleOnboardingDownload}
+        onDownloadModel={handleOnboardingRemoteDownload}
+        onLoadRemoteModels={refreshDiscover}
+        onRefreshModels={refreshModels}
       />
     );
   }
@@ -172,7 +208,10 @@ function AppShell({ backendConnected }: { backendConnected: boolean }) {
                 onGenerate={handleGenerate}
                 onSavePreset={handleSavePreset}
                 lastCompleted={lastCompleted}
+                lastFailed={lastFailed}
                 runningJob={runningJob}
+                activeJobs={activeJobs}
+                onCancelJob={cancelJob}
                 remixEntry={remixEntry}
                 onRemixConsumed={() => setRemixEntry(null)}
               />
@@ -185,7 +224,6 @@ function AppShell({ backendConnected }: { backendConnected: boolean }) {
               <ModelsScreen
                 onSelectModel={handleModelSelectFromBrowser}
                 initialTab={sectionParams.tab as string | undefined}
-                onNavigate={navigate}
               />
             </div>
           )}
@@ -212,7 +250,7 @@ function AppShell({ backendConnected }: { backendConnected: boolean }) {
           {activeSection === "chat" && (
             <div className="app__section">
               <ChatView
-                onNavigate={navigate}
+                initialMode={(sectionParams.view ?? sectionParams.mode) as string | undefined}
                 loadModel={sectionParams.loadModel as string | undefined}
               />
             </div>

@@ -9,13 +9,12 @@ import { lazy, Suspense, useCallback } from "react";
 import type { ChatDiscoverModel, DownloadTask } from "../lib/apiTypes";
 import { formatMB, modelBaseName } from "../lib/formatting";
 import { useChatModelDetail } from "../hooks/useChatModelDetail";
-import { AppSection } from "./IconRail";
 
 const ModelCardReadme = lazy(() => import("./ModelCardReadme"));
 
 interface Props {
   model: ChatDiscoverModel;
-  onNavigate?: (section: AppSection, params?: Record<string, unknown>) => void;
+  onLoadInChat?: (filename: string) => void;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -46,7 +45,7 @@ function DownloadProgress({ task }: { task?: DownloadTask }) {
   );
 }
 
-export default function ChatModelDetail({ model, onNavigate }: Props) {
+export default function ChatModelDetail({ model, onLoadInChat }: Props) {
   const {
     files,
     filesError,
@@ -61,8 +60,15 @@ export default function ChatModelDetail({ model, onNavigate }: Props) {
 
   const handleOpenInChat = useCallback(() => {
     if (!downloadedFile) return;
-    onNavigate?.("chat", { loadModel: downloadedFile.filename });
-  }, [downloadedFile, onNavigate]);
+    onLoadInChat?.(downloadedFile.filename);
+  }, [downloadedFile, onLoadInChat]);
+
+  const handleOpenFileInChat = useCallback(
+    (filename: string) => {
+      onLoadInChat?.(filename);
+    },
+    [onLoadInChat],
+  );
 
   const repoName = modelBaseName(model.id);
 
@@ -147,7 +153,7 @@ export default function ChatModelDetail({ model, onNavigate }: Props) {
                           {isDownloaded ? (
                             <button
                               className="chat-models__open-chat-btn chat-models__open-chat-btn--small"
-                              onClick={handleOpenInChat}
+                              onClick={() => handleOpenFileInChat(f.filename)}
                             >
                               Open in Chat →
                             </button>

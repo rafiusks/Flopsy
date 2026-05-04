@@ -3,7 +3,7 @@ import type { ChatMessage } from "../lib/apiTypes";
 import { useChat } from "../hooks/useChat";
 import { useChatModelRuntime } from "../hooks/useChatModelRuntime";
 import Icon from "./Icon";
-import { AppSection } from "./IconRail";
+import ChatModelsTab from "./ChatModelsTab";
 
 const ChatMarkdown = lazy(() => import("./ChatMarkdown"));
 
@@ -15,13 +15,19 @@ interface LocalMessage {
 }
 
 interface Props {
-  onNavigate?: (section: AppSection, params?: Record<string, unknown>) => void;
+  initialMode?: string;
   loadModel?: string;
 }
 
-export default function ChatView({ onNavigate, loadModel }: Props) {
+type ChatMode = "chat" | "models";
+
+const normalizeMode = (mode?: string): ChatMode =>
+  mode === "models" ? "models" : "chat";
+
+export default function ChatView({ initialMode, loadModel }: Props) {
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [inputText, setInputText] = useState("");
+  const [mode, setMode] = useState<ChatMode>(() => normalizeMode(initialMode));
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -55,6 +61,14 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
   });
 
   useEffect(() => {
+    if (initialMode) setMode(normalizeMode(initialMode));
+  }, [initialMode]);
+
+  useEffect(() => {
+    if (loadModel) setMode("chat");
+  }, [loadModel]);
+
+  useEffect(() => {
     // Use instant scroll during streaming (per-token churn) and smooth scroll
     // on user-message append + completion. Avoids hundreds of stacked smooth
     // animations during long responses.
@@ -81,6 +95,18 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
   const handleUnloadModel = useCallback(async () => {
     await unloadChatModel();
   }, [unloadChatModel]);
+
+  const handleBrowseModels = useCallback(() => {
+    setMode("models");
+  }, []);
+
+  const handleLoadInChat = useCallback(
+    (filename: string) => {
+      setMode("chat");
+      void loadChatModel(filename);
+    },
+    [loadChatModel],
+  );
 
   const handleSend = useCallback(() => {
     const text = inputText.trim();
@@ -139,13 +165,35 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
   return (
     <div className="chat-view">
       <div className="chat-view__topbar">
+        <div className="chat-view__mode-tabs" role="tablist" aria-label="Chat workspace">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "chat"}
+            className={mode === "chat" ? "chat-view__mode-tab chat-view__mode-tab--active" : "chat-view__mode-tab"}
+            onClick={() => setMode("chat")}
+          >
+            Chat
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "models"}
+            className={mode === "models" ? "chat-view__mode-tab chat-view__mode-tab--active" : "chat-view__mode-tab"}
+            onClick={handleBrowseModels}
+            disabled={isGenerating}
+          >
+            Models
+          </button>
+        </div>
+
         <select
           className="chat-view__model-select"
           value={selectedModel ?? ""}
           onChange={(e) => {
             const fn = e.target.value;
             if (fn === "__browse__") {
-              onNavigate?.("models", { tab: "chat-models" });
+              handleBrowseModels();
               return;
             }
             setSelectedModel(fn);
@@ -159,7 +207,7 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
               {m.filename.replace('.gguf', '')} ({formatSize(m.size_bytes)})
             </option>
           ))}
-          <option value="__browse__">Browse models →</option>
+          <option value="__browse__">Manage chat models</option>
         </select>
 
         {loadedModel && (
@@ -184,104 +232,110 @@ export default function ChatView({ onNavigate, loadModel }: Props) {
 
       {error && <div className="chat-view__error">{error}</div>}
 
-      <div className="chat-view__messages">
-        <div className="chat-view__stream">
-        {messages.length === 0 && !isGenerating && loadedModel && (
-          <div className="chat-view__welcome">
-            <p>Model loaded. Start chatting!</p>
-          </div>
-        )}
+      {mode === "models" ? (
+        <ChatModelsTab onLoadInChat={handleLoadInChat} />
+      ) : (
+        <>
+          <div className="chat-view__messages">
+            <div className="chat-view__stream">
+              {messages.length === 0 && !isGenerating && loadedModel && (
+                <div className="chat-view__welcome">
+                  <p>Model loaded. Start chatting!</p>
+                </div>
+              )}
 
-        {messages.length === 0 && !loadedModel && availableModels.length === 0 && (
-          <div className="chat-view__welcome">
-            <h3>Download a chat model to get started</h3>
-            <p>Browse GGUF models in the Models tab, or place .gguf files in ~/.flopsy/models/gguf/</p>
-            <button
-              className="chat-view__browse-btn"
-              onClick={() => onNavigate?.("models", { tab: "chat-models" })}
-              type="button"
-            >
-              Browse models
-            </button>
-          </div>
-        )}
+              {messages.length === 0 && !loadedModel && availableModels.length === 0 && (
+                <div className="chat-view__welcome">
+                  <h3>Download a chat model to get started</h3>
+                  <p>Browse GGUF models in this Chat workspace, or place .gguf files in ~/.flopsy/models/gguf/</p>
+                  <button
+                    className="chat-view__browse-btn"
+                    onClick={handleBrowseModels}
+                    type="button"
+                  >
+                    Browse models
+                  </button>
+                </div>
+              )}
 
-        {messages.length === 0 && !loadedModel && availableModels.length > 0 && (
-          <div className="chat-view__welcome">
-            <h3>Select a model to start chatting</h3>
-            <p>Pick a model from the dropdown above</p>
-          </div>
-        )}
+              {messages.length === 0 && !loadedModel && availableModels.length > 0 && (
+                <div className="chat-view__welcome">
+                  <h3>Select a model to start chatting</h3>
+                  <p>Pick a model from the dropdown above</p>
+                </div>
+              )}
 
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={`chat-view__bubble chat-view__bubble--${msg.role}`}
-          >
-            {msg.role === "assistant" ? (
-              <Suspense fallback={<span>{msg.content}</span>}>
-                <ChatMarkdown content={msg.content} />
-              </Suspense>
+              {messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`chat-view__bubble chat-view__bubble--${msg.role}`}
+                >
+                  {msg.role === "assistant" ? (
+                    <Suspense fallback={<span>{msg.content}</span>}>
+                      <ChatMarkdown content={msg.content} />
+                    </Suspense>
+                  ) : (
+                    <span>{msg.content}</span>
+                  )}
+                </div>
+              ))}
+
+              {isGenerating && streamingContent && (
+                <div className="chat-view__bubble chat-view__bubble--assistant">
+                  <Suspense fallback={<span>{streamingContent}</span>}>
+                    <ChatMarkdown content={streamingContent} />
+                  </Suspense>
+                </div>
+              )}
+
+              {isGenerating && !streamingContent && (
+                <div className="chat-view__bubble chat-view__bubble--assistant chat-view__bubble--thinking">
+                  <span className="chat-view__dots">...</span>
+                </div>
+              )}
+
+              {tokensPerSecond !== null && !isGenerating && messages.length > 0 && (
+                <div className="chat-view__tps">
+                  {tokensPerSecond.toFixed(1)} tok/s
+                </div>
+              )}
+
+              <div ref={messagesEndRef} />
+            </div>
+          </div>
+
+          <div className="chat-view__inputbar">
+            <textarea
+              ref={textareaRef}
+              className="chat-view__textarea"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={loadedModel ? "Type a message..." : "Load a model first"}
+              disabled={!loadedModel || isModelLoading}
+              rows={1}
+            />
+            {isGenerating ? (
+              <button
+                className="chat-view__stop-btn"
+                onClick={cancelGeneration}
+                title="Stop generating"
+              >
+                <Icon name="layers" size={16} />
+              </button>
             ) : (
-              <span>{msg.content}</span>
+              <button
+                className="chat-view__send-btn"
+                onClick={handleSend}
+                disabled={!inputText.trim() || !loadedModel}
+                title="Send message"
+              >
+                &#9650;
+              </button>
             )}
           </div>
-        ))}
-
-        {isGenerating && streamingContent && (
-          <div className="chat-view__bubble chat-view__bubble--assistant">
-            <Suspense fallback={<span>{streamingContent}</span>}>
-              <ChatMarkdown content={streamingContent} />
-            </Suspense>
-          </div>
-        )}
-
-        {isGenerating && !streamingContent && (
-          <div className="chat-view__bubble chat-view__bubble--assistant chat-view__bubble--thinking">
-            <span className="chat-view__dots">...</span>
-          </div>
-        )}
-
-        {tokensPerSecond !== null && !isGenerating && messages.length > 0 && (
-          <div className="chat-view__tps">
-            {tokensPerSecond.toFixed(1)} tok/s
-          </div>
-        )}
-
-        <div ref={messagesEndRef} />
-        </div>
-      </div>
-
-      <div className="chat-view__inputbar">
-        <textarea
-          ref={textareaRef}
-          className="chat-view__textarea"
-          value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={loadedModel ? "Type a message..." : "Load a model first"}
-          disabled={!loadedModel || isModelLoading}
-          rows={1}
-        />
-        {isGenerating ? (
-          <button
-            className="chat-view__stop-btn"
-            onClick={cancelGeneration}
-            title="Stop generating"
-          >
-            <Icon name="layers" size={16} />
-          </button>
-        ) : (
-          <button
-            className="chat-view__send-btn"
-            onClick={handleSend}
-            disabled={!inputText.trim() || !loadedModel}
-            title="Send message"
-          >
-            &#9650;
-          </button>
-        )}
-      </div>
+        </>
+      )}
 
       {isModelLoading && (
         <div className="chat-view__loading-overlay">
