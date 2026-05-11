@@ -1,0 +1,48 @@
+Migration inventory:
+  active: instruction files - 2 found
+    - CLAUDE.md
+    - AGENTS.md
+  active: skills - 4 found
+    - gen-test
+    - restart-backend
+    - run-backend
+    - smoke-test
+  inactive: command sources - none found
+  active: subagents - 8 found
+    - api-contract-checker
+    - backend-test-runner
+    - benchmark-runner
+    - code-reviewer
+    - job-queue-tester
+    - library-integration-tester
+    - upscaler-tester
+    - ux-reviewer
+Migration surfaces:
+  active: AGENTS.md - 1 instruction file(s) found.
+  active: skills - 4 skill(s) converted.
+  active: MCP config - 1 MCP server(s) converted into config.toml.
+  active: subagents - 8 subagent(s) converted.
+Migration report:
+  manual_fix_required: AGENTS.md - Generated copy contains Claude-only instruction semantics.
+  rewritten: .codex/hooks.json - Rewritten for Codex hooks; review behavior before relying on it. Codex hooks require `[features].codex_hooks = true`, only execute `command` handlers, skip `async` / `prompt` / `agent` handlers, ignore `matcher` for `UserPromptSubmit` and `Stop`, and `PreToolUse` / `PostToolUse` currently run for shell commands only.
+  manual_fix_required: .agents/skills/gen-test/SKILL.md - Manual review required for Claude skill fields: `disable-model-invocation`.
+  rewritten: .agents/skills/restart-backend/SKILL.md - Converted Claude skill.
+  manual_fix_required: .agents/skills/run-backend/SKILL.md - Manual review required for Claude skill fields: `disable-model-invocation`.
+  rewritten: .agents/skills/smoke-test/SKILL.md - Converted Claude skill.
+  rewritten: .codex/config.toml - Converted 1 MCP server entries.
+  manual_fix_required: .codex/agents/api-contract-checker.toml - Manual review required for Claude subagent fields: `tools`.
+  manual_fix_required: .codex/agents/backend-test-runner.toml - Manual review required for Claude subagent fields: `tools`.
+  manual_fix_required: .codex/agents/benchmark-runner.toml - Manual review required for Claude subagent fields: `tools`.
+  manual_fix_required: .codex/agents/code-reviewer.toml - Manual review required for Claude subagent fields: `name`, `description`.
+  manual_fix_required: .codex/agents/job-queue-tester.toml - Manual review required for Claude subagent fields: `name`, `description`.
+  manual_fix_required: .codex/agents/library-integration-tester.toml - Manual review required for Claude subagent fields: `tools`.
+  manual_fix_required: .codex/agents/upscaler-tester.toml - Manual review required for Claude subagent fields: `name`, `description`.
+  manual_fix_required: .codex/agents/ux-reviewer.toml - Manual review required for Claude subagent fields: `name`, `description`.
+  overwritten: /Users/rafael/Code/Flopsy/.agents/skills/smoke-test - Existing Codex skill will be replaced.
+  overwritten: /Users/rafael/Code/Flopsy/.agents/skills/run-backend - Existing Codex skill will be replaced.
+  overwritten: /Users/rafael/Code/Flopsy/.agents/skills/gen-test - Existing Codex skill will be replaced.
+  overwritten: /Users/rafael/Code/Flopsy/.agents/skills/restart-backend - Existing Codex skill will be replaced.
+  overwritten: /Users/rafael/Code/Flopsy/.codex/agents/benchmark-runner.toml - Existing Codex subagent will be replaced.
+  overwritten: /Users/rafael/Code/Flopsy/.codex/agents/api-contract-checker.toml - Existing Codex subagent will be replaced.
+  overwritten: /Users/rafael/Code/Flopsy/.codex/agents/backend-test-runner.toml - Existing Codex subagent will be replaced.
+  overwritten: /Users/rafael/Code/Flopsy/.codex/agents/library-integration-tester.toml - Existing Codex subagent will be replaced.

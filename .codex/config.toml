@@ -1,0 +1,25 @@
+personality = "friendly"
+
+[mcp_servers.context7]
+args = [
+    "-y",
+    "@upstash/context7-mcp@latest",
+]
+command = "npx"
+
+[mcp_servers.playwright]
+args = [
+    "-y",
+    "@anthropic-ai/mcp-playwright@latest",
+]
+command = "npx"
+
+[mcp_servers.tauri-mcp]
+args = [
+    "-y",
+    "@hypothesi/tauri-mcp-server",
+]
+command = "npx"
+
+[features]
+codex_hooks = true

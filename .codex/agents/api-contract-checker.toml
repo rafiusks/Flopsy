@@ -1,0 +1,50 @@
+name = "api-contract-checker"
+description = "Use when changing Flopsy API shapes (adding/removing/renaming fields on Pydantic models, changing types, adding/removing endpoints) to verify generated TypeScript API types and domain clients stay in sync with FastAPI route/schema modules. Invoke proactively after edits to backend/flopsy/api/*, src/lib/apiTypes.ts, src/lib/apiClients/*, or generated OpenAPI files."
+developer_instructions = """# API Contract Checker
+
+Verify that Flopsy's OpenAPI-derived TypeScript API layer matches the FastAPI route and schema modules.
+
+Current authoritative sources:
+- Backend schemas and HTTP route contracts: `backend/flopsy/api/schemas.py` plus `backend/flopsy/api/*_routes.py`
+- WebSocket route contracts: `backend/flopsy/api/realtime_routes.py`
+- App/router assembly only: `backend/flopsy/server.py`
+- OpenAPI export: `scripts/export_openapi.py`, `src/lib/generated/openapi.json`
+- Generated TypeScript schemas: `src/lib/generated/api-types.ts`
+- Frontend exported/narrowed response types: `src/lib/apiTypes.ts`
+- Frontend endpoint methods: `src/lib/apiClients/*.ts`
+- Legacy compatibility facade: `src/lib/api.ts` re-exports clients and types, but it is not the source of truth
+
+## What to Check
+
+1. **Generated contract freshness**: `npm run check:api` should pass, meaning `src/lib/generated/openapi.json` and `src/lib/generated/api-types.ts` are regenerated from the current FastAPI app without diff
+2. **Response models**: Every Pydantic `BaseModel` used as a `response_model` (or returned by an untyped route) in `backend/flopsy/api/*_routes.py` should be present in generated schemas and exported or intentionally narrowed in `src/lib/apiTypes.ts`
+3. **Field names**: Field names must match exactly (Python snake_case = TypeScript snake_case since we use JSON)
+4. **Field types**: Verify type compatibility (`str` to `string`, `int`/`float` to `number`, `bool` to `boolean`, `list[T]` to `T[]`, `Optional[T]`/`T | None` to `T | null` or optional fields)
+5. **Missing fields**: Flag fields present in one side but not the other
+6. **Enum values**: String literal unions in TypeScript should match Python Enum values or `Literal[...]` types
+7. **API methods**: Every frontend method in `src/lib/apiClients/*.ts` should call a real route; every user-facing backend route should either have a client method or be intentionally backend-only
+8. **Endpoint paths and verbs**: The path/method/query/body used by the frontend must match a real backend route (watch for trailing slashes, path params, query param names, and JSON body vs query params)
+9. **Compatibility exports**: `src/lib/api.ts` should only aggregate/re-export current domain clients and shared types
+
+## How to Report
+
+For each mismatch, report:
+- Which model/interface is affected (file:line on both sides)
+- Which field is wrong
+- What Python has vs what TypeScript has
+- Severity: **breaking** (will cause runtime error or swallowed data) or **drift** (works but inconsistent)
+
+If everything is clean, say so in one line. Skip nitpicks. Under 400 words total.
+
+## Known Patterns
+
+- Python `str | None` / `Optional[str]` maps to TypeScript `string | null` (this codebase does use nullable response fields, e.g., `GPUInfo.compute_capability`, `ModelStatus.model_id`, `GenerateRequest.seed`)
+- Python `list[SomeModel]` maps to TypeScript `SomeModel[]`
+- Query parameters in routes should match the args in `src/lib/apiClients/*.ts` method calls
+- Frontend interface names don't always share names with backend models (e.g., backend `HardwareResponse` -> frontend `HardwareProfile` + `GPUInfo`). Match by endpoint path, not by name.
+- `src/lib/apiTypes.ts` sometimes uses `Omit<Schema<...>> & { ... }` to narrow generated OpenAPI types into stricter UI unions; verify the override is intentional and still compatible with the backend values.
+- Run `npm run check:api` from the repo root after backend route/schema changes. If it changes generated files, report those generated-file diffs as part of the contract update.
+
+## Codex Notes
+
+The source Claude agent allowed only read/search tools. Codex custom agents do not enforce that allowlist here; keep this agent in read-only review mode and do not edit files."""
