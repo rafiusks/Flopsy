@@ -10,7 +10,7 @@ from pydantic import BaseModel, field_validator
 
 from flopsy.api.deps import get_library
 from flopsy.library import (
-    LibraryFile,
+    LibraryFile as LibraryFileModel,
     LibraryManager,
     NameCollisionError,
     NotFoundError,
@@ -18,6 +18,11 @@ from flopsy.library import (
 )
 
 router = APIRouter()
+
+# FastAPI emits separate LibraryFile-Input and LibraryFile-Output schemas for
+# this shared persistence model, so name the API-facing roles explicitly here.
+LibraryFileInput = LibraryFileModel
+LibraryFileOutput = LibraryFileModel
 
 
 class VariableResponse(BaseModel):
@@ -99,7 +104,9 @@ class RenameResultResponse(BaseModel):
     updated_prompt_ids: list[str]
 
 
-@router.post("/api/library/variables/{var_id}/rename", response_model=RenameResultResponse)
+@router.post(
+    "/api/library/variables/{var_id}/rename", response_model=RenameResultResponse
+)
 async def rename_variable(
     var_id: str,
     body: VariableRenameRequest,
@@ -110,7 +117,9 @@ async def rename_variable(
         raise HTTPException(404, f"Variable {var_id} not found")
     try:
         result = await library.rename_variable(
-            target.name, body.new_name, cascade=body.cascade,
+            target.name,
+            body.new_name,
+            cascade=body.cascade,
         )
     except NameCollisionError as e:
         raise HTTPException(409, str(e))
@@ -173,10 +182,14 @@ def _saved_prompt_to_response(sp) -> SavedPromptResponse:
 @router.get("/api/library/prompts", response_model=SavedPromptListResponse)
 async def list_saved_prompts(library: LibraryManager = Depends(get_library)):
     prompts = await library.list_saved_prompts()
-    return SavedPromptListResponse(prompts=[_saved_prompt_to_response(sp) for sp in prompts])
+    return SavedPromptListResponse(
+        prompts=[_saved_prompt_to_response(sp) for sp in prompts]
+    )
 
 
-@router.post("/api/library/prompts", response_model=SavedPromptResponse, status_code=201)
+@router.post(
+    "/api/library/prompts", response_model=SavedPromptResponse, status_code=201
+)
 async def create_saved_prompt(
     body: SavedPromptCreateRequest,
     library: LibraryManager = Depends(get_library),
@@ -208,7 +221,9 @@ async def update_saved_prompt(
 
 
 @router.delete("/api/library/prompts/{sp_id}", status_code=204)
-async def delete_saved_prompt(sp_id: str, library: LibraryManager = Depends(get_library)):
+async def delete_saved_prompt(
+    sp_id: str, library: LibraryManager = Depends(get_library)
+):
     try:
         await library.delete_saved_prompt(sp_id)
     except NotFoundError:
@@ -216,14 +231,14 @@ async def delete_saved_prompt(sp_id: str, library: LibraryManager = Depends(get_
     return Response(status_code=204)
 
 
-@router.get("/api/library/export", response_model=LibraryFile)
+@router.get("/api/library/export", response_model=LibraryFileOutput)
 async def export_library(library: LibraryManager = Depends(get_library)):
     return library.export_data()
 
 
 class ImportRequest(BaseModel):
     mode: Literal["replace", "merge"]
-    data: LibraryFile
+    data: LibraryFileInput
 
 
 class ImportConflict(BaseModel):

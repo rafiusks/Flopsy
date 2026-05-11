@@ -230,6 +230,18 @@ body {
   gap: 8px;
   color: var(--text-muted);
   font-size: var(--font-base);
+  max-width: min(560px, calc(100vw - 40px));
+  text-align: center;
+  line-height: 1.45;
+}
+
+.app-startup__status--error {
+  color: var(--red);
+}
+
+.app-startup__hint {
+  color: var(--text-muted);
+  font-size: var(--font-sm);
 }
 
 .app-startup__spinner {

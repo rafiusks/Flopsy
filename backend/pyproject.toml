@@ -54,5 +54,5 @@ asyncio_mode = "auto"
 [project.scripts]
 flopsy-backend = "flopsy.server:main"
 
-[tool.setuptools]
-packages = ["flopsy"]
+[tool.setuptools.packages.find]
+include = ["flopsy", "flopsy.*"]

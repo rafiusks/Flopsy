@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { chatClient } from "./chatClient";
 import { galleryClient } from "./galleryClient";
 import { libraryClient } from "./libraryClient";
 import { queueClient } from "./queueClient";
+import type { LibraryFileInput, LibraryFileOutput } from "../apiTypes";
 
 const okJson = (body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), {
@@ -62,6 +63,16 @@ describe("domain API clients", () => {
         body: JSON.stringify({ new_name: "new", cascade: false }),
       }),
     );
+  });
+
+  it("keeps library import and export payload types split", () => {
+    type LibraryImportArgs = Parameters<typeof libraryClient.import>;
+    type LibraryExportResult = Awaited<ReturnType<typeof libraryClient.export>>;
+
+    expectTypeOf<LibraryImportArgs>().toEqualTypeOf<
+      [mode: "replace" | "merge", data: LibraryFileInput]
+    >();
+    expectTypeOf<LibraryExportResult>().toEqualTypeOf<LibraryFileOutput>();
   });
 
   it("encodes chat discover queries", async () => {

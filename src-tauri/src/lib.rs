@@ -39,7 +39,7 @@ fn is_executable_file(path: &Path) -> bool {
 
 fn resolve_backend_path_from(
     env_backend: Option<PathBuf>,
-    resource_dir: Option<PathBuf>,
+    resource_dirs: Vec<PathBuf>,
     debug_manifest_dir: Option<&str>,
     debug_assertions: bool,
 ) -> Result<PathBuf, String> {
@@ -49,7 +49,7 @@ fn resolve_backend_path_from(
         }
     }
 
-    if let Some(resource_dir) = resource_dir {
+    for resource_dir in resource_dirs {
         let bundled = resource_dir.join("backend").join(BACKEND_EXECUTABLE);
         if is_executable_file(&bundled) {
             return Ok(bundled);
@@ -68,15 +68,36 @@ fn resolve_backend_path_from(
     }
 
     Err(
-        "Flopsy backend not found. Set FLOPSY_BACKEND or bundle Resources/backend/flopsy-backend."
+        "Flopsy backend not found. Set FLOPSY_BACKEND or bundle resources/backend/flopsy-backend."
             .into(),
     )
+}
+
+fn executable_resource_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|dir| dir.join("resources")))
+}
+
+fn backend_resource_dirs(resource_dir: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(resource_dir) = resource_dir {
+        let nested_resource_dir = resource_dir.join("resources");
+        dirs.push(resource_dir);
+        dirs.push(nested_resource_dir);
+    }
+    if let Some(exe_resource_dir) = executable_resource_dir() {
+        if !dirs.iter().any(|dir| dir == &exe_resource_dir) {
+            dirs.push(exe_resource_dir);
+        }
+    }
+    dirs
 }
 
 fn resolve_backend_path(resource_dir: Option<PathBuf>) -> Result<PathBuf, String> {
     resolve_backend_path_from(
         std::env::var_os("FLOPSY_BACKEND").map(PathBuf::from),
-        resource_dir,
+        backend_resource_dirs(resource_dir),
         Some(env!("CARGO_MANIFEST_DIR")),
         cfg!(debug_assertions),
     )
@@ -179,7 +200,7 @@ mod tests {
 
         let resolved = resolve_backend_path_from(
             Some(env_path.clone()),
-            Some(resource_dir),
+            vec![resource_dir],
             Some("/debug"),
             true,
         )
@@ -197,11 +218,21 @@ mod tests {
         write_fake_executable(&bundled);
 
         let resolved =
-            resolve_backend_path_from(None, Some(resource_dir.clone()), Some("/debug"), true)
+            resolve_backend_path_from(None, vec![resource_dir.clone()], Some("/debug"), true)
                 .expect("path should resolve");
 
         assert_eq!(resolved, bundled);
         let _ = fs::remove_dir_all(resource_dir);
+    }
+
+    #[test]
+    fn backend_resource_dirs_include_tauri_nested_resources() {
+        let resource_dir = PathBuf::from("/app/Contents/Resources");
+
+        let dirs = backend_resource_dirs(Some(resource_dir.clone()));
+
+        assert!(dirs.contains(&resource_dir));
+        assert!(dirs.contains(&resource_dir.join("resources")));
     }
 
     #[cfg(unix)]
@@ -214,7 +245,7 @@ mod tests {
         fs::write(&bundled, "").expect("create fake backend");
 
         let resolved =
-            resolve_backend_path_from(None, Some(resource_dir.clone()), Some("/debug"), true)
+            resolve_backend_path_from(None, vec![resource_dir.clone()], Some("/debug"), true)
                 .expect("path should resolve");
 
         assert_eq!(
@@ -226,12 +257,27 @@ mod tests {
 
     #[test]
     fn resolve_backend_uses_debug_venv_fallback() {
-        let resolved = resolve_backend_path_from(None, None, Some("/repo/src-tauri"), true)
+        let resolved = resolve_backend_path_from(None, vec![], Some("/repo/src-tauri"), true)
             .expect("path should resolve");
 
         assert_eq!(
             resolved,
             PathBuf::from("/repo/src-tauri/../backend/.venv/bin/flopsy-backend"),
         );
+    }
+
+    #[test]
+    fn resolve_backend_uses_executable_adjacent_resources_in_release() {
+        let resource_dir = unique_temp_dir("release-resource");
+        let backend_dir = resource_dir.join("backend");
+        fs::create_dir_all(&backend_dir).expect("create backend dir");
+        let bundled = backend_dir.join(BACKEND_EXECUTABLE);
+        write_fake_executable(&bundled);
+
+        let resolved = resolve_backend_path_from(None, vec![resource_dir.clone()], None, false)
+            .expect("path should resolve");
+
+        assert_eq!(resolved, bundled);
+        let _ = fs::remove_dir_all(resource_dir);
     }
 }

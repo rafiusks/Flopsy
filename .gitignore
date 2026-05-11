@@ -4,6 +4,7 @@ backend/.venv/
 
 # Build outputs
 dist/
+backend/build/
 src-tauri/target/
 src-tauri/resources/backend/*
 !src-tauri/resources/backend/.gitkeep

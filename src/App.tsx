@@ -23,7 +23,7 @@ import { useToasts } from "./hooks/useToasts";
 import type { RemoteModelInfo } from "./lib/apiTypes";
 
 export default function App() {
-  const { connected, checking } = useBackendStatus();
+  const { connected, checking, error } = useBackendStatus();
 
   // Detect macOS for traffic light padding
   useEffect(() => {
@@ -42,10 +42,14 @@ export default function App() {
         <span className="app-startup__rabbit">🐰</span>
         <h1>Flopsy</h1>
         <p className="app-startup__tagline">The image gen tool that doesn't suck.</p>
-        <div className="app-startup__status">
-          <div className="app-startup__spinner" />
-          <span>{checking ? "Starting backend..." : "Connecting..."}</span>
+        <div
+          className={`app-startup__status ${error ? "app-startup__status--error" : ""}`}
+          role={error ? "alert" : "status"}
+        >
+          {!error && <div className="app-startup__spinner" />}
+          <span>{error ?? (checking ? "Starting backend..." : "Connecting...")}</span>
         </div>
+        {error && <p className="app-startup__hint">Still retrying in the background.</p>}
       </div>
     );
   }

@@ -1,7 +1,8 @@
 import { request } from "../apiRequest";
 import type {
   ImportResult,
-  LibraryFile,
+  LibraryFileInput,
+  LibraryFileOutput,
   RenameResult,
   SavedPrompt,
   SavedPromptCreateRequest,
@@ -50,9 +51,9 @@ export const libraryClient = {
     delete: (id: string): Promise<void> =>
       request(`/api/library/prompts/${id}`, { method: "DELETE" }),
   },
-  export: (): Promise<LibraryFile> =>
+  export: (): Promise<LibraryFileOutput> =>
     request("/api/library/export"),
-  import: (mode: "replace" | "merge", data: unknown): Promise<ImportResult> =>
+  import: (mode: "replace" | "merge", data: LibraryFileInput): Promise<ImportResult> =>
     request("/api/library/import", {
       method: "POST",
       body: JSON.stringify({ mode, data }),
