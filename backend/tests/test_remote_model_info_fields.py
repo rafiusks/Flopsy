@@ -36,6 +36,25 @@ def test_hf_source_populates_license_from_card_data() -> None:
     assert results[0].model_type == "checkpoint"
 
 
+def test_hf_search_accepts_trending_sort() -> None:
+    from flopsy.sources import HuggingFaceSource
+
+    fake_model = MagicMock()
+    fake_model.id = "org/trending-model"
+    fake_model.tags = ["text-to-image"]
+    fake_model.likes = 10
+    fake_model.downloads = 100
+    fake_model.siblings = []
+    fake_model.card_data = None
+
+    src = HuggingFaceSource()
+    with patch.object(src.api, "list_models", return_value=[fake_model]) as mocked:
+        results = src.search("sdxl", limit=5, sort="trending")
+
+    assert results[0].id == "org/trending-model"
+    assert mocked.call_args.kwargs["sort"] == "trendingScore"
+
+
 def test_civitai_source_maps_trained_words_and_base_model() -> None:
     from flopsy.sources import CivitaiSource
 

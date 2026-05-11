@@ -1,5 +1,8 @@
 import type { RemoteModelInfo } from "./apiTypes";
 
+export type DiscoverSortKey = "trending" | "popular" | "downloads" | "size_asc" | "size_desc";
+export type HuggingFaceSearchSort = "trending" | "downloads" | "likes";
+
 export interface DiscoverSourceSelection {
   featured: boolean;
   huggingface: boolean;
@@ -57,4 +60,41 @@ export function mergeDiscoverSearchResults({
   }
 
   return dedupeRemoteModels(combined);
+}
+
+export function sortDiscoverModels(
+  models: RemoteModelInfo[],
+  sort: DiscoverSortKey,
+): RemoteModelInfo[] {
+  const arr = [...models];
+  switch (sort) {
+    case "downloads":
+      arr.sort((a, b) => b.downloads - a.downloads);
+      break;
+    case "size_asc":
+      arr.sort((a, b) => a.size_mb - b.size_mb);
+      break;
+    case "size_desc":
+      arr.sort((a, b) => b.size_mb - a.size_mb);
+      break;
+    case "popular":
+      arr.sort((a, b) => b.likes - a.likes);
+      break;
+    case "trending":
+      break;
+  }
+  return arr;
+}
+
+export function searchSortForDiscoverSort(sort: DiscoverSortKey): HuggingFaceSearchSort {
+  switch (sort) {
+    case "downloads":
+      return "downloads";
+    case "popular":
+      return "likes";
+    case "trending":
+    case "size_asc":
+    case "size_desc":
+      return "trending";
+  }
 }

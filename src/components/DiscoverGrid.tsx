@@ -18,6 +18,10 @@ import { getOptionalPreference, preferenceKeys, setPreference } from "../lib/pre
 import { archLabel } from "../lib/formatting";
 import { useDownloads } from "../hooks/useDownloads";
 import { useModelDiscovery } from "../hooks/useModelCatalog";
+import {
+  sortDiscoverModels,
+  type DiscoverSortKey,
+} from "../lib/modelDiscovery";
 import DiscoverCard from "./DiscoverCard";
 
 interface Props {
@@ -36,8 +40,6 @@ interface PersistedFilters {
   archs: string[];
   compatibility: "all" | "compatible";
 }
-
-type SortKey = "popular" | "downloads" | "newest" | "size_asc" | "size_desc";
 
 // Filter sidebar arch order — base families first, fine-tunes after.
 const ARCHS = ["sdxl", "pony", "illustrious", "noob", "sd15", "sd21", "sd3", "flux", "z-image"];
@@ -61,6 +63,7 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
     refresh: refreshDiscover,
     setQuery,
     setSearchSources,
+    setSearchSort,
   } = useModelDiscovery();
   const [filters, setFilters] = useState<Filters>(() => {
     const persisted = getOptionalPreference<PersistedFilters>(preferenceKeys.discoverFilters);
@@ -71,7 +74,7 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
       compatibility: persisted.compatibility ?? "all",
     };
   });
-  const [sort, setSort] = useState<SortKey>("popular");
+  const [sort, setSort] = useState<DiscoverSortKey>("trending");
   const { tasks: downloads } = useDownloads();
 
   // Local ids are safe-names (`org--repo`); remote ids are HF form (`org/repo`).
@@ -95,6 +98,10 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
   useEffect(() => {
     setSearchSources(filters.sources);
   }, [filters.sources, setSearchSources]);
+
+  useEffect(() => {
+    setSearchSort(sort);
+  }, [setSearchSort, sort]);
 
   // Source list comes from either merged or searchResults
   const baseList = searchResults ?? merged ?? [];
@@ -122,15 +129,7 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
   }, [baseList]);
 
   const sorted = useMemo(() => {
-    const arr = [...filtered];
-    switch (sort) {
-      case "downloads": arr.sort((a, b) => b.downloads - a.downloads); break;
-      case "size_asc":  arr.sort((a, b) => a.size_mb - b.size_mb); break;
-      case "size_desc": arr.sort((a, b) => b.size_mb - a.size_mb); break;
-      case "popular":   arr.sort((a, b) => b.likes - a.likes); break;
-      // "newest" stays in source order since we don't have a created_at field
-    }
-    return arr;
+    return sortDiscoverModels(filtered, sort);
   }, [filtered, sort]);
 
   const downloadsById = useMemo(
@@ -235,7 +234,8 @@ export default function DiscoverGrid({ onSelectModel, localModels }: Props) {
           <div>
             {initialLoading ? "Loading models…" : (searching || searchPending) ? "Searching…" : `${sorted.length} models`}
           </div>
-          <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+          <select value={sort} onChange={(e) => setSort(e.target.value as DiscoverSortKey)}>
+            <option value="trending">Trending</option>
             <option value="popular">Most liked</option>
             <option value="downloads">Most downloaded</option>
             <option value="size_asc">Size — small first</option>

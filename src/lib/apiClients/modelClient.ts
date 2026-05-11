@@ -10,6 +10,7 @@ import type {
   ReadmeResponse,
   RemoteModelInfo,
 } from "../apiTypes";
+import type { HuggingFaceSearchSort } from "../modelDiscovery";
 
 export const modelClient = {
   loadModel: (modelId: string) =>
@@ -40,8 +41,10 @@ export const modelClient = {
 
   getFeaturedModels: () =>
     request<RemoteModelInfo[]>("/api/sources/featured"),
-  searchHuggingFace: (query: string, limit = 20) =>
-    request<RemoteModelInfo[]>(`/api/sources/search/hf?q=${encodeURIComponent(query)}&limit=${limit}`),
+  searchHuggingFace: (query: string, limit = 20, sort?: HuggingFaceSearchSort) =>
+    request<RemoteModelInfo[]>(
+      `/api/sources/search/hf?q=${encodeURIComponent(query)}&limit=${limit}${sort ? `&sort=${encodeURIComponent(sort)}` : ""}`,
+    ),
   searchCivitai: (query: string, limit = 20) =>
     request<RemoteModelInfo[]>(`/api/sources/search/civitai?q=${encodeURIComponent(query)}&limit=${limit}`),
   getDiscover: () =>

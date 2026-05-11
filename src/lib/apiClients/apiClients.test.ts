@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "v
 import { chatClient } from "./chatClient";
 import { galleryClient } from "./galleryClient";
 import { libraryClient } from "./libraryClient";
+import { modelClient } from "./modelClient";
 import { queueClient } from "./queueClient";
 import type { LibraryFileInput, LibraryFileOutput } from "../apiTypes";
 
@@ -82,6 +83,17 @@ describe("domain API clients", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "http://127.0.0.1:18423/api/chat/discover?q=llama%203",
+      expect.objectContaining({ headers: expect.any(Object) }),
+    );
+  });
+
+  it("encodes Hugging Face discovery sort for model search", async () => {
+    fetchMock.mockImplementationOnce(() => okJson([]));
+
+    await modelClient.searchHuggingFace("sdxl cat", 30, "trending");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:18423/api/sources/search/hf?q=sdxl%20cat&limit=30&sort=trending",
       expect.objectContaining({ headers: expect.any(Object) }),
     );
   });

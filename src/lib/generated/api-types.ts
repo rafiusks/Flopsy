@@ -3707,6 +3707,7 @@ export interface operations {
             query: {
                 q: string;
                 limit?: number;
+                sort?: "trending" | "downloads" | "likes";
             };
             header?: never;
             path?: never;

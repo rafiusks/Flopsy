@@ -31,6 +31,12 @@ from .utils import safe_model_name
 
 logger = logging.getLogger("flopsy.sources")
 
+HF_SEARCH_SORT_FIELDS = {
+    "trending": "trendingScore",
+    "downloads": "downloads",
+    "likes": "likes",
+}
+
 
 class RegionBlockedError(Exception):
     """Raised when an API blocks access based on region."""
@@ -447,13 +453,13 @@ class HuggingFaceSource:
     def __init__(self):
         self.api = HfApi()
 
-    def search(self, query: str, limit: int = 20) -> list[RemoteModel]:
+    def search(self, query: str, limit: int = 20, sort: str = "downloads") -> list[RemoteModel]:
         """Search HuggingFace for diffusion models."""
         try:
             models = self.api.list_models(
                 search=query,
                 pipeline_tag="text-to-image",
-                sort="downloads",
+                sort=HF_SEARCH_SORT_FIELDS.get(sort, "downloads"),
                 limit=limit,
             )
             results = []

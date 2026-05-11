@@ -7,6 +7,7 @@ import json
 import logging
 import time
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlparse
 
 import aiohttp
@@ -24,6 +25,8 @@ from flopsy.utils import safe_model_name
 
 logger = logging.getLogger("flopsy")
 router = APIRouter()
+
+HuggingFaceSearchSort = Literal["trending", "downloads", "likes"]
 
 
 class RemoteModelResponse(BaseModel):
@@ -200,11 +203,12 @@ async def get_featured_models(services: AppServices = Depends(get_services)):
 async def search_huggingface(
     q: str,
     limit: int = 20,
+    sort: HuggingFaceSearchSort = "downloads",
     services: AppServices = Depends(get_services),
 ):
     """Search HuggingFace Hub for text-to-image models."""
     loop = asyncio.get_running_loop()
-    results = await loop.run_in_executor(None, services.hf_source.search, q, limit)
+    results = await loop.run_in_executor(None, services.hf_source.search, q, limit, sort)
     return [_model_to_response(m, services) for m in results]
 
 

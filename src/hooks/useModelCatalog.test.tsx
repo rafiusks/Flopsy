@@ -359,7 +359,39 @@ describe("model catalog", () => {
       "featured/cat",
       "hf/cat",
     ]);
-    expect(mocks.searchHuggingFace).toHaveBeenCalledWith("cat", 30);
+    expect(mocks.searchHuggingFace).toHaveBeenCalledWith("cat", 30, "trending");
     expect(mocks.searchCivitai).not.toHaveBeenCalled();
+  });
+
+  it("passes selected discover sort to Hugging Face search", async () => {
+    mocks.getDiscover.mockResolvedValue({
+      models: [],
+      sources_status: { featured: "ok", huggingface: "ok", civitai: "ok" },
+    });
+    mocks.searchHuggingFace.mockResolvedValue([]);
+
+    const { result } = renderHook(() => useModelCatalog(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.models).toHaveLength(0);
+    });
+
+    vi.useFakeTimers();
+    act(() => {
+      result.current.setDiscoverSearchSort("downloads");
+      result.current.setDiscoverSearchSources({
+        featured: false,
+        huggingface: true,
+        civitai: false,
+      });
+      result.current.setDiscoverQuery("cat");
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+      await Promise.resolve();
+    });
+
+    expect(mocks.searchHuggingFace).toHaveBeenCalledWith("cat", 30, "downloads");
   });
 });

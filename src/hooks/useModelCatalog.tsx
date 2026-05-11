@@ -27,8 +27,9 @@ import {
   DISCOVER_SEARCH_DEBOUNCE_MS,
   mergeDiscoverSearchResults,
   sameDiscoverSources,
+  searchSortForDiscoverSort,
 } from "../lib/modelDiscovery";
-import type { DiscoverSourceSelection } from "../lib/modelDiscovery";
+import type { DiscoverSortKey, DiscoverSourceSelection } from "../lib/modelDiscovery";
 import {
   DOWNLOAD_POLL_INTERVAL_MS,
   downloadSnapshot,
@@ -64,6 +65,7 @@ interface ModelCatalogContextValue {
   refreshDiscover: () => Promise<void>;
   setDiscoverQuery: (query: string) => void;
   setDiscoverSearchSources: (sources: DiscoverSourceSelection) => void;
+  setDiscoverSearchSort: (sort: DiscoverSortKey) => void;
   getDownloadVariants: (modelId: string) => Promise<DownloadVariant[]>;
   getModelReadme: (modelId: string, source: string) => Promise<string | null>;
   getModelExamples: (modelId: string, source: string) => Promise<ExampleImage[]>;
@@ -96,6 +98,7 @@ export function ModelCatalogProvider({ children }: { children: ReactNode }) {
   const [discoverSearchSources, setDiscoverSearchSourcesState] = useState<DiscoverSourceSelection>(
     DEFAULT_DISCOVER_SOURCES,
   );
+  const [discoverSearchSort, setDiscoverSearchSortState] = useState<DiscoverSortKey>("trending");
   const [discoverSearchResults, setDiscoverSearchResults] = useState<RemoteModelInfo[] | null>(null);
   const [discoverSearching, setDiscoverSearching] = useState(false);
 
@@ -225,6 +228,10 @@ export function ModelCatalogProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const setDiscoverSearchSort = useCallback((sort: DiscoverSortKey) => {
+    setDiscoverSearchSortState(sort);
+  }, []);
+
   const deleteLocalModel = useCallback(async (modelId: string) => {
     await modelClient.deleteLocalModel(modelId);
     await refreshLocalModels();
@@ -298,7 +305,9 @@ export function ModelCatalogProvider({ children }: { children: ReactNode }) {
         try {
           const remoteSearches: Promise<RemoteModelInfo[]>[] = [];
           if (discoverSearchSources.huggingface) {
-            remoteSearches.push(modelClient.searchHuggingFace(query, 30));
+            remoteSearches.push(
+              modelClient.searchHuggingFace(query, 30, searchSortForDiscoverSort(discoverSearchSort)),
+            );
           }
           if (discoverSearchSources.civitai) {
             remoteSearches.push(modelClient.searchCivitai(query, 30));
@@ -334,6 +343,7 @@ export function ModelCatalogProvider({ children }: { children: ReactNode }) {
   }, [
     discoverModels,
     discoverQuery,
+    discoverSearchSort,
     discoverSearchSources.civitai,
     discoverSearchSources.featured,
     discoverSearchSources.huggingface,
@@ -366,6 +376,7 @@ export function ModelCatalogProvider({ children }: { children: ReactNode }) {
     refreshDiscover,
     setDiscoverQuery,
     setDiscoverSearchSources,
+    setDiscoverSearchSort,
     getDownloadVariants,
     getModelReadme,
     getModelExamples,
@@ -399,6 +410,7 @@ export function ModelCatalogProvider({ children }: { children: ReactNode }) {
     refreshDiscover,
     setDiscoverQuery,
     setDiscoverSearchSources,
+    setDiscoverSearchSort,
     getDownloadVariants,
     getModelReadme,
     getModelExamples,
@@ -438,6 +450,7 @@ export function useModelDiscovery() {
     refreshDiscover,
     setDiscoverQuery,
     setDiscoverSearchSources,
+    setDiscoverSearchSort,
   } = useModelCatalog();
   return {
     discoverModels,
@@ -449,5 +462,6 @@ export function useModelDiscovery() {
     refresh: refreshDiscover,
     setQuery: setDiscoverQuery,
     setSearchSources: setDiscoverSearchSources,
+    setSearchSort: setDiscoverSearchSort,
   };
 }
