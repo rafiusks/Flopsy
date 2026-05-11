@@ -1056,7 +1056,7 @@
       "ImportRequest": {
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/LibraryFile"
+            "$ref": "#/components/schemas/LibraryFile-Input"
           },
           "mode": {
             "enum": [
@@ -1100,7 +1100,32 @@
         "title": "ImportResultResponse",
         "type": "object"
       },
-      "LibraryFile": {
+      "LibraryFile-Input": {
+        "properties": {
+          "saved_prompts": {
+            "items": {
+              "$ref": "#/components/schemas/SavedPrompt"
+            },
+            "title": "Saved Prompts",
+            "type": "array"
+          },
+          "schema_version": {
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "variables": {
+            "items": {
+              "$ref": "#/components/schemas/Variable"
+            },
+            "title": "Variables",
+            "type": "array"
+          }
+        },
+        "title": "LibraryFile",
+        "type": "object"
+      },
+      "LibraryFile-Output": {
         "properties": {
           "saved_prompts": {
             "items": {
@@ -3207,7 +3232,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LibraryFile"
+                  "$ref": "#/components/schemas/LibraryFile-Output"
                 }
               }
             },

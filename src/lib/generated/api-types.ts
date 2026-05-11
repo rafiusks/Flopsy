@@ -1579,7 +1579,7 @@ export interface components {
         };
         /** ImportRequest */
         ImportRequest: {
-            data: components["schemas"]["LibraryFile"];
+            data: components["schemas"]["LibraryFile-Input"];
             /**
              * Mode
              * @enum {string}
@@ -1596,7 +1596,19 @@ export interface components {
             imported_variables: number;
         };
         /** LibraryFile */
-        LibraryFile: {
+        "LibraryFile-Input": {
+            /** Saved Prompts */
+            saved_prompts?: components["schemas"]["SavedPrompt"][];
+            /**
+             * Schema Version
+             * @default 1
+             */
+            schema_version: number;
+            /** Variables */
+            variables?: components["schemas"]["Variable"][];
+        };
+        /** LibraryFile */
+        "LibraryFile-Output": {
             /** Saved Prompts */
             saved_prompts?: components["schemas"]["SavedPrompt"][];
             /**
@@ -2753,7 +2765,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LibraryFile"];
+                    "application/json": components["schemas"]["LibraryFile-Output"];
                 };
             };
         };

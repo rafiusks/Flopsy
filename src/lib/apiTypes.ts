@@ -44,7 +44,7 @@ export type VariableUpdateRequest = OptionalNonNullable<Schema<"VariableUpdateRe
 export type RenameResult = Schema<"RenameResultResponse">;
 export type ImportConflict = Schema<"ImportConflict">;
 export type ImportResult = Schema<"ImportResultResponse">;
-export type LibraryFile = Schema<"LibraryFile">;
+export type LibraryFile = Schema<"LibraryFile-Output">;
 export type SavedPromptSettings = Schema<"SavedPromptSettings"> & {
   seed: number | null;
 };
