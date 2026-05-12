@@ -27,7 +27,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:18423 https://huggingface.co https://cdn-lfs.huggingface.co https://civitai.com https://image.civitai.com; connect-src 'self' http://127.0.0.1:18423 ws://127.0.0.1:18423 http://127.0.0.1:18424 ws://127.0.0.1:18424 http://localhost:1420 ws://localhost:1421; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:18423 https://huggingface.co https://cdn-lfs.huggingface.co https://cas-bridge.xethub.hf.co https://civitai.com https://image.civitai.com; connect-src 'self' http://127.0.0.1:18423 ws://127.0.0.1:18423 http://127.0.0.1:18424 ws://127.0.0.1:18424 http://localhost:1420 ws://localhost:1421; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     },
     "withGlobalTauri": true
   }

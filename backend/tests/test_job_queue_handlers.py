@@ -9,7 +9,6 @@ from flopsy.enhance_job_handler import EnhanceJobHandler
 from flopsy.face_restore_job_handler import FaceRestoreJobHandler
 from flopsy.gallery_service import GalleryService
 from flopsy.generation_job_handler import GenerationJobHandler
-from flopsy.job_handlers import QueueJobHandlers
 from flopsy.job_queue import Job, JobStatus, JobType, QueueManager
 from flopsy.upscale_job_handler import UpscaleJobHandler
 
@@ -88,13 +87,15 @@ class _FakeEngine:
         weight=0.5,
         use_bg_upsampler=True,
     ):
-        self.face_calls.append({
-            "size": image.size,
-            "model": model,
-            "only_center_face": only_center_face,
-            "weight": weight,
-            "use_bg_upsampler": use_bg_upsampler,
-        })
+        self.face_calls.append(
+            {
+                "size": image.size,
+                "model": model,
+                "only_center_face": only_center_face,
+                "weight": weight,
+                "use_bg_upsampler": use_bg_upsampler,
+            }
+        )
         return SimpleNamespace(
             image=image.copy(),
             original_size=image.size,
@@ -166,11 +167,14 @@ async def test_upscale_handler_saves_output_and_metadata(tmp_path) -> None:
     engine = _FakeEngine(gallery_dir)
     executor = ThreadPoolExecutor(max_workers=1)
     handler = UpscaleJobHandler(engine, executor, GalleryService(gallery_dir))
-    job = Job(type=JobType.UPSCALE, params={
-        "gallery_id": "source",
-        "scale": 2,
-        "model": "fake-upscaler",
-    })
+    job = Job(
+        type=JobType.UPSCALE,
+        params={
+            "gallery_id": "source",
+            "scale": 2,
+            "model": "fake-upscaler",
+        },
+    )
 
     try:
         await handler.handle(job, asyncio.get_running_loop())
@@ -192,12 +196,15 @@ async def test_face_restore_handler_saves_output_and_metadata(tmp_path) -> None:
     engine = _FakeEngine(gallery_dir)
     executor = ThreadPoolExecutor(max_workers=1)
     handler = FaceRestoreJobHandler(engine, executor, GalleryService(gallery_dir))
-    job = Job(type=JobType.FACE_RESTORE, params={
-        "gallery_id": "source",
-        "model": "fake-face",
-        "only_center_face": True,
-        "weight": 0.7,
-    })
+    job = Job(
+        type=JobType.FACE_RESTORE,
+        params={
+            "gallery_id": "source",
+            "model": "fake-face",
+            "only_center_face": True,
+            "weight": 0.7,
+        },
+    )
 
     try:
         await handler.handle(job, asyncio.get_running_loop())
@@ -223,12 +230,15 @@ async def test_enhance_handler_runs_face_restore_then_upscale(tmp_path) -> None:
     engine = _FakeEngine(gallery_dir)
     executor = ThreadPoolExecutor(max_workers=1)
     handler = EnhanceJobHandler(engine, executor, GalleryService(gallery_dir))
-    job = Job(type=JobType.ENHANCE, params={
-        "gallery_id": "source",
-        "face_model": "fake-face",
-        "upscaler_model": "fake-upscaler",
-        "scale": 2,
-    })
+    job = Job(
+        type=JobType.ENHANCE,
+        params={
+            "gallery_id": "source",
+            "face_model": "fake-face",
+            "upscaler_model": "fake-upscaler",
+            "scale": 2,
+        },
+    )
 
     try:
         await handler.handle(job, asyncio.get_running_loop())

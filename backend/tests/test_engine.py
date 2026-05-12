@@ -16,6 +16,7 @@ from flopsy.engine import (
 # BackendMetrics dataclass
 # ---------------------------------------------------------------------------
 
+
 class TestBackendMetrics:
     def test_metrics_dataclass(self):
         m = BackendMetrics(
@@ -33,6 +34,7 @@ class TestBackendMetrics:
 # ---------------------------------------------------------------------------
 # GenerationResult dataclass — new fields
 # ---------------------------------------------------------------------------
+
 
 class TestGenerationResult:
     def test_new_metric_fields(self):
@@ -65,6 +67,7 @@ class TestGenerationResult:
 # ---------------------------------------------------------------------------
 # _use_mlx dispatch
 # ---------------------------------------------------------------------------
+
 
 class TestDispatch:
     def test_use_mlx_returns_false_on_cuda(self, cuda_profile):
@@ -112,18 +115,27 @@ class TestMLXDispatch:
 # _detect_pipeline_type
 # ---------------------------------------------------------------------------
 
+
 class TestDetectPipelineType:
     def test_detects_flux_from_model_id(self, mps_profile):
         engine = InferenceEngine(profile=mps_profile)
-        assert engine._detect_pipeline_type("black-forest-labs/FLUX.1-schnell") == "flux"
+        assert (
+            engine._detect_pipeline_type("black-forest-labs/FLUX.1-schnell") == "flux"
+        )
 
     def test_detects_sdxl_from_model_id(self, mps_profile):
         engine = InferenceEngine(profile=mps_profile)
-        assert engine._detect_pipeline_type("stabilityai/stable-diffusion-xl-base-1.0") == "sdxl"
+        assert (
+            engine._detect_pipeline_type("stabilityai/stable-diffusion-xl-base-1.0")
+            == "sdxl"
+        )
 
     def test_detects_sd3_from_model_id(self, mps_profile):
         engine = InferenceEngine(profile=mps_profile)
-        assert engine._detect_pipeline_type("stabilityai/stable-diffusion-3.5-large") == "sd3"
+        assert (
+            engine._detect_pipeline_type("stabilityai/stable-diffusion-3.5-large")
+            == "sd3"
+        )
 
     def test_defaults_to_sd(self, mps_profile):
         engine = InferenceEngine(profile=mps_profile)
@@ -136,9 +148,17 @@ class TestDetectPipelineType:
     def test_detects_arch_from_featured_models(self, mps_profile):
         """Featured models with arch field should be detected directly."""
         engine = InferenceEngine(profile=mps_profile)
-        assert engine._detect_pipeline_type("black-forest-labs/FLUX.1-schnell") == "flux"
-        assert engine._detect_pipeline_type("stabilityai/stable-diffusion-xl-base-1.0") == "sdxl"
-        assert engine._detect_pipeline_type("stabilityai/stable-diffusion-3.5-large") == "sd3"
+        assert (
+            engine._detect_pipeline_type("black-forest-labs/FLUX.1-schnell") == "flux"
+        )
+        assert (
+            engine._detect_pipeline_type("stabilityai/stable-diffusion-xl-base-1.0")
+            == "sdxl"
+        )
+        assert (
+            engine._detect_pipeline_type("stabilityai/stable-diffusion-3.5-large")
+            == "sd3"
+        )
         assert engine._detect_pipeline_type("runwayml/stable-diffusion-v1-5") == "sd"
 
     def test_detects_flux_from_model_index_json(self, mps_profile, tmp_path):
@@ -146,18 +166,26 @@ class TestDetectPipelineType:
         engine = InferenceEngine(profile=mps_profile, models_dir=str(tmp_path))
         model_dir = tmp_path / "test--flux-model"
         model_dir.mkdir()
-        (model_dir / "model_index.json").write_text(json.dumps({
-            "_class_name": "FluxPipeline",
-        }))
+        (model_dir / "model_index.json").write_text(
+            json.dumps(
+                {
+                    "_class_name": "FluxPipeline",
+                }
+            )
+        )
         assert engine._detect_pipeline_type("test/flux-model") == "flux"
 
     def test_detects_sdxl_from_model_index_json(self, mps_profile, tmp_path):
         engine = InferenceEngine(profile=mps_profile, models_dir=str(tmp_path))
         model_dir = tmp_path / "test--sdxl-model"
         model_dir.mkdir()
-        (model_dir / "model_index.json").write_text(json.dumps({
-            "_class_name": "StableDiffusionXLPipeline",
-        }))
+        (model_dir / "model_index.json").write_text(
+            json.dumps(
+                {
+                    "_class_name": "StableDiffusionXLPipeline",
+                }
+            )
+        )
         assert engine._detect_pipeline_type("test/sdxl-model") == "sdxl"
 
     def test_model_index_takes_precedence_over_heuristic(self, mps_profile, tmp_path):
@@ -166,28 +194,51 @@ class TestDetectPipelineType:
         # Model name says "flux" but config says SD
         model_dir = tmp_path / "test--flux-fake"
         model_dir.mkdir()
-        (model_dir / "model_index.json").write_text(json.dumps({
-            "_class_name": "StableDiffusionPipeline",
-        }))
+        (model_dir / "model_index.json").write_text(
+            json.dumps(
+                {
+                    "_class_name": "StableDiffusionPipeline",
+                }
+            )
+        )
         assert engine._detect_pipeline_type("test/flux-fake") == "sd"
 
     def test_detects_zimage_from_model_index_json(self, mps_profile, tmp_path):
         engine = InferenceEngine(profile=mps_profile, models_dir=str(tmp_path))
         model_dir = tmp_path / "test--zimage-model"
         model_dir.mkdir()
-        (model_dir / "model_index.json").write_text(json.dumps({
-            "_class_name": "ZImagePipeline",
-        }))
+        (model_dir / "model_index.json").write_text(
+            json.dumps(
+                {
+                    "_class_name": "ZImagePipeline",
+                }
+            )
+        )
         assert engine._detect_pipeline_type("test/zimage-model") == "zimage"
 
     def test_detects_zimage_from_heuristic(self, mps_profile):
         engine = InferenceEngine(profile=mps_profile)
         assert engine._detect_pipeline_type("someone/z-image-turbo-custom") == "zimage"
 
+    def test_detects_nested_diffusers_model_index_json(self, mps_profile, tmp_path):
+        engine = InferenceEngine(profile=mps_profile, models_dir=str(tmp_path))
+        model_dir = tmp_path / "SeeSee21--Z-Anime" / "diffusers"
+        model_dir.mkdir(parents=True)
+        (model_dir / "model_index.json").write_text(
+            json.dumps(
+                {
+                    "_class_name": "ZImagePipeline",
+                }
+            )
+        )
+        assert engine._resolve_model_path("SeeSee21/Z-Anime") == str(model_dir)
+        assert engine._detect_pipeline_type("SeeSee21/Z-Anime") == "zimage"
+
 
 # ---------------------------------------------------------------------------
 # load_model / unload
 # ---------------------------------------------------------------------------
+
 
 class TestLoadModel:
     def test_returns_already_loaded_when_same_model(self, mps_profile):
@@ -219,7 +270,9 @@ class TestLoadModel:
 
     @patch("flopsy.backend_diffusers.load_model")
     @patch("flopsy.backend_diffusers.unload")
-    def test_unloads_previous_before_loading_new(self, mock_unload, mock_load, mps_profile, tmp_path):
+    def test_unloads_previous_before_loading_new(
+        self, mock_unload, mock_load, mps_profile, tmp_path
+    ):
         mock_state_old = MagicMock()
         mock_state_new = MagicMock()
         mock_load.return_value = mock_state_new
@@ -267,6 +320,7 @@ class TestUnload:
 # Engine init
 # ---------------------------------------------------------------------------
 
+
 class TestEngineInit:
     def test_device_resolution_cuda(self, cuda_profile):
         engine = InferenceEngine(profile=cuda_profile)
@@ -290,9 +344,11 @@ class TestEngineInit:
 # RESOLUTION_LIMITS — zimage entry
 # ---------------------------------------------------------------------------
 
+
 class TestResolutionLimitsZImage:
     def test_zimage_resolution_limits_exist(self):
         from flopsy.engine import RESOLUTION_LIMITS
+
         assert "zimage" in RESOLUTION_LIMITS
         assert RESOLUTION_LIMITS["zimage"]["native"] == 1024
         assert RESOLUTION_LIMITS["zimage"]["max"] == 1536
@@ -301,6 +357,7 @@ class TestResolutionLimitsZImage:
 # ---------------------------------------------------------------------------
 # Fast-gen step clamp — pipeline-type-aware
 # ---------------------------------------------------------------------------
+
 
 class TestFastGenStepClamp:
     """Verify pipeline-type-aware step clamping uses _detect_pipeline_type()."""

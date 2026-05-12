@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import type { RemoteModelInfo, LocalModelInfo } from "../lib/apiTypes";
-import { archLabel } from "../lib/formatting";
+import { archLabel, formatNumber } from "../lib/formatting";
 
 interface Props {
   remote?: RemoteModelInfo | null;
@@ -32,6 +32,17 @@ const TYPE_LABELS: Record<string, string> = {
   other: "Other",
 };
 
+const FORMAT_LABELS: Record<string, string> = {
+  multiple: "Multiple formats",
+  diffusers: "Diffusers",
+  gguf: "GGUF",
+  safetensors: "Safetensors",
+};
+
+function formatLabel(format: string): string {
+  return FORMAT_LABELS[format] ?? format;
+}
+
 export default function ModelCardMetadata({ remote, local, onCopyRepoId }: Props) {
   const arch = local?.arch ?? remote?.arch ?? "other";
   const type = local?.model_type ?? remote?.model_type ?? "checkpoint";
@@ -39,6 +50,9 @@ export default function ModelCardMetadata({ remote, local, onCopyRepoId }: Props
   const license = remote?.license ?? null;
   const baseModel = remote?.base_model ?? null;
   const triggerWords = remote?.trigger_words ?? [];
+  const visibleTags = (remote?.tags ?? [])
+    .filter((tag) => !tag.startsWith("license:") && !tag.startsWith("base_model:") && !tag.startsWith("region:"))
+    .slice(0, 12);
   const modelId = remote?.id ?? local?.id ?? "";
   const author = remote?.author ?? "";
 
@@ -51,10 +65,12 @@ export default function ModelCardMetadata({ remote, local, onCopyRepoId }: Props
         <dt>Type</dt>
         <dd>{TYPE_LABELS[type] ?? type}</dd>
 
-        {format && (<><dt>Format</dt><dd>{format}</dd></>)}
+        {format && (<><dt>Format</dt><dd>{formatLabel(format)}</dd></>)}
         {baseModel && (<><dt>Base model</dt><dd>{baseModel}</dd></>)}
         {license && (<><dt>License</dt><dd>{license}</dd></>)}
         {author && (<><dt>Author</dt><dd>{author}</dd></>)}
+        {remote && (<><dt>Downloads</dt><dd>{formatNumber(remote.downloads)}</dd></>)}
+        {remote && (<><dt>Likes</dt><dd>{formatNumber(remote.likes)}</dd></>)}
 
         <dt>Repo ID</dt>
         <dd className="model-card__repo-id">
@@ -72,6 +88,13 @@ export default function ModelCardMetadata({ remote, local, onCopyRepoId }: Props
 
       {triggerWords.length > 0 && (
         <TriggerWordsRow words={triggerWords} />
+      )}
+      {visibleTags.length > 0 && (
+        <div className="model-card__tags" aria-label="Model tags">
+          {visibleTags.map((tag) => (
+            <span key={tag} className="model-card__tag">{tag}</span>
+          ))}
+        </div>
       )}
     </div>
   );

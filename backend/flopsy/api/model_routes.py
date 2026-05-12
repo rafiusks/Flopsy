@@ -274,7 +274,7 @@ async def get_discover_models(services: AppServices = Depends(get_services)):
 
     merged: list = []
     seen: set[str] = set()
-    for m in featured_filtered + civ_models + hf_models:
+    for m in hf_models + civ_models + featured_filtered:
         if m.id in seen:
             continue
         seen.add(m.id)
@@ -298,7 +298,7 @@ async def get_variants(model_id: str, services: AppServices = Depends(get_servic
     results = []
     for v in variants:
         size = v["total_size_mb"]
-        is_rec = v["key"] == "fp16_safetensors"
+        is_rec = v["key"] in {"fp16_safetensors", "diffusers"}
 
         if size > free_disk:
             compat = "no_space"
@@ -531,6 +531,21 @@ def _read_cached_readme(model_id: str, source: str) -> tuple[str, dict] | None:
         return None
 
 
+def _strip_model_card_front_matter(markdown: str) -> str:
+    """Remove Hugging Face model-card YAML front matter from rendered README text."""
+    if not markdown.startswith("---"):
+        return markdown
+
+    lines = markdown.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return markdown
+
+    for index, line in enumerate(lines[1:80], start=1):
+        if line.strip() == "---":
+            return "\n".join(lines[index + 1:]).lstrip("\n")
+    return markdown
+
+
 def _write_readme_cache(model_id: str, readme: str, source: str) -> None:
     md_path, meta_path = _readme_cache_paths(model_id, source)
     try:
@@ -563,7 +578,11 @@ async def get_model_readme(model_id: str, source: str):
     loop = asyncio.get_running_loop()
     cached = await loop.run_in_executor(None, _read_cached_readme, model_id, source)
     if cached is not None:
-        return ReadmeResponse(readme=cached[0], source=cached[1].get("source", source), cached=True)
+        return ReadmeResponse(
+            readme=_strip_model_card_front_matter(cached[0]),
+            source=cached[1].get("source", source),
+            cached=True,
+        )
 
     readme: str | None = None
     if source == "huggingface":
@@ -586,6 +605,7 @@ async def get_model_readme(model_id: str, source: str):
 
     if readme:
         await loop.run_in_executor(None, _write_readme_cache, model_id, readme, source)
+        readme = _strip_model_card_front_matter(readme)
     return ReadmeResponse(readme=readme, source=source, cached=False)
 
 

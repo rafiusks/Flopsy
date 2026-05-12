@@ -40,10 +40,12 @@ HF_SEARCH_SORT_FIELDS = {
 
 class RegionBlockedError(Exception):
     """Raised when an API blocks access based on region."""
+
     pass
 
 
 # ── Data types ───────────────────────────────────────────────────
+
 
 class ModelSource(str, Enum):
     FEATURED = "featured"
@@ -70,7 +72,8 @@ class PipelineType(str, Enum):
 @dataclass
 class RemoteModel:
     """A model discovered from any source (HuggingFace, Civitai, or featured list)."""
-    id: str                             # HuggingFace repo ID or Civitai model ID
+
+    id: str  # HuggingFace repo ID or Civitai model ID
     name: str
     description: str
     source: ModelSource
@@ -93,7 +96,7 @@ class RemoteModel:
     local_path: str | None = None
     # Featured models get extra metadata
     is_featured: bool = False
-    featured_badge: str = ""            # e.g. "Staff Pick", "Fast", "Beginner Friendly"
+    featured_badge: str = ""  # e.g. "Staff Pick", "Fast", "Beginner Friendly"
     # Preview image URL (Civitai provides these, HF sometimes)
     preview_url: str = ""
     # For Civitai models, the direct download URL
@@ -107,19 +110,20 @@ class RemoteModel:
     default_guidance_scale: float = 7.5
     min_steps: int = 1
     max_steps: int = 150
-    scheduler_class: str = ""             # Override scheduler on load
+    scheduler_class: str = ""  # Override scheduler on load
     scheduler_config: dict = field(default_factory=dict)
     # ── Metadata for Model Card ──
     license: str | None = None
     trigger_words: list[str] = field(default_factory=list)
-    model_type: str = "checkpoint"   # checkpoint | lora | vae | controlnet | other
-    format: str | None = None        # "fp16", "fp8", "bf16", "gguf-q4_0", "single-file", ...
-    base_model: str | None = None    # for LoRAs/VAEs — the checkpoint they target
+    model_type: str = "checkpoint"  # checkpoint | lora | vae | controlnet | other
+    format: str | None = None  # "fp16", "fp8", "bf16", "gguf-q4_0", "single-file", ...
+    base_model: str | None = None  # for LoRAs/VAEs — the checkpoint they target
 
 
 @dataclass
 class FileProgress:
     """Tracks a single file in a download."""
+
     filename: str
     size_mb: float
     status: str = "pending"  # "pending", "downloading", "completed"
@@ -128,11 +132,12 @@ class FileProgress:
 @dataclass
 class DownloadTask:
     """Tracks an in-progress download."""
+
     model_id: str
     model_name: str
     source: ModelSource
     status: DownloadStatus = DownloadStatus.QUEUED
-    progress: float = 0.0               # 0.0 - 1.0
+    progress: float = 0.0  # 0.0 - 1.0
     downloaded_mb: float = 0.0
     total_mb: float = 0.0
     speed_mbps: float = 0.0
@@ -156,12 +161,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="The classic. Lightweight, fast, massive ecosystem of fine-tunes and LoRAs. Perfect starting point.",
         source=ModelSource.FEATURED,
         author="Runway ML",
-        likes=15000, downloads=5000000,
+        likes=15000,
+        downloads=5000000,
         tags=["sd1.5", "general", "lightweight"],
-        min_vram_mb=3500, recommended_vram_mb=4000,
-        default_width=512, default_height=512, default_steps=20,
+        min_vram_mb=3500,
+        recommended_vram_mb=4000,
+        default_width=512,
+        default_height=512,
+        default_steps=20,
         size_mb=4200,
-        is_featured=True, featured_badge="Beginner Friendly",
+        is_featured=True,
+        featured_badge="Beginner Friendly",
         preview_url="https://huggingface.co/runwayml/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly-thumbnail.png",
         arch="sd15",
         precomputed_variants=[
@@ -189,12 +199,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="Versatile fine-tune of SD 1.5. Excellent photorealism and artistic style in one model.",
         source=ModelSource.FEATURED,
         author="Lykon",
-        likes=3200, downloads=800000,
+        likes=3200,
+        downloads=800000,
         tags=["sd1.5", "general", "photorealistic", "artistic"],
-        min_vram_mb=3500, recommended_vram_mb=4000,
-        default_width=512, default_height=512, default_steps=25,
+        min_vram_mb=3500,
+        recommended_vram_mb=4000,
+        default_width=512,
+        default_height=512,
+        default_steps=25,
         size_mb=2100,
-        is_featured=True, featured_badge="Versatile",
+        is_featured=True,
+        featured_badge="Versatile",
         preview_url="https://huggingface.co/Lykon/dreamshaper-8/resolve/main/image.png",
         arch="sd15",
     ),
@@ -204,15 +219,19 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="The go-to anime/illustration model. Beautiful stylized outputs with minimal prompting.",
         source=ModelSource.FEATURED,
         author="Linaqruf",
-        likes=2800, downloads=600000,
+        likes=2800,
+        downloads=600000,
         tags=["sd1.5", "anime", "illustration"],
-        min_vram_mb=3500, recommended_vram_mb=4000,
-        default_width=512, default_height=512, default_steps=20,
+        min_vram_mb=3500,
+        recommended_vram_mb=4000,
+        default_width=512,
+        default_height=512,
+        default_steps=20,
         size_mb=4100,
-        is_featured=True, featured_badge="Best Anime",
+        is_featured=True,
+        featured_badge="Best Anime",
         arch="sd15",
     ),
-
     # --- Mid-range, good quality ---
     RemoteModel(
         id="stabilityai/stable-diffusion-xl-base-1.0",
@@ -220,12 +239,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="High-quality 1024×1024 generation. The versatile workhorse for serious work.",
         source=ModelSource.FEATURED,
         author="Stability AI",
-        likes=8000, downloads=3000000,
+        likes=8000,
+        downloads=3000000,
         tags=["sdxl", "general", "high-quality"],
-        min_vram_mb=6000, recommended_vram_mb=8000,
-        default_width=1024, default_height=1024, default_steps=25,
+        min_vram_mb=6000,
+        recommended_vram_mb=8000,
+        default_width=1024,
+        default_height=1024,
+        default_steps=25,
         size_mb=6900,
-        is_featured=True, featured_badge="Staff Pick",
+        is_featured=True,
+        featured_badge="Staff Pick",
         preview_url="https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/01.png",
         arch="sdxl",
         default_guidance_scale=6.0,
@@ -236,12 +260,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="Photorealistic SDXL fine-tune. Stunning lifelike images with natural lighting.",
         source=ModelSource.FEATURED,
         author="SG161222",
-        likes=1800, downloads=400000,
+        likes=1800,
+        downloads=400000,
         tags=["sdxl", "photorealistic", "realistic"],
-        min_vram_mb=6000, recommended_vram_mb=8000,
-        default_width=1024, default_height=1024, default_steps=25,
+        min_vram_mb=6000,
+        recommended_vram_mb=8000,
+        default_width=1024,
+        default_height=1024,
+        default_steps=25,
         size_mb=6900,
-        is_featured=True, featured_badge="Best Photo",
+        is_featured=True,
+        featured_badge="Best Photo",
         arch="sdxl",
         default_guidance_scale=6.0,
     ),
@@ -251,12 +280,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="SDXL fine-tune optimized for prompt adherence. Does exactly what you ask.",
         source=ModelSource.FEATURED,
         author="Corcelio",
-        likes=1200, downloads=200000,
+        likes=1200,
+        downloads=200000,
         tags=["sdxl", "general", "prompt-adherent"],
-        min_vram_mb=6000, recommended_vram_mb=8000,
-        default_width=1024, default_height=1024, default_steps=30,
+        min_vram_mb=6000,
+        recommended_vram_mb=8000,
+        default_width=1024,
+        default_height=1024,
+        default_steps=30,
         size_mb=6900,
-        is_featured=True, featured_badge="Prompt Accurate",
+        is_featured=True,
+        featured_badge="Prompt Accurate",
         arch="sdxl",
         default_guidance_scale=6.0,
     ),
@@ -266,16 +300,20 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="Top-tier SDXL model for photorealism. Cinematic quality with great faces.",
         source=ModelSource.FEATURED,
         author="Juggernaut",
-        likes=2500, downloads=500000,
+        likes=2500,
+        downloads=500000,
         tags=["sdxl", "photorealistic", "cinematic"],
-        min_vram_mb=6000, recommended_vram_mb=8000,
-        default_width=1024, default_height=1024, default_steps=30,
+        min_vram_mb=6000,
+        recommended_vram_mb=8000,
+        default_width=1024,
+        default_height=1024,
+        default_steps=30,
         size_mb=6900,
-        is_featured=True, featured_badge="Cinematic",
+        is_featured=True,
+        featured_badge="Cinematic",
         arch="sdxl",
         default_guidance_scale=6.0,
     ),
-
     # --- Fast generation (Turbo / Lightning) ---
     RemoteModel(
         id="stabilityai/sdxl-turbo",
@@ -283,12 +321,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="Distilled SDXL for real-time generation. Designed for 1-4 steps, no negative prompt.",
         source=ModelSource.FEATURED,
         author="Stability AI",
-        likes=4000, downloads=1200000,
+        likes=4000,
+        downloads=1200000,
         tags=["sdxl", "turbo", "fast"],
-        min_vram_mb=6000, recommended_vram_mb=8000,
-        default_width=512, default_height=512, default_steps=4,
+        min_vram_mb=6000,
+        recommended_vram_mb=8000,
+        default_width=512,
+        default_height=512,
+        default_steps=4,
         size_mb=6900,
-        is_featured=True, featured_badge="Turbo",
+        is_featured=True,
+        featured_badge="Turbo",
         arch="sdxl",
         fast_gen=True,
         default_guidance_scale=0.0,
@@ -302,20 +345,25 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="4-step SDXL via progressive distillation. Best quality among fast-gen models.",
         source=ModelSource.FEATURED,
         author="ByteDance",
-        likes=3500, downloads=900000,
+        likes=3500,
+        downloads=900000,
         tags=["sdxl", "lightning", "fast"],
-        min_vram_mb=6000, recommended_vram_mb=8000,
-        default_width=1024, default_height=1024, default_steps=4,
+        min_vram_mb=6000,
+        recommended_vram_mb=8000,
+        default_width=1024,
+        default_height=1024,
+        default_steps=4,
         size_mb=6900,
-        is_featured=True, featured_badge="Lightning",
+        is_featured=True,
+        featured_badge="Lightning",
         arch="sdxl",
         fast_gen=True,
         default_guidance_scale=0.0,
-        min_steps=4, max_steps=4,
+        min_steps=4,
+        max_steps=4,
         scheduler_class="EulerDiscreteScheduler",
         scheduler_config={"timestep_spacing": "trailing"},
     ),
-
     # --- High-end, needs more VRAM ---
     RemoteModel(
         id="black-forest-labs/FLUX.1-schnell",
@@ -323,12 +371,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="Lightning-fast generation in just 4 steps. Best speed/quality ratio available.",
         source=ModelSource.FEATURED,
         author="Black Forest Labs",
-        likes=5000, downloads=1500000,
+        likes=5000,
+        downloads=1500000,
         tags=["flux", "fast", "high-quality"],
-        min_vram_mb=16000, recommended_vram_mb=32000,
-        default_width=1024, default_height=1024, default_steps=4,
+        min_vram_mb=16000,
+        recommended_vram_mb=32000,
+        default_width=1024,
+        default_height=1024,
+        default_steps=4,
         size_mb=23000,
-        is_featured=True, featured_badge="Fast",
+        is_featured=True,
+        featured_badge="Fast",
         preview_url="https://huggingface.co/black-forest-labs/FLUX.1-schnell/resolve/main/schnell_grid.jpeg",
         arch="flux",
     ),
@@ -338,12 +391,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="The best open-source image model. Exceptional quality, strong prompt following.",
         source=ModelSource.FEATURED,
         author="Black Forest Labs",
-        likes=9000, downloads=2000000,
+        likes=9000,
+        downloads=2000000,
         tags=["flux", "high-quality", "state-of-art"],
-        min_vram_mb=20000, recommended_vram_mb=32000,
-        default_width=1024, default_height=1024, default_steps=20,
+        min_vram_mb=20000,
+        recommended_vram_mb=32000,
+        default_width=1024,
+        default_height=1024,
+        default_steps=20,
         size_mb=23000,
-        is_featured=True, featured_badge="Best Quality",
+        is_featured=True,
+        featured_badge="Best Quality",
         preview_url="https://huggingface.co/black-forest-labs/FLUX.1-dev/resolve/main/dev_grid.jpg",
         arch="flux",
     ),
@@ -353,12 +411,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="Stability's latest architecture. Great text rendering and composition.",
         source=ModelSource.FEATURED,
         author="Stability AI",
-        likes=3000, downloads=800000,
+        likes=3000,
+        downloads=800000,
         tags=["sd3", "high-quality", "text-rendering"],
-        min_vram_mb=10000, recommended_vram_mb=16000,
-        default_width=1024, default_height=1024, default_steps=28,
+        min_vram_mb=10000,
+        recommended_vram_mb=16000,
+        default_width=1024,
+        default_height=1024,
+        default_steps=28,
         size_mb=16000,
-        is_featured=True, featured_badge="Latest",
+        is_featured=True,
+        featured_badge="Latest",
         preview_url="https://huggingface.co/stabilityai/stable-diffusion-3.5-large/resolve/main/sd3.5_large_demo.png",
         arch="sd3",
     ),
@@ -368,12 +431,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="SD3 in a smaller package. Good balance of quality and resource usage.",
         source=ModelSource.FEATURED,
         author="Stability AI",
-        likes=2000, downloads=500000,
+        likes=2000,
+        downloads=500000,
         tags=["sd3", "balanced"],
-        min_vram_mb=6000, recommended_vram_mb=8000,
-        default_width=1024, default_height=1024, default_steps=28,
+        min_vram_mb=6000,
+        recommended_vram_mb=8000,
+        default_width=1024,
+        default_height=1024,
+        default_steps=28,
         size_mb=10000,
-        is_featured=True, featured_badge="Balanced",
+        is_featured=True,
+        featured_badge="Balanced",
         preview_url="https://huggingface.co/stabilityai/stable-diffusion-3.5-medium/resolve/main/sd3.5_medium_demo.jpg",
         arch="sd3",
     ),
@@ -383,12 +451,17 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="Compact FLUX model. Fast generation with good quality at a fraction of the size.",
         source=ModelSource.FEATURED,
         author="Black Forest Labs",
-        likes=500, downloads=100000,
+        likes=500,
+        downloads=100000,
         tags=["flux", "fast", "compact"],
-        min_vram_mb=12000, recommended_vram_mb=24000,
-        default_width=512, default_height=512, default_steps=4,
+        min_vram_mb=12000,
+        recommended_vram_mb=24000,
+        default_width=512,
+        default_height=512,
+        default_steps=4,
         size_mb=8000,
-        is_featured=True, featured_badge="Compact",
+        is_featured=True,
+        featured_badge="Compact",
         arch="flux",
     ),
     # --- Z Image Turbo (DiT, distilled) ---
@@ -402,17 +475,22 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="6B DiT distilled for 8-step generation. #1 open-source on AI Arena. No negative prompts (distilled).",
         source=ModelSource.FEATURED,
         author="Tongyi-MAI",
-        likes=0, downloads=0,
+        likes=0,
+        downloads=0,
         tags=["zimage", "fast", "high-quality", "dit", "distilled"],
         min_vram_mb=6000,
         recommended_vram_mb=16000,
-        default_width=1024, default_height=1024, default_steps=9,
+        default_width=1024,
+        default_height=1024,
+        default_steps=9,
         size_mb=31327,
-        is_featured=True, featured_badge="New",
+        is_featured=True,
+        featured_badge="New",
         arch="z-image",
         fast_gen=True,
         default_guidance_scale=0.0,
-        min_steps=4, max_steps=12,
+        min_steps=4,
+        max_steps=12,
         precomputed_variants=[
             {
                 "key": "bf16_safetensors",
@@ -430,22 +508,28 @@ FEATURED_MODELS: list[RemoteModel] = [
         description="Pre-quantized 4-bit Z Image Turbo for mflux. Fastest option for 8-16 GB Macs — skips quantization at load time.",
         source=ModelSource.FEATURED,
         author="filipstrand",
-        likes=0, downloads=0,
+        likes=0,
+        downloads=0,
         tags=["zimage", "fast", "quantized", "mlx", "apple-silicon"],
         min_vram_mb=4000,
         recommended_vram_mb=8000,
-        default_width=1024, default_height=1024, default_steps=9,
+        default_width=1024,
+        default_height=1024,
+        default_steps=9,
         size_mb=3500,
-        is_featured=True, featured_badge="8 GB Mac",
+        is_featured=True,
+        featured_badge="8 GB Mac",
         arch="z-image",
         fast_gen=True,
         default_guidance_scale=0.0,
-        min_steps=4, max_steps=12,
+        min_steps=4,
+        max_steps=12,
     ),
 ]
 
 
 # ── HuggingFace source ───────────────────────────────────────────
+
 
 class HuggingFaceSource:
     """Search and download models from HuggingFace Hub."""
@@ -453,7 +537,9 @@ class HuggingFaceSource:
     def __init__(self):
         self.api = HfApi()
 
-    def search(self, query: str, limit: int = 20, sort: str = "downloads") -> list[RemoteModel]:
+    def search(
+        self, query: str, limit: int = 20, sort: str = "downloads"
+    ) -> list[RemoteModel]:
         """Search HuggingFace for diffusion models."""
         try:
             models = self.api.list_models(
@@ -461,32 +547,9 @@ class HuggingFaceSource:
                 pipeline_tag="text-to-image",
                 sort=HF_SEARCH_SORT_FIELDS.get(sort, "downloads"),
                 limit=limit,
+                cardData=True,
             )
-            results = []
-            for m in models:
-                license_val = None
-                cd = getattr(m, "card_data", None)
-                if cd is not None:
-                    raw = getattr(cd, "license", None)
-                    license_val = raw if raw else None
-                results.append(RemoteModel(
-                    id=m.id,
-                    name=m.id.split("/")[-1].replace("-", " ").title(),
-                    description=self._get_short_description(m),
-                    source=ModelSource.HUGGINGFACE,
-                    author=m.id.split("/")[0] if "/" in m.id else "",
-                    likes=getattr(m, "likes", 0) or 0,
-                    downloads=getattr(m, "downloads", 0) or 0,
-                    tags=list(getattr(m, "tags", []) or []),
-                    pipeline_type=PipelineType.TEXT2IMG,
-                    size_mb=self._estimate_size(m),
-                    license=license_val,
-                    trigger_words=[],
-                    model_type="checkpoint",
-                    format=None,
-                    base_model=None,
-                ))
-            return results
+            return [self._to_remote_model(m) for m in models]
         except Exception as e:
             logger.error(f"HuggingFace search failed: {e}")
             return []
@@ -505,32 +568,9 @@ class HuggingFaceSource:
                 pipeline_tag="text-to-image",
                 sort="trendingScore",
                 limit=limit,
+                cardData=True,
             )
-            results: list[RemoteModel] = []
-            for m in models:
-                license_val = None
-                cd = getattr(m, "card_data", None)
-                if cd is not None:
-                    raw = getattr(cd, "license", None)
-                    license_val = raw if raw else None
-                results.append(RemoteModel(
-                    id=m.id,
-                    name=m.id.split("/")[-1].replace("-", " ").title(),
-                    description=self._get_short_description(m),
-                    source=ModelSource.HUGGINGFACE,
-                    author=m.id.split("/")[0] if "/" in m.id else "",
-                    likes=getattr(m, "likes", 0) or 0,
-                    downloads=getattr(m, "downloads", 0) or 0,
-                    tags=list(getattr(m, "tags", []) or []),
-                    pipeline_type=PipelineType.TEXT2IMG,
-                    size_mb=self._estimate_size(m),
-                    license=license_val,
-                    trigger_words=[],
-                    model_type="checkpoint",
-                    format=None,
-                    base_model=None,
-                ))
-            return results
+            return [self._to_remote_model(m) for m in models]
         except Exception as e:
             logger.error(f"HuggingFace list_popular failed: {e}")
             return []
@@ -539,40 +579,117 @@ class HuggingFaceSource:
         """Get detailed info for a specific HuggingFace model."""
         try:
             info = self.api.model_info(model_id)
-            license_val = None
-            cd = getattr(info, "card_data", None)
-            if cd is not None:
-                raw = getattr(cd, "license", None)
-                license_val = raw if raw else None
-            return RemoteModel(
-                id=info.id,
-                name=info.id.split("/")[-1].replace("-", " ").title(),
-                description=self._get_short_description(info),
-                source=ModelSource.HUGGINGFACE,
-                author=info.id.split("/")[0] if "/" in info.id else "",
-                likes=getattr(info, "likes", 0) or 0,
-                downloads=getattr(info, "downloads", 0) or 0,
-                tags=list(getattr(info, "tags", []) or []),
-                pipeline_type=PipelineType.TEXT2IMG,
-                size_mb=self._estimate_size(info),
-                license=license_val,
-                trigger_words=[],
-                model_type="checkpoint",
-                format=None,
-                base_model=None,
-            )
+            return self._to_remote_model(info)
         except (RepositoryNotFoundError, Exception) as e:
             logger.error(f"Failed to get model info for {model_id}: {e}")
             return None
+
+    def _to_remote_model(self, model) -> RemoteModel:
+        """Convert a Hugging Face ModelInfo into Flopsy's remote model shape."""
+        tags = list(getattr(model, "tags", []) or [])
+        arch = self._infer_arch(model, tags)
+        return RemoteModel(
+            id=model.id,
+            name=model.id.split("/")[-1].replace("-", " ").title(),
+            description=self._get_short_description(model),
+            source=ModelSource.HUGGINGFACE,
+            author=model.id.split("/")[0] if "/" in model.id else "",
+            likes=getattr(model, "likes", 0) or 0,
+            downloads=getattr(model, "downloads", 0) or 0,
+            tags=tags,
+            pipeline_type=PipelineType.TEXT2IMG,
+            size_mb=self._estimate_size(model),
+            arch=arch,
+            license=self._extract_license(model, tags),
+            trigger_words=[],
+            model_type="checkpoint",
+            format=self._infer_format(tags),
+            base_model=self._extract_base_model(model, tags),
+        )
+
+    def _card_value(self, model, key: str):
+        cd = getattr(model, "card_data", None)
+        return getattr(cd, key, None) if cd is not None else None
+
+    def _extract_license(self, model, tags: list[str]) -> str | None:
+        raw = self._card_value(model, "license")
+        if raw:
+            return raw
+        for tag in tags:
+            if tag.startswith("license:"):
+                return tag.split(":", 1)[1] or None
+        return None
+
+    def _extract_base_model(self, model, tags: list[str]) -> str | None:
+        raw = self._card_value(model, "base_model")
+        if isinstance(raw, list) and raw:
+            return raw[0]
+        if isinstance(raw, str) and raw:
+            return raw
+        relation_value = None
+        for tag in tags:
+            if not tag.startswith("base_model:"):
+                continue
+            parts = tag.split(":", 2)
+            if len(parts) == 2:
+                return parts[1]
+            if len(parts) == 3 and relation_value is None:
+                relation_value = parts[2]
+        return relation_value
+
+    def _infer_arch(self, model, tags: list[str]) -> str:
+        tokens = " ".join([model.id, *tags]).lower()
+        if "z-image" in tokens or "zimage" in tokens or "zimagepipeline" in tokens:
+            return "z-image"
+        if "flux" in tokens:
+            return "flux"
+        if "stable-diffusion-3" in tokens or "sd3" in tokens:
+            return "sd3"
+        if "pony" in tokens:
+            return "pony"
+        if "illustrious" in tokens:
+            return "illustrious"
+        if "noob" in tokens:
+            return "noob"
+        if "stable-diffusion-xl" in tokens or "sdxl" in tokens:
+            return "sdxl"
+        if "stable-diffusion-2" in tokens or "sd2" in tokens or "sd-2" in tokens:
+            return "sd21"
+        if "stable-diffusion" in tokens or "sd15" in tokens or "sd-1" in tokens:
+            return "sd15"
+        return "other"
+
+    def _infer_format(self, tags: list[str]) -> str | None:
+        lowered = {t.lower() for t in tags}
+        if "gguf" in lowered and "safetensors" in lowered:
+            return "multiple"
+        if "gguf" in lowered:
+            return "gguf"
+        for fmt in ("fp8", "bf16", "fp16", "safetensors"):
+            if fmt in lowered:
+                return fmt
+        return None
 
     def _get_short_description(self, model) -> str:
         """Extract a short description from model card or tags."""
         # HF model cards can be huge; just grab key tags
         tags = list(getattr(model, "tags", []) or [])
-        arch_tags = [t for t in tags if t in (
-            "stable-diffusion", "sdxl", "flux", "sd3",
-            "stable-diffusion-xl", "lora", "controlnet",
-        )]
+        arch_tags = [
+            t
+            for t in tags
+            if t
+            in (
+                "stable-diffusion",
+                "stable-diffusion-xl",
+                "sdxl",
+                "flux",
+                "sd3",
+                "z-image",
+                "zimage",
+                "lora",
+                "controlnet",
+            )
+        ]
         if arch_tags:
             return f"Architecture: {', '.join(arch_tags)}"
         return "Text-to-image diffusion model"
@@ -587,6 +704,7 @@ class HuggingFaceSource:
 
 
 # ── Civitai source ───────────────────────────────────────────────
+
 
 class CivitaiSource:
     """Search and download models from Civitai."""
@@ -693,30 +811,37 @@ class CivitaiSource:
                 preview = images[0].get("url", "")
             fp = (primary_file.get("metadata") or {}).get("fp")
             type_str = (item.get("type") or "Checkpoint").lower()
-            results.append(RemoteModel(
-                id=f"civitai:{item['id']}",
-                name=item.get("name", "Unknown"),
-                description=self._clean_description(item.get("description", "") or ""),
-                source=ModelSource.CIVITAI,
-                author=(item.get("creator") or {}).get("username", ""),
-                likes=(item.get("stats") or {}).get("favoriteCount", 0) or 0,
-                downloads=(item.get("stats") or {}).get("downloadCount", 0) or 0,
-                tags=list(item.get("tags") or []),
-                pipeline_type=PipelineType.TEXT2IMG,
-                size_mb=int((primary_file.get("sizeKB") or 0) / 1024),
-                preview_url=preview,
-                download_url=primary_file.get("downloadUrl", ""),
-                license=item.get("license") if isinstance(item.get("license"), str) else None,
-                trigger_words=list(primary_version.get("trainedWords") or []),
-                model_type=self._CIVITAI_TYPE_MAP.get(type_str, "other"),
-                format=fp,
-                base_model=primary_version.get("baseModel"),
-            ))
+            results.append(
+                RemoteModel(
+                    id=f"civitai:{item['id']}",
+                    name=item.get("name", "Unknown"),
+                    description=self._clean_description(
+                        item.get("description", "") or ""
+                    ),
+                    source=ModelSource.CIVITAI,
+                    author=(item.get("creator") or {}).get("username", ""),
+                    likes=(item.get("stats") or {}).get("favoriteCount", 0) or 0,
+                    downloads=(item.get("stats") or {}).get("downloadCount", 0) or 0,
+                    tags=list(item.get("tags") or []),
+                    pipeline_type=PipelineType.TEXT2IMG,
+                    size_mb=int((primary_file.get("sizeKB") or 0) / 1024),
+                    preview_url=preview,
+                    download_url=primary_file.get("downloadUrl", ""),
+                    license=item.get("license")
+                    if isinstance(item.get("license"), str)
+                    else None,
+                    trigger_words=list(primary_version.get("trainedWords") or []),
+                    model_type=self._CIVITAI_TYPE_MAP.get(type_str, "other"),
+                    format=fp,
+                    base_model=primary_version.get("baseModel"),
+                )
+            )
         return results
 
     def _clean_description(self, html: str) -> str:
         """Strip HTML tags from Civitai descriptions."""
         import re
+
         clean = re.sub(r"<[^>]+>", "", html)
         clean = clean.strip()
         if len(clean) > 200:
@@ -725,6 +850,7 @@ class CivitaiSource:
 
 
 # ── Download manager ─────────────────────────────────────────────
+
 
 class DownloadManager:
     """Manages model downloads with progress tracking and cancellation."""
@@ -758,12 +884,16 @@ class DownloadManager:
         "StableDiffusionXLPipeline": "sdxl",
         "StableDiffusion3Pipeline": "sd3",
         "FluxPipeline": "flux",
+        "ZImagePipeline": "z-image",
     }
 
     def _infer_arch_from_model_index(self, model_dir: Path) -> str:
         """Read model_index.json and map _class_name → arch enum."""
         name_lc = model_dir.name.lower()
         idx = model_dir / "model_index.json"
+        nested_idx = model_dir / "diffusers" / "model_index.json"
+        if not idx.exists() and nested_idx.exists():
+            idx = nested_idx
         if not idx.exists():
             # No pipeline manifest — fall back to name heuristics so mflux-only
             # layouts (e.g. filipstrand--Z-Image-Turbo-mflux-4bit) still get
@@ -792,7 +922,10 @@ class DownloadManager:
         return base
 
     def _infer_model_type(
-        self, entry: Path, has_model_index: bool, has_safetensors: bool,
+        self,
+        entry: Path,
+        has_model_index: bool,
+        has_safetensors: bool,
     ) -> str:
         """Classify a local entry into checkpoint / lora / vae / controlnet / other.
 
@@ -833,6 +966,8 @@ class DownloadManager:
         Takes a pre-collected list of weight filenames so the caller's single
         walk can be reused.
         """
+        if entry.is_dir() and (entry / "diffusers" / "model_index.json").exists():
+            return "diffusers"
         for n in weight_filenames:
             if ".gguf" in n:
                 m = re.search(r"(q\d+_\d+|q\d+|nf4|fp8|bf16|fp16|fp32)", n)
@@ -889,7 +1024,9 @@ class DownloadManager:
                     if f.parent == entry and name_lower.endswith(".safetensors"):
                         has_safetensors_top = True
 
-                has_model_index = (entry / "model_index.json").exists()
+                has_model_index = (entry / "model_index.json").exists() or (
+                    entry / "diffusers" / "model_index.json"
+                ).exists()
                 has_config = (entry / "config.json").exists()
                 # Nested-only layouts (e.g. mflux-quantized Z-Image Turbo) have
                 # no model_index.json and no top-level safetensors — all weights
@@ -905,33 +1042,39 @@ class DownloadManager:
                     continue
 
                 model_id = entry.name
-                models.append({
-                    "id": model_id,
-                    "path": str(entry),
-                    "size_mb": int(total_size / (1024 * 1024)),
-                    "arch": self._infer_arch_from_model_index(entry),
-                    "model_type": self._infer_model_type(
-                        entry, has_model_index, bool(weight_filenames),
-                    ),
-                    "format": self._infer_format(entry, weight_filenames),
-                    "is_loaded": model_id == current_loaded_id,
-                    "last_used_at": last_used.get(model_id),
-                })
+                models.append(
+                    {
+                        "id": model_id,
+                        "path": str(entry),
+                        "size_mb": int(total_size / (1024 * 1024)),
+                        "arch": self._infer_arch_from_model_index(entry),
+                        "model_type": self._infer_model_type(
+                            entry,
+                            has_model_index,
+                            bool(weight_filenames),
+                        ),
+                        "format": self._infer_format(entry, weight_filenames),
+                        "is_loaded": model_id == current_loaded_id,
+                        "last_used_at": last_used.get(model_id),
+                    }
+                )
                 continue
             # Single-file checkpoint/lora at the models_dir root
             if entry.is_file() and entry.suffix == ".safetensors":
                 size = entry.stat().st_size
                 model_id = entry.stem
-                models.append({
-                    "id": model_id,
-                    "path": str(entry),
-                    "size_mb": int(size / (1024 * 1024)),
-                    "arch": "other",
-                    "model_type": self._infer_model_type(entry, False, True),
-                    "format": self._infer_format(entry, [entry.name.lower()]),
-                    "is_loaded": model_id == current_loaded_id,
-                    "last_used_at": last_used.get(model_id),
-                })
+                models.append(
+                    {
+                        "id": model_id,
+                        "path": str(entry),
+                        "size_mb": int(size / (1024 * 1024)),
+                        "arch": "other",
+                        "model_type": self._infer_model_type(entry, False, True),
+                        "format": self._infer_format(entry, [entry.name.lower()]),
+                        "is_loaded": model_id == current_loaded_id,
+                        "last_used_at": last_used.get(model_id),
+                    }
+                )
         return models
 
     def is_downloaded(self, model_id: str) -> bool:
@@ -942,7 +1085,9 @@ class DownloadManager:
         # Must have actual model files, not just cache/metadata
         has_pipeline = (model_path / "model_index.json").exists()
         has_safetensors = any(model_path.glob("*.safetensors"))
-        has_nested_model = any(model_path.glob("*/*.safetensors")) or any(model_path.glob("*/*.bin"))
+        has_nested_model = any(model_path.rglob("*.safetensors")) or any(
+            model_path.rglob("*.bin")
+        )
         return has_pipeline or has_safetensors or has_nested_model
 
     def get_model_path(self, model_id: str) -> Path | None:
@@ -958,9 +1103,7 @@ class DownloadManager:
         count = 0
         for entry in self.models_dir.iterdir():
             if entry.is_dir():
-                size = sum(
-                    f.stat().st_size for f in entry.rglob("*") if f.is_file()
-                )
+                size = sum(f.stat().st_size for f in entry.rglob("*") if f.is_file())
                 total += size
                 count += 1
         free = shutil.disk_usage(self.models_dir).free
@@ -974,6 +1117,15 @@ class DownloadManager:
         """Classify a weight file into (precision, format). Returns None if not a weight file."""
         if "non_ema" in filename or "openvino" in filename:
             return None
+        lower = filename.lower()
+        if lower.endswith(".gguf"):
+            match = re.search(r"(q\d+_\w+|q\d+|nf4|fp8|bf16|fp16|fp32)", lower)
+            precision = match.group(1) if match else "mixed"
+            return (precision, "gguf")
+        if "bf16" in lower:
+            return ("bf16", "safetensors")
+        if "fp8" in lower:
+            return ("fp8", "safetensors")
         if filename.endswith(".fp16.safetensors"):
             return ("fp16", "safetensors")
         if filename.endswith(".safetensors"):
@@ -984,15 +1136,25 @@ class DownloadManager:
             return ("fp32", "bin")
         return None
 
-    def _get_repo_file_index(self, model_id: str) -> tuple[list[dict], dict[str, list[dict]]]:
+    def _get_repo_file_index(
+        self, model_id: str
+    ) -> tuple[list[dict], dict[str, list[dict]]]:
         """Fetch and classify repo files into config files and weight files grouped by dir.
 
         Returns: (config_files, weight_files_by_dir)
         """
         ignore_exts = {
-            ".md", ".png", ".jpg", ".jpeg", ".gif", ".ckpt", ".yaml", ".pdf",
-            ".onnx", ".onnx_data",  # ONNX exports — Flopsy uses PyTorch
-            ".msgpack",             # Flax/JAX weights
+            ".md",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".gif",
+            ".ckpt",
+            ".yaml",
+            ".pdf",
+            ".onnx",
+            ".onnx_data",  # ONNX exports — Flopsy uses PyTorch
+            ".msgpack",  # Flax/JAX weights
         }
         ignore_names = {".gitattributes", "README.md"}
 
@@ -1010,7 +1172,9 @@ class DownloadManager:
             size = getattr(sibling, "size", 0) or 0
 
             # Skip root-level single-file checkpoints
-            if "/" not in name and (name.endswith(".safetensors") or name.endswith(".bin")):
+            if "/" not in name and (
+                name.endswith(".safetensors") or name.endswith(".bin")
+            ):
                 continue
             # Skip non-ema and openvino variants
             if "non_ema" in name or "openvino" in name:
@@ -1025,14 +1189,35 @@ class DownloadManager:
 
             dir_name = name.rsplit("/", 1)[0] if "/" in name else ""
             precision, fmt = variant
-            weights_by_dir.setdefault(dir_name, []).append({
-                "filename": name,
-                "size": size,
-                "precision": precision,
-                "format": fmt,
-            })
+            weights_by_dir.setdefault(dir_name, []).append(
+                {
+                    "filename": name,
+                    "size": size,
+                    "precision": precision,
+                    "format": fmt,
+                }
+            )
 
         return config_files, weights_by_dir
+
+    def _get_nested_diffusers_files(self, model_id: str) -> list[dict]:
+        """Return files for repos that expose a loadable pipeline under diffusers/."""
+        info = self._hf.api.model_info(model_id, files_metadata=True)
+        files: list[dict] = []
+        has_model_index = False
+        has_weights = False
+
+        for sibling in getattr(info, "siblings", []):
+            name = sibling.rfilename
+            if not name.startswith("diffusers/"):
+                continue
+            if name == "diffusers/model_index.json":
+                has_model_index = True
+            if name.endswith((".safetensors", ".bin")):
+                has_weights = True
+            files.append({"filename": name, "size": getattr(sibling, "size", 0) or 0})
+
+        return files if has_model_index and has_weights else []
 
     def list_variants(self, model_id: str) -> list[dict]:
         """List available download variants with total sizes.
@@ -1044,6 +1229,20 @@ class DownloadManager:
         for fm in FEATURED_MODELS:
             if fm.id == model_id and fm.precomputed_variants:
                 return fm.precomputed_variants
+
+        nested_diffusers = self._get_nested_diffusers_files(model_id)
+        if nested_diffusers:
+            total_size = sum(f["size"] for f in nested_diffusers)
+            return [
+                {
+                    "key": "diffusers",
+                    "precision": "mixed",
+                    "format": "diffusers",
+                    "total_size_mb": int(total_size / (1024 * 1024)),
+                    "file_count": len(nested_diffusers),
+                    "label": "Diffusers pipeline — recommended for Flopsy",
+                }
+            ]
 
         config_files, weights_by_dir = self._get_repo_file_index(model_id)
         if not weights_by_dir:
@@ -1069,10 +1268,12 @@ class DownloadManager:
                 break
 
         if not has_safetensors:
-            possible.extend([
-                ("fp16", "bin"),
-                ("fp32", "bin"),
-            ])
+            possible.extend(
+                [
+                    ("fp16", "bin"),
+                    ("fp32", "bin"),
+                ]
+            )
 
         variants = []
         for precision, fmt in possible:
@@ -1081,7 +1282,11 @@ class DownloadManager:
             complete = True
 
             for _dir, files in weights_by_dir.items():
-                matching = [f for f in files if f["precision"] == precision and f["format"] == fmt]
+                matching = [
+                    f
+                    for f in files
+                    if f["precision"] == precision and f["format"] == fmt
+                ]
                 if not matching:
                     complete = False
                     break
@@ -1094,19 +1299,29 @@ class DownloadManager:
                 else:
                     label = "Full precision — larger, only needed for training"
 
-                variants.append({
-                    "key": f"{precision}_{fmt}",
-                    "precision": precision,
-                    "format": fmt,
-                    "total_size_mb": int(total_size / (1024 * 1024)),
-                    "file_count": file_count,
-                    "label": label,
-                })
+                variants.append(
+                    {
+                        "key": f"{precision}_{fmt}",
+                        "precision": precision,
+                        "format": fmt,
+                        "total_size_mb": int(total_size / (1024 * 1024)),
+                        "file_count": file_count,
+                        "label": label,
+                    }
+                )
 
         return variants
 
-    def _list_repo_files(self, model_id: str, variant: str = "fp16_safetensors") -> list[dict]:
+    def _list_repo_files(
+        self, model_id: str, variant: str = "fp16_safetensors"
+    ) -> list[dict]:
         """Get file list for a specific variant (precision_format key)."""
+        if variant == "diffusers":
+            files = self._get_nested_diffusers_files(model_id)
+            if files:
+                return files
+            raise ValueError(f"{model_id} does not expose a nested Diffusers pipeline")
+
         config_files, weights_by_dir = self._get_repo_file_index(model_id)
 
         if not weights_by_dir:
@@ -1122,7 +1337,11 @@ class DownloadManager:
         selected = list(config_files)
         for _dir, files in weights_by_dir.items():
             # Try exact match first
-            matching = [f for f in files if f["precision"] == target_precision and f["format"] == target_format]
+            matching = [
+                f
+                for f in files
+                if f["precision"] == target_precision and f["format"] == target_format
+            ]
             if not matching:
                 # Fallback: same format any precision, or same precision any format
                 matching = [f for f in files if f["format"] == target_format]
@@ -1130,12 +1349,15 @@ class DownloadManager:
                 matching = [f for f in files if f["precision"] == target_precision]
             if not matching:
                 matching = files  # last resort: pick anything
-            selected.extend({"filename": f["filename"], "size": f["size"]} for f in matching)
+            selected.extend(
+                {"filename": f["filename"], "size": f["size"]} for f in matching
+            )
 
         return selected
 
-    async def download_hf_model(self, model_id: str, model_name: str = "",
-                               variant: str = "fp16_safetensors") -> DownloadTask:
+    async def download_hf_model(
+        self, model_id: str, model_name: str = "", variant: str = "fp16_safetensors"
+    ) -> DownloadTask:
         """Download a HuggingFace model file-by-file with progress tracking."""
         task = DownloadTask(
             model_id=model_id,
@@ -1153,7 +1375,10 @@ class DownloadManager:
         try:
             # Get file list for selected variant (blocking call)
             repo_files = await loop.run_in_executor(
-                None, self._list_repo_files, model_id, variant,
+                None,
+                self._list_repo_files,
+                model_id,
+                variant,
             )
 
             total_bytes = sum(f["size"] for f in repo_files)
@@ -1293,7 +1518,9 @@ class DownloadManager:
         """Get disk usage for a specific model (flopsy dir + HF cache)."""
         safe_name = safe_model_name(model_id)
         flopsy_path = self.models_dir / safe_name
-        hf_cache_path = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{safe_name}"
+        hf_cache_path = (
+            Path.home() / ".cache" / "huggingface" / "hub" / f"models--{safe_name}"
+        )
 
         def dir_size_mb(path: Path) -> float:
             if not path.exists():
@@ -1322,7 +1549,9 @@ class DownloadManager:
 
         # Also clean HF cache
         safe_name = safe_model_name(model_id)
-        hf_cache_path = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{safe_name}"
+        hf_cache_path = (
+            Path.home() / ".cache" / "huggingface" / "hub" / f"models--{safe_name}"
+        )
         if hf_cache_path.exists():
             shutil.rmtree(hf_cache_path)
             logger.info(f"Deleted HF cache for: {model_id}")

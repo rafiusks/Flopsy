@@ -6,7 +6,9 @@ from unittest.mock import MagicMock, patch
 def test_remote_model_default_field_values() -> None:
     from flopsy.sources import RemoteModel, ModelSource
 
-    m = RemoteModel(id="x/y", name="X Y", description="", source=ModelSource.HUGGINGFACE)
+    m = RemoteModel(
+        id="x/y", name="X Y", description="", source=ModelSource.HUGGINGFACE
+    )
     assert m.license is None
     assert m.trigger_words == []
     assert m.model_type == "checkpoint"
@@ -53,6 +55,38 @@ def test_hf_search_accepts_trending_sort() -> None:
 
     assert results[0].id == "org/trending-model"
     assert mocked.call_args.kwargs["sort"] == "trendingScore"
+
+
+def test_hf_source_infers_z_image_metadata_from_tags() -> None:
+    from flopsy.sources import HuggingFaceSource
+
+    fake_model = MagicMock()
+    fake_model.id = "SeeSee21/Z-Anime"
+    fake_model.tags = [
+        "text-to-image",
+        "safetensors",
+        "gguf",
+        "z-image",
+        "license:apache-2.0",
+        "base_model:Tongyi-MAI/Z-Image",
+        "base_model:finetune:Tongyi-MAI/Z-Image",
+    ]
+    fake_model.likes = 304
+    fake_model.downloads = 9477
+    fake_model.siblings = []
+    fake_model.card_data = None
+
+    src = HuggingFaceSource()
+    with patch.object(src.api, "list_models", return_value=[fake_model]):
+        results = src.list_popular(limit=1)
+
+    assert len(results) == 1
+    model = results[0]
+    assert model.arch == "z-image"
+    assert model.license == "apache-2.0"
+    assert model.base_model == "Tongyi-MAI/Z-Image"
+    assert model.description == "Architecture: z-image"
+    assert model.format == "multiple"
 
 
 def test_civitai_source_maps_trained_words_and_base_model() -> None:
@@ -104,9 +138,15 @@ def test_remote_model_response_passthrough_in_server() -> None:
     from flopsy.sources import RemoteModel, ModelSource
 
     m = RemoteModel(
-        id="x/y", name="X", description="d", source=ModelSource.HUGGINGFACE,
-        license="mit", trigger_words=["foo"], model_type="lora",
-        format="fp16", base_model="SDXL 1.0",
+        id="x/y",
+        name="X",
+        description="d",
+        source=ModelSource.HUGGINGFACE,
+        license="mit",
+        trigger_words=["foo"],
+        model_type="lora",
+        format="fp16",
+        base_model="SDXL 1.0",
     )
     fake_dm = MagicMock()
     fake_dm.is_downloaded.return_value = False

@@ -182,7 +182,7 @@ export default function ChatModelDetail({ model, onLoadInChat }: Props) {
           <section className="chat-models__detail-readme">
             <h3 className="chat-models__detail-section-title">README</h3>
             <Suspense fallback={<div className="chat-models__readme-loading">Loading...</div>}>
-              <ModelCardReadme markdown={readme} />
+              <ModelCardReadme markdown={readme} modelId={model.id} source="huggingface" />
             </Suspense>
           </section>
         )}

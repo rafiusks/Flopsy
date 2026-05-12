@@ -104,8 +104,8 @@ export type DownloadTask = Omit<Schema<"DownloadTaskResponse">, "files" | "statu
 };
 
 export type DownloadVariant = Omit<Schema<"VariantResponse">, "compatibility" | "format" | "precision"> & {
-  precision: "fp16" | "fp32";
-  format: "safetensors" | "bin";
+  precision: "fp16" | "fp32" | "bf16" | "fp8" | "mixed" | string;
+  format: "safetensors" | "bin" | "diffusers" | "gguf" | string;
   compatibility: "recommended" | "compatible" | "no_space";
 };
 

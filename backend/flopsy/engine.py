@@ -17,7 +17,7 @@ from typing import Any
 from flopsy.hardware import SystemProfile, Accelerator, detect_hardware
 from flopsy.gallery_service import GalleryService
 from flopsy.model_policy import (
-    RESOLUTION_LIMITS,
+    RESOLUTION_LIMITS as RESOLUTION_LIMITS,
     detect_pipeline_type,
     get_resolution_limits_for_pipeline,
     resolve_perf_preset,
@@ -29,14 +29,15 @@ logger = logging.getLogger(__name__)
 # MLX backend availability (only on Apple Silicon with mflux installed)
 try:
     from flopsy import backend_mlx
+
     backend_mlx_available = backend_mlx.is_available()
 except ImportError:
     backend_mlx_available = False
 
 
-
 class GenerationCancelled(Exception):
     """Raised inside step_callback when a generation is cancelled."""
+
     pass
 
 
@@ -52,11 +53,11 @@ class GenerationRequest:
     seed: int | None = None
     pins: dict[str, str] | None = None
     # Performance tuning (optional -- defaults applied at load time)
-    deepcache_interval: int | None = None   # None = use load-time default (3)
-    tome_ratio: float | None = None         # None = use load-time default (0.4)
-    perf_preset: str | None = None          # "quality", "balanced", "speed", "maximum"
+    deepcache_interval: int | None = None  # None = use load-time default (3)
+    tome_ratio: float | None = None  # None = use load-time default (0.4)
+    perf_preset: str | None = None  # "quality", "balanced", "speed", "maximum"
     # Auto-upscale after generation (optional)
-    auto_upscale: int | None = None         # None = off, 2 or 4 = scale factor
+    auto_upscale: int | None = None  # None = off, 2 or 4 = scale factor
     upscaler_model: str = "realesrgan-x4plus"
     # Skip gallery save (for benchmarks/tests)
     save_to_gallery: bool = True
@@ -64,7 +65,7 @@ class GenerationRequest:
 
 @dataclass
 class GenerationResult:
-    image_base64: str       # PNG encoded as base64
+    image_base64: str  # PNG encoded as base64
     seed_used: int
     time_seconds: float
     model_id: str
@@ -77,6 +78,7 @@ class GenerationResult:
 @dataclass
 class BackendMetrics:
     """Metrics returned by a backend after generation."""
+
     time_seconds: float
     iterations_per_second: float
     peak_memory_mb: int
@@ -86,6 +88,7 @@ class BackendMetrics:
 @dataclass
 class RawGenerationResult:
     """Image and backend metrics returned by raw inference dispatch."""
+
     image: Any
     metrics: BackendMetrics
 
@@ -105,8 +108,12 @@ class InferenceEngine:
         gallery_dir: str | None = None,
     ):
         self.profile = profile or detect_hardware()
-        self.models_dir = Path(models_dir) if models_dir else Path.home() / ".flopsy" / "models"
-        self.gallery_dir = Path(gallery_dir) if gallery_dir else Path.home() / ".flopsy" / "gallery"
+        self.models_dir = (
+            Path(models_dir) if models_dir else Path.home() / ".flopsy" / "models"
+        )
+        self.gallery_dir = (
+            Path(gallery_dir) if gallery_dir else Path.home() / ".flopsy" / "gallery"
+        )
         self.gallery_dir.mkdir(parents=True, exist_ok=True)
         self.gallery = GalleryService(self.gallery_dir)
 
@@ -117,7 +124,7 @@ class InferenceEngine:
         self._active_backend: str | None = None  # "mlx", "coreml", or "diffusers"
         self._current_model_id: str | None = None
         self._lcm_active: bool = False
-        self._upscaler_state = None   # UpscalerState | None
+        self._upscaler_state = None  # UpscalerState | None
         self._face_restore_state = None  # FaceRestoreState | None
 
         self._device = self._resolve_device()
@@ -155,6 +162,7 @@ class InferenceEngine:
     def _resolve_dtype(self):
         """Map accelerator to torch dtype."""
         import torch
+
         if self.profile.recommended_accelerator in (Accelerator.CUDA, Accelerator.ROCM):
             return torch.float16
         elif self.profile.recommended_accelerator == Accelerator.MPS:
@@ -166,6 +174,13 @@ class InferenceEngine:
         """Check if model exists in ~/.flopsy/models/, return local path or original ID."""
         local_path = self.models_dir / safe_model_name(model_id)
         if local_path.exists() and any(local_path.iterdir()):
+            nested_diffusers = local_path / "diffusers"
+            if (
+                not (local_path / "model_index.json").exists()
+                and (nested_diffusers / "model_index.json").exists()
+            ):
+                logger.info(f"Using nested Diffusers model: {nested_diffusers}")
+                return str(nested_diffusers)
             logger.info(f"Using local model: {local_path}")
             return str(local_path)
         return model_id
@@ -183,6 +198,7 @@ class InferenceEngine:
             return False
         try:
             from flopsy.backend_mlx import MFLUX_MODEL_MAP
+
             return model_id in MFLUX_MODEL_MAP
         except ImportError:
             return False
@@ -193,6 +209,7 @@ class InferenceEngine:
             return False
         try:
             from flopsy.backend_coreml import is_available, has_cached_model
+
             return is_available() and has_cached_model(model_id)
         except ImportError:
             return False
@@ -208,6 +225,7 @@ class InferenceEngine:
         """
         try:
             from flopsy.sources import FEATURED_MODELS
+
             mid_safe = safe_model_name(model_id)
             for fm in FEATURED_MODELS:
                 if fm.id == model_id or safe_model_name(fm.id) == mid_safe:
@@ -225,13 +243,14 @@ class InferenceEngine:
 
         # Prevent stacking: Turbo/Lightning already have their own distillation
         model_meta = self._get_featured_model_meta(self._current_model_id)
-        if model_meta and getattr(model_meta, 'fast_gen', False):
+        if model_meta and getattr(model_meta, "fast_gen", False):
             raise ValueError(
                 "LCM cannot be applied to fast-gen models (Turbo/Lightning) — "
                 "they already use distillation for fast generation"
             )
 
         from flopsy import backend_diffusers
+
         backend_diffusers.apply_lcm_mode(self._diff_state)
         self._lcm_active = True
         return {"status": "enabled", "model_id": self._current_model_id}
@@ -242,6 +261,7 @@ class InferenceEngine:
             return {"status": "already_inactive"}
 
         from flopsy import backend_diffusers
+
         backend_diffusers.remove_lcm_mode(self._diff_state)
         self._lcm_active = False
         return {"status": "disabled", "model_id": self._current_model_id}
@@ -258,13 +278,16 @@ class InferenceEngine:
         if self._use_mlx(model_id):
             try:
                 from flopsy import backend_mlx
+
                 mflux_name = backend_mlx.MFLUX_MODEL_MAP.get(model_id, "")
                 model_size = backend_mlx.MODEL_SIZES_MB.get(mflux_name, 22500)
                 quantize = backend_mlx.choose_quantization(model_size_mb=model_size)
 
                 if on_progress:
                     q_label = f" (q{quantize})" if quantize else ""
-                    on_progress({"stage": "loading", "message": f"Loading via MLX{q_label}..."})
+                    on_progress(
+                        {"stage": "loading", "message": f"Loading via MLX{q_label}..."}
+                    )
 
                 self._mlx_state = backend_mlx.load_model(model_id, quantize=quantize)
                 self._active_backend = "mlx"
@@ -275,13 +298,19 @@ class InferenceEngine:
         if self._active_backend is None and self._use_coreml(model_id):
             try:
                 from flopsy import backend_coreml
+
                 if on_progress:
-                    on_progress({"stage": "loading",
-                                 "message": "Loading via Core ML..."})
-                self._coreml_state = backend_coreml.load_model(model_id, on_progress=on_progress)
+                    on_progress(
+                        {"stage": "loading", "message": "Loading via Core ML..."}
+                    )
+                self._coreml_state = backend_coreml.load_model(
+                    model_id, on_progress=on_progress
+                )
                 self._active_backend = "coreml"
             except Exception as e:
-                logger.warning(f"Core ML failed for {model_id}, falling back to Diffusers: {e}")
+                logger.warning(
+                    f"Core ML failed for {model_id}, falling back to Diffusers: {e}"
+                )
 
         # Diffusers fallback
         if self._active_backend is None:
@@ -328,6 +357,7 @@ class InferenceEngine:
             # Chrome tabs, other apps, etc.  Same approach as MLX backend's
             # choose_quantization().
             import psutil
+
             available_mb = psutil.virtual_memory().available // (1024 * 1024)
 
             self._diff_state = backend_diffusers.load_model(
@@ -348,9 +378,12 @@ class InferenceEngine:
 
         return {"backend": self._active_backend, "status": "loaded"}
 
-    def generate(self, request: GenerationRequest, step_callback=None) -> GenerationResult:
+    def generate(
+        self, request: GenerationRequest, step_callback=None
+    ) -> GenerationResult:
         """Compatibility entrypoint for full generation orchestration."""
         from flopsy.generation_orchestrator import GenerationOrchestrator
+
         return GenerationOrchestrator(self).generate(
             request,
             step_callback=step_callback,
@@ -383,6 +416,7 @@ class InferenceEngine:
 
         if self._active_backend == "mlx":
             from flopsy import backend_mlx
+
             image, metrics = backend_mlx.generate(
                 state=self._mlx_state,
                 prompt=request.prompt,
@@ -395,6 +429,7 @@ class InferenceEngine:
             )
         elif self._active_backend == "coreml":
             from flopsy import backend_coreml
+
             image, metrics = backend_coreml.generate(
                 state=self._coreml_state,
                 prompt=request.prompt,
@@ -407,6 +442,7 @@ class InferenceEngine:
             )
         else:
             from flopsy import backend_diffusers
+
             image, metrics = backend_diffusers.generate(
                 state=self._diff_state,
                 prompt=request.prompt,
@@ -425,14 +461,17 @@ class InferenceEngine:
         """Unload whichever backend is active."""
         if self._active_backend == "diffusers" and self._diff_state:
             from flopsy import backend_diffusers
+
             backend_diffusers.unload(self._diff_state)
             self._diff_state = None
         elif self._active_backend == "coreml" and self._coreml_state:
             from flopsy import backend_coreml
+
             backend_coreml.unload(self._coreml_state)
             self._coreml_state = None
         elif self._active_backend == "mlx" and self._mlx_state:
             from flopsy import backend_mlx
+
             backend_mlx.unload(self._mlx_state)
             self._mlx_state = None
         self._active_backend = None
@@ -460,10 +499,13 @@ class InferenceEngine:
             return self.get_active_optimizations()
 
         if self._active_backend != "diffusers" or self._diff_state is None:
-            logger.warning("set_optimization_profile: no Diffusers model loaded, skipping")
+            logger.warning(
+                "set_optimization_profile: no Diffusers model loaded, skipping"
+            )
             return []
 
         from flopsy import backend_diffusers
+
         state = self._diff_state
 
         # 1. Disable everything — clean slate
@@ -481,7 +523,9 @@ class InferenceEngine:
             self.enable_lcm()
 
         active = self.get_active_optimizations()
-        logger.info(f"Optimization profile applied: requested='{opts}', active={active}")
+        logger.info(
+            f"Optimization profile applied: requested='{opts}', active={active}"
+        )
         return active
 
     def get_active_optimizations(self) -> list[str]:
@@ -525,6 +569,7 @@ class InferenceEngine:
         # Unload previous upscaler if different model
         if self._upscaler_state:
             from flopsy.upscaler import unload
+
             unload(self._upscaler_state)
             self._upscaler_state = None
 
@@ -543,12 +588,14 @@ class InferenceEngine:
             self.load_upscaler(model)
 
         from flopsy.upscaler import upscale
+
         return upscale(self._upscaler_state, image, scale=scale)
 
     def unload_upscaler(self) -> None:
         """Explicitly unload the upscaler to free memory."""
         if self._upscaler_state:
             from flopsy.upscaler import unload
+
             unload(self._upscaler_state)
             self._upscaler_state = None
 
@@ -563,6 +610,7 @@ class InferenceEngine:
 
         if self._face_restore_state:
             from flopsy.face_restore import unload_face_restorer
+
             unload_face_restorer(self._face_restore_state)
             self._face_restore_state = None
 
@@ -578,31 +626,43 @@ class InferenceEngine:
         use_bg_upsampler: bool = True,
     ):
         """Restore faces in an image. Loads model on-demand if needed."""
-        if not self._face_restore_state or self._face_restore_state.model_key.value != model:
+        if (
+            not self._face_restore_state
+            or self._face_restore_state.model_key.value != model
+        ):
             self.load_face_restorer(model)
 
         # Set bg_upsampler at enhance-time to avoid stale references
         bg_upsampler = None
-        if use_bg_upsampler and self._upscaler_state and hasattr(self._upscaler_state.upsampler, 'enhance'):
+        if (
+            use_bg_upsampler
+            and self._upscaler_state
+            and hasattr(self._upscaler_state.upsampler, "enhance")
+        ):
             bg_upsampler = self._upscaler_state.upsampler
         self._face_restore_state.restorer.bg_upsampler = bg_upsampler
 
         from flopsy.face_restore import restore_faces
+
         return restore_faces(
-            self._face_restore_state, image,
-            only_center_face=only_center_face, weight=weight,
+            self._face_restore_state,
+            image,
+            only_center_face=only_center_face,
+            weight=weight,
         )
 
     def unload_face_restorer(self) -> None:
         """Explicitly unload face restorer to free memory."""
         if self._face_restore_state:
             from flopsy.face_restore import unload_face_restorer
+
             unload_face_restorer(self._face_restore_state)
             self._face_restore_state = None
 
     def check_enhance_memory(self, need_face: bool, need_upscale: bool) -> None:
         """Raise if insufficient memory for the enhance pipeline."""
         import psutil
+
         available_gb = psutil.virtual_memory().available / (1024**3)
         needed_gb = 1.0  # base safety margin
         if need_face and not self._face_restore_state:

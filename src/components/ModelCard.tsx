@@ -97,7 +97,7 @@ export default function ModelCard({
                 </div>
               }
             >
-              <ModelCardReadme markdown={readme} />
+              <ModelCardReadme markdown={readme} modelId={modelId} source={source} />
             </Suspense>
           )}
         </div>

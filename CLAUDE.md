@@ -97,7 +97,7 @@ Backend schemas live in `backend/flopsy/api/schemas.py`; frontend generated Open
 - Tauri uses overlay title bar (`titleBarStyle: "Overlay"`) — sidebar toggle in TopBar clears traffic lights via `trafficLightPosition` in tauri.conf.json
 - `@tauri-apps/plugin-os` required for macOS detection (platform check adds `app--macos` body class)
 - Plain `cargo build` in `src-tauri/` produces a binary that still expects Vite at `:1420` — Tauri only picks `frontendDist` when built via `tauri build`. For a self-contained debug binary use `./build-and-run.sh` (wraps `tauri build --debug --no-bundle`).
-- Fire-and-forget asyncio tasks in `server.py` go through `_spawn_background(coro, name=...)` — keeps a strong ref so tasks aren't GC'd mid-flight, and logs exceptions instead of swallowing them. Don't call `asyncio.create_task()` directly for background work
+- Fire-and-forget asyncio tasks go through `flopsy.background_tasks.spawn_background(coro, name=...)` — keeps a strong ref so tasks aren't GC'd mid-flight, and logs exceptions instead of swallowing them. `backend/flopsy/api/model_routes.py` imports it as `_spawn_background`. Don't call `asyncio.create_task()` directly for unowned background work
 
 ### Inference
 - All GPU work runs through a single-thread `ThreadPoolExecutor` owned by `QueueManager` — never call blocking PyTorch code directly in async routes
@@ -217,7 +217,7 @@ Backend schemas live in `backend/flopsy/api/schemas.py`; frontend generated Open
 - Models screen lives in `src/components/ModelsScreen.tsx` — replaces the old `ModelBrowser`. Tab + view state is owned locally; persisted under `flopsy:models-tab` and `flopsy:discover-filters`
 - `/api/sources/discover` caches the merged Featured+HF+Civitai list for 1h. Cache key is `()` because all filters run client-side; if you add a backend filter you MUST include its args in the key
 - `/api/models/readme` and `/api/models/examples` cache responses to `~/.flopsy/cache/{readmes,example_urls}/` for 7 days. Failures return `null`/`[]` silently — frontend hides the section. Cache filenames include both `safe_model_name(id)` (`org--repo`, same encoding as `~/.flopsy/cache/previews/`) AND a `__{source}` suffix so the same id under HF and Civitai never collides
-- `_fetch_text_capped` in server.py wraps README/Civitai HTTP fetches with timeout, semaphore, and 1MB size cap. Any new external text fetch that hits HF or Civitai should reuse it instead of opening a raw `aiohttp.ClientSession()`
+- `_fetch_text_capped` in `backend/flopsy/api/model_routes.py` wraps README/Civitai HTTP fetches with timeout, semaphore, and 1MB size cap. Any new external text fetch that hits HF or Civitai should reuse it instead of opening a raw `aiohttp.ClientSession()`
 - Tauri CSP in `src-tauri/tauri.conf.json` explicitly allows `https://huggingface.co`, `https://cdn-lfs.huggingface.co`, `https://civitai.com`, `https://image.civitai.com` under `img-src`. Adding a new image source means updating the CSP
 - `ModelCardReadme` is `React.lazy()`-loaded so `react-markdown` + `rehype-sanitize` ship only when a card opens. The wrapper exists because `React.lazy` requires a default export — sanitization schema is encapsulated there so callers can't bypass it
 - `library_state.json` at `~/.flopsy/library_state.json` tracks per-model `last_used` timestamps. Touched at the route layer in `/api/model/load` (NOT inside `engine.load_model`) so engine logic stays testable without filesystem state

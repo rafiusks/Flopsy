@@ -9,9 +9,15 @@ from fastapi.testclient import TestClient
 def _make_diffusers_model(root: Path, name: str, *, fp16: bool = True) -> Path:
     d = root / name
     d.mkdir()
-    (d / "model_index.json").write_text(json.dumps({
-        "_class_name": "StableDiffusionXLPipeline" if "xl" in name.lower() else "StableDiffusionPipeline",
-    }))
+    (d / "model_index.json").write_text(
+        json.dumps(
+            {
+                "_class_name": "StableDiffusionXLPipeline"
+                if "xl" in name.lower()
+                else "StableDiffusionPipeline",
+            }
+        )
+    )
     weight = d / ("model.fp16.safetensors" if fp16 else "model.safetensors")
     weight.write_bytes(b"x" * 1024 * 100)  # 100 KB
     return d
@@ -23,7 +29,9 @@ def _make_single_file_lora(root: Path, name: str) -> Path:
     return p
 
 
-def test_get_local_models_returns_arch_model_type_format(tmp_path: Path, monkeypatch) -> None:
+def test_get_local_models_returns_arch_model_type_format(
+    tmp_path: Path, monkeypatch
+) -> None:
     from flopsy.sources import DownloadManager
 
     _make_diffusers_model(tmp_path, "sd15-model")
@@ -42,7 +50,9 @@ def test_get_local_models_returns_arch_model_type_format(tmp_path: Path, monkeyp
         assert r["format"] == "fp16"
 
 
-def test_get_local_models_includes_is_loaded_and_last_used(tmp_path: Path, monkeypatch) -> None:
+def test_get_local_models_includes_is_loaded_and_last_used(
+    tmp_path: Path, monkeypatch
+) -> None:
     from flopsy.sources import DownloadManager
 
     _make_diffusers_model(tmp_path, "model_a")
@@ -83,7 +93,9 @@ def test_get_local_models_unknown_arch_falls_to_other(tmp_path: Path) -> None:
 
     d = tmp_path / "weird-model"
     d.mkdir()
-    (d / "model_index.json").write_text(json.dumps({"_class_name": "SomeUnknownPipeline"}))
+    (d / "model_index.json").write_text(
+        json.dumps({"_class_name": "SomeUnknownPipeline"})
+    )
     (d / "model.safetensors").write_bytes(b"x" * 100)
 
     mgr = DownloadManager()
@@ -93,7 +105,9 @@ def test_get_local_models_unknown_arch_falls_to_other(tmp_path: Path) -> None:
     assert rows[0]["arch"] == "other"
 
 
-def test_list_local_models_route_normalizes_engine_id_for_is_loaded(tmp_path: Path, monkeypatch) -> None:
+def test_list_local_models_route_normalizes_engine_id_for_is_loaded(
+    tmp_path: Path, monkeypatch
+) -> None:
     """When the engine holds 'org/repo', the route must normalize before comparing."""
     from flopsy import server as server_module
 
@@ -106,11 +120,13 @@ def test_list_local_models_route_normalizes_engine_id_for_is_loaded(tmp_path: Pa
         original_models_dir = services.download_mgr.models_dir
         services.download_mgr.models_dir = tmp_path
         try:
+
             class FakeEngine:
                 current_model_id = "org/repo"
 
                 def unload(self):
                     pass
+
             monkeypatch.setattr(services, "engine", FakeEngine())
 
             r = client.get("/api/models/local")
@@ -123,11 +139,33 @@ def test_list_local_models_route_normalizes_engine_id_for_is_loaded(tmp_path: Pa
             services.download_mgr.models_dir = original_models_dir
 
 
-def test_get_local_models_z_image_heuristic_does_not_override_sdxl(tmp_path: Path) -> None:
+def test_get_local_models_z_image_heuristic_does_not_override_sdxl(
+    tmp_path: Path,
+) -> None:
     """A folder name containing 'z-image' must not override a real SDXL classification."""
     from flopsy.sources import DownloadManager
+
     _make_diffusers_model(tmp_path, "sdxl-z-image-finetune")
     mgr = DownloadManager()
     mgr.models_dir = tmp_path
     rows = mgr.get_local_models()
     assert rows[0]["arch"] == "sdxl"
+
+
+def test_get_local_models_classifies_nested_diffusers_pipeline(tmp_path: Path) -> None:
+    from flopsy.sources import DownloadManager
+
+    d = tmp_path / "SeeSee21--Z-Anime" / "diffusers"
+    d.mkdir(parents=True)
+    (d / "model_index.json").write_text(json.dumps({"_class_name": "ZImagePipeline"}))
+    (d / "transformer").mkdir()
+    (d / "transformer" / "model.safetensors").write_bytes(b"x" * 100)
+
+    mgr = DownloadManager()
+    mgr.models_dir = tmp_path
+
+    rows = mgr.get_local_models()
+    assert len(rows) == 1
+    assert rows[0]["arch"] == "z-image"
+    assert rows[0]["model_type"] == "checkpoint"
+    assert rows[0]["format"] == "diffusers"

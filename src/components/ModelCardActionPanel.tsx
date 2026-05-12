@@ -25,6 +25,59 @@ interface Props {
   onDelete: () => void;
 }
 
+function variantTitle(variant: DownloadVariant, remote?: RemoteModelInfo | null): string {
+  if (isDiffusersVariant(variant)) {
+    return remote?.arch === "z-image"
+      ? "Full Z-Image Diffusers pipeline"
+      : "Full Diffusers pipeline";
+  }
+  return variant.label;
+}
+
+function isDiffusersVariant(variant: DownloadVariant): boolean {
+  return variant.format === "diffusers" || variant.key === "diffusers";
+}
+
+function variantNotes(variant: DownloadVariant): string[] {
+  if (isDiffusersVariant(variant)) {
+    return [
+      "Includes transformer, text encoder, tokenizer, scheduler, and VAE.",
+      "Not the GGUF Q4/Q8 files shown on Hugging Face.",
+    ];
+  }
+  return [variant.is_recommended ? "Recommended package for this model" : "Alternative package"];
+}
+
+function variantFacts(variant: DownloadVariant): string {
+  const files = variant.file_count === 1 ? "file" : "files";
+  const packagePath = isDiffusersVariant(variant) ? " · /diffusers" : "";
+  return `${formatMB(variant.total_size_mb)} · ${variant.file_count} ${files}${packagePath}`;
+}
+
+function downloadButtonLabel(variant: DownloadVariant | undefined): string {
+  if (!variant) return "Download";
+  if (variant.compatibility === "no_space") return "Not enough disk space";
+  return `Download ${formatMB(variant.total_size_mb)}`;
+}
+
+function VariantSummary({
+  remote,
+  variant,
+}: {
+  remote?: RemoteModelInfo | null;
+  variant: DownloadVariant;
+}) {
+  return (
+    <div className="model-card__variant-summary" aria-label="Selected download package">
+      <div className="model-card__variant-name">{variantTitle(variant, remote)}</div>
+      <div className="model-card__variant-facts">{variantFacts(variant)}</div>
+      {variantNotes(variant).map((note) => (
+        <div key={note} className="model-card__variant-note">{note}</div>
+      ))}
+    </div>
+  );
+}
+
 export default function ModelCardActionPanel({
   remote,
   local,
@@ -134,22 +187,27 @@ export default function ModelCardActionPanel({
       {variantsLoading && <div>Loading variants…</div>}
       {!variantsLoading && variants.length > 0 && (
         <div className="model-card__variants">
-          <label className="model-card__variants-label">Variant</label>
-          <select
-            value={selVariantKey ?? ""}
-            onChange={(e) => setSelVariantKey(e.target.value || null)}
-          >
-            {variants.map((v) => (
-              <option
-                key={v.key}
-                value={v.key}
-                disabled={v.compatibility === "no_space"}
+          {variants.length > 1 && (
+            <>
+              <label className="model-card__variants-label">Download package</label>
+              <select
+                value={selVariantKey ?? ""}
+                onChange={(e) => setSelVariantKey(e.target.value || null)}
               >
-                {v.label} — {formatMB(v.total_size_mb)}
-                {v.compatibility === "no_space" ? " (no space)" : ""}
-              </option>
-            ))}
-          </select>
+                {variants.map((v) => (
+                  <option
+                    key={v.key}
+                    value={v.key}
+                    disabled={v.compatibility === "no_space"}
+                  >
+                    {variantTitle(v, remote)}
+                    {v.compatibility === "no_space" ? " (no space)" : ""}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          {selectedVariant && <VariantSummary remote={remote} variant={selectedVariant} />}
         </div>
       )}
       <button
@@ -161,7 +219,7 @@ export default function ModelCardActionPanel({
         }
         onClick={handleDownload}
       >
-        Download
+        {downloadButtonLabel(selectedVariant)}
       </button>
       {error && <div className="model-card__error">{error}</div>}
     </aside>

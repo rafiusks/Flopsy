@@ -56,6 +56,21 @@ def test_discover_returns_merged_list(monkeypatch, fresh_cache) -> None:
     assert data["sources_status"]["civitai"] == "ok"
 
 
+def test_discover_returns_hf_trending_before_featured(monkeypatch, fresh_cache) -> None:
+    from flopsy import server as server_module
+    from flopsy.sources import RemoteModel, ModelSource
+
+    hf = [RemoteModel(id="hf/trending", name="Trending", description="", source=ModelSource.HUGGINGFACE)]
+
+    with TestClient(server_module.app) as client:
+        _stub_sources(monkeypatch, hf_models=hf)
+        r = client.get("/api/sources/discover")
+
+    ids = [m["id"] for m in r.json()["models"]]
+    assert ids[0] == "hf/trending"
+    assert ids.index("hf/trending") < ids.index("runwayml/stable-diffusion-v1-5")
+
+
 def test_discover_dedupes_featured_against_trending(monkeypatch, fresh_cache) -> None:
     from flopsy import server as server_module
     from flopsy.sources import RemoteModel, ModelSource
